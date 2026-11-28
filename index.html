@@ -6136,7 +6136,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 226;
+const APP_VERSION = 227;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -10523,7 +10523,8 @@ async function pubConfirmar(){
   const s = PUB.sel; if (!s || PUB.busy) return;
   PUB.busy = true; PUB.err = ''; pubRender(true);
   try{
-    const r = await pubRpc('publico_reservar', { p_slug: PUB.slug, p_dni: PUB.dni, p_clase_id: s.id, p_fecha: s.iso });
+    const r = pubCm() ? await pubRpc('publico_cm_recuperar', { p_slug: PUB.slug, p_dni: PUB.dni, p_clase_id: s.id, p_fecha: s.iso })   // (v227)
+      : await pubRpc('publico_reservar', { p_slug: PUB.slug, p_dni: PUB.dni, p_clase_id: s.id, p_fecha: s.iso });
     PUB.busy = false; PUB.res = Object.assign({ clase_id: s.id, fecha: s.iso }, r || {}); PUB.sel = null; PUB.pant = 'listo';
     pubRender(true); document.getElementById('pubReservas').scrollTop = 0;
     pubCargarClases().catch(() => {});
@@ -10536,10 +10537,17 @@ function pubPedirCancelar(id){ PUB.canc = PUB.canc === id ? null : id; pubRender
 async function pubCancelar(id){
   if (PUB.busy) return;
   PUB.busy = true; PUB.err = ''; pubRender(true);
+  const antes = pubCm() ? (pubCm().creditos || []).map(c => c.id) : null;   // (v227)
+  const rr = antes ? ((PUB.mi && PUB.mi.reservas) || []).find(x => x.id === id) : null;
   try{
     await pubRpc('publico_cancelar', { p_slug: PUB.slug, p_dni: PUB.dni, p_inscripcion_id: id });
     PUB.busy = false; PUB.canc = null; PUB.msg = 'Listo, cancelamos tu reserva.';
     PUB.mi = await pubCargarMi();
+    if (antes && pubCm()){   // (v227) ¿se generó (o se devolvió) una clase para recuperar?
+      const nuevo = (pubCm().creditos || []).find(c => !antes.includes(c.id));
+      if (nuevo) PUB.msg = 'Listo, cancelamos tu clase. Te queda 1 clase para recuperar hasta el ' + pubFechaTxt(nuevo.vence) + '.';
+      else if (rr && rr.fija) PUB.msg = 'Listo, cancelamos tu clase. Como cancelaste fuera del plazo de aviso, no suma una clase para recuperar.';
+    }
     pubCargarClases().catch(() => {});
   }catch(e){ PUB.busy = false; PUB.err = e.message; }
   pubRender(true);
@@ -10578,7 +10586,8 @@ function pubWaBtn(txt){
 function pubCardClase(c, iso){
   const o = pubOc(c.id, iso), susp = pubSusp(c.id, iso), mia = pubMia(c.id, iso), lleno = o.a >= c.cupo;
   let chip = '', off = false, bar = '';
-  if (susp !== null){ chip = `<span class="pb-chip x">⛔ Suspendida${susp ? ' · ' + ejEsc(susp) : ''}</span>`; off = true; }
+  const sfer = susp !== null && ((PUB.cl && PUB.cl.suspensiones) || []).some(x => x.clase_id === c.id && x.fecha === iso && x.feriado);   // (v227)
+  if (susp !== null){ chip = `<span class="pb-chip x">${sfer ? '🎌 Cerrado · feriado' : '⛔ Suspendida'}${susp ? ' · ' + ejEsc(susp) : ''}</span>`; off = true; }
   else if (mia){ chip = `<span class="pb-chip ok">${mia.estado === 'espera' ? '⏳ Estás en lista de espera' : mia.pendiente ? '🕒 Reservada · por confirmar' : '✓ Ya estás anotado/a'}</span>`; off = true; }
   else if (lleno){ chip = `<span class="pb-chip w">Completa · podés sumarte a la lista de espera${o.e ? ' (' + o.e + ')' : ''}</span>`; }
   else { const q = c.cupo - o.a; chip = `<span class="pb-chip ${q <= 3 ? 'w' : ''}">${q === 1 ? 'Queda 1 lugar' : 'Quedan ' + q + ' lugares'}</span>`; }
@@ -10595,9 +10604,10 @@ function pubHoja(){
     <h3>${ejEsc(c.nombre)}</h3>
     <div class="pb-det"><div>📅 <b>${ejEsc(pubFechaTxt(s.iso))}</b> · ${ejEsc(c.inicio)} a ${ejEsc(c.fin)}</div>${c.profesor ? `<div>👤 ${ejEsc(c.profesor)}</div>` : ''}${pubLugarHtml(c) ? `<div>${pubLugarHtml(c)}</div>` : ''}${c.nota ? `<div>📝 ${ejEsc(c.nota)}</div>` : ''}</div>
     ${PUB.prueba && g.prueba ? `<div class="pb-info">🎁 <b>Es tu clase de prueba.</b>${g.aprobacion ? ' El gimnasio la confirma y te escribe por WhatsApp.' : ' Después te escribimos por WhatsApp para armar tu plan.'}</div>` : ''}
-    ${lleno ? `<div class="pb-info">La clase está completa. Si te sumás a la lista de espera, entrás automáticamente si alguien cancela.</div>` : ''}
+    ${pubCm() ? (lleno ? `<div class="pb-info">La clase está completa. Elegí otra.</div>` : pubCmCredFecha(s.iso) ? `<div class="pb-info">🔁 Vas a usar <b>1 clase para recuperar</b>: ${ejEsc(pubCmCreditoTxt(pubCmCredFecha(s.iso)))}.</div>` : `<div class="pb-info">${(pubCm().creditos || []).length ? 'Tus clases para recuperar vencen antes de ese día. Elegí una fecha anterior.' : 'No tenés clases para recuperar. Si querés sumar esta clase, escribile al gimnasio.'}</div>`)
+      : lleno ? `<div class="pb-info">La clase está completa. Si te sumás a la lista de espera, entrás automáticamente si alguien cancela.</div>` : ''}
     ${PUB.err ? `<div class="pb-err" role="alert">${ejEsc(PUB.err)}</div>` : ''}
-    <div class="pb-btns"><button type="button" onclick="pubConfirmar()" ${PUB.busy ? 'disabled' : ''}>${PUB.busy ? 'Reservando…' : lleno ? 'Sumarme a la lista de espera' : 'Confirmar reserva'}</button><button type="button" class="ghost" onclick="pubCerrarHoja()">Volver</button></div></div></div>`;
+    <div class="pb-btns"><button type="button" onclick="pubConfirmar()" ${PUB.busy || (pubCm() && (lleno || !pubCmCredFecha(s.iso))) ? 'disabled' : ''}>${PUB.busy ? 'Reservando…' : pubCm() ? 'Usar una clase para recuperar' : lleno ? 'Sumarme a la lista de espera' : 'Confirmar reserva'}</button><button type="button" class="ghost" onclick="pubCerrarHoja()">Volver</button></div></div></div>`;
 }
 function pubPantInicio(){
   const g = PUB.g || {};
@@ -10689,10 +10699,10 @@ function pubPantClases(){
   const dias = pubDias(), dia = dias[PUB.dia] || dias[0], lista = pubClasesDia(dia);
   const pills = dias.map(d => `<button type="button" class="pb-d ${d.i === PUB.dia ? 'on' : ''}" onclick="pubElegirDia(${d.i})">${d.i === 0 ? 'Hoy' : PUB_DIAS[d.k]}<b>${d.num}</b><small>${d.i === 0 ? PUB_DIAS[d.k] : ''}</small></button>`).join('');
   return `${pubTop()}${pubMarca(false)}<button type="button" class="pb-back" onclick="pubIr('inicio')">‹ Inicio</button>${saludo}
-    ${PUB.prueba && (PUB.g || {}).prueba ? `<div class="pb-info">🎁 ${PUB.srv ? 'Tu primera clase es de prueba' : 'Tu primer entrenamiento es de prueba'}. Elegí la clase que más te sirva.</div>` : ''}${pubErr()}
+    ${PUB.prueba && (PUB.g || {}).prueba ? `<div class="pb-info">🎁 ${PUB.srv ? 'Tu primera clase es de prueba' : 'Tu primer entrenamiento es de prueba'}. Elegí la clase que más te sirva.</div>` : ''}${pubCmBanner()}${pubErr()}
     <div class="pb-days">${pills}</div>
     ${lista.length ? lista.map(c => pubCardClase(c, dia.iso)).join('') : `<div class="pb-vacio">No hay clases ${dia.i === 0 ? 'para el resto de hoy' : 'este día'}.<br>Probá con otro día.</div>`}
-    <div class="pb-acc"><button type="button" class="secondary" onclick="pubVerSemana()">📅 Ver mi semana</button></div>${pubPie()}${pubHoja()}`;
+    <div class="pb-acc"><button type="button" class="secondary" onclick="pubVerSemana()">📅 ${pubCm() ? 'Ver mi mes' : 'Ver mi semana'}</button></div>${pubPie()}${pubHoja()}`;
 }
 function pubChipEstado(r){
   if (r.estado === 'espera') return '<span class="pb-chip w">⏳ Lista de espera</span>';
@@ -10703,17 +10713,17 @@ function pubPantSemana(){
   const mi = PUB.mi, g = PUB.g || {};
   let cuerpo;
   if (!mi) cuerpo = PUB.err ? '' : '<div class="pb-cargando">Cargando tu semana…</div>';
-  else if (!(mi.reservas || []).length && !(mi.turnos || []).length) cuerpo = `<div class="pb-vacio">Todavía no tenés ${PUB.srv ? 'turnos' : 'clases'} reservad${PUB.srv ? 'os' : 'as'}.</div>`;
-  else cuerpo = pubTurnosHtml(mi.turnos) + (mi.reservas || []).map(r => `<div class="pb-res"><div class="pb-cl-h"><div class="pb-cl-t">${ejEsc(r.nombre)}</div><div class="pb-cl-hr">${ejEsc(r.inicio)}</div></div>
-      <div class="pb-cl-m">📅 ${ejEsc(pubFechaTxt(r.fecha))} · ${ejEsc(r.inicio)} a ${ejEsc(r.fin)}${r.profesor ? '<br>👤 ' + ejEsc(r.profesor) : ''}${pubLugarHtml(r) ? '<br>' + pubLugarHtml(r) : ''}</div>${pubChipEstado(r)}
+  else if (!(mi.reservas || []).length && !(mi.turnos || []).length && !mi.cm) cuerpo = `<div class="pb-vacio">Todavía no tenés ${PUB.srv ? 'turnos' : 'clases'} reservad${PUB.srv ? 'os' : 'as'}.</div>`;
+  else cuerpo = pubCmBloque() + pubTurnosHtml(mi.turnos) + (mi.reservas || []).map(r => `<div class="pb-res"><div class="pb-cl-h"><div class="pb-cl-t">${ejEsc(r.nombre)}</div><div class="pb-cl-hr">${ejEsc(r.inicio)}</div></div>
+      <div class="pb-cl-m">📅 ${ejEsc(pubFechaTxt(r.fecha))} · ${ejEsc(r.inicio)} a ${ejEsc(r.fin)}${r.profesor ? '<br>👤 ' + ejEsc(r.profesor) : ''}${pubLugarHtml(r) ? '<br>' + pubLugarHtml(r) : ''}</div>${pubChipEstado(r)}${pubChipCm(r)}
       ${r.puede_cancelar
         ? (PUB.canc === r.id
-          ? `<div class="pb-info" style="margin-top:10px;">¿Cancelar esta reserva?</div><div style="display:flex; gap:8px; margin-top:8px;"><button type="button" class="pb-ccl" style="flex:1;" onclick="pubCancelar('${r.id}')" ${PUB.busy ? 'disabled' : ''}>Sí, cancelar</button><button type="button" class="pb-ccl ghost" style="flex:1;" onclick="pubPedirCancelar('${r.id}')">No</button></div>`
+          ? `<div class="pb-info" style="margin-top:10px;">${ejEsc(pubCmCancelTxt(r))}</div><div style="display:flex; gap:8px; margin-top:8px;"><button type="button" class="pb-ccl" style="flex:1;" onclick="pubCancelar('${r.id}')" ${PUB.busy ? 'disabled' : ''}>Sí, cancelar</button><button type="button" class="pb-ccl ghost" style="flex:1;" onclick="pubPedirCancelar('${r.id}')">No</button></div>`
           : `<button type="button" class="pb-ccl secondary" onclick="pubPedirCancelar('${r.id}')">Cancelar reserva</button>`)
-        : `<div class="pb-cl-m" style="margin-top:8px;">Ya no se puede cancelar desde acá: avisale al gimnasio por WhatsApp.</div>`}</div>`).join('');
+        : `<div class="pb-cl-m" style="margin-top:8px;">${ejEsc(pubCmNoCancel(r))}</div>`}</div>`).join('');
   return `${pubTop()}${pubMarca(false)}<button type="button" class="pb-back" onclick="pubIr('inicio')">‹ Inicio</button>
-    <div class="pb-h" style="margin-top:6px;">${PUB.nombre ? 'Tu semana, ' + ejEsc(PUB.nombre) : 'Tu semana'}</div>${pubErr()}${cuerpo}
-    <div class="pb-acc">${PUB.srv ? `<button type="button" onclick="pubEmpezar('reservar')">📅 Sacar un turno</button>` : `<button type="button" onclick="pubVerClases()">🏋️ Reservar otra clase</button>`}${pubWaBtn('Escribir al gimnasio')}</div>${pubPie()}`;
+    <div class="pb-h" style="margin-top:6px;">${PUB.nombre ? (pubCm() ? 'Tu mes, ' : 'Tu semana, ') + ejEsc(PUB.nombre) : (pubCm() ? 'Tu mes' : 'Tu semana')}</div>${pubErr()}${cuerpo}
+    <div class="pb-acc">${PUB.srv ? `<button type="button" onclick="pubEmpezar('reservar')">📅 Sacar un turno</button>` : `<button type="button" onclick="pubVerClases()">${pubCm() ? '🔁 Recuperar una clase' : '🏋️ Reservar otra clase'}</button>`}${pubWaBtn('Escribir al gimnasio')}</div>${pubPie()}`;
 }
 function pubPantListo(){
   const r = PUB.res || {}, c = ((PUB.cl && PUB.cl.clases) || []).find(x => x.id === r.clase_id) || {}, g = PUB.g || {};
@@ -10722,11 +10732,12 @@ function pubPantListo(){
   const titulo = pend ? 'Reserva enviada' + nm : espera ? 'Estás en lista de espera' + nm : '¡Reservado' + nm + '!';
   const sub = pend ? 'El gimnasio la confirma y te escribe por WhatsApp.'
     : espera ? `Quedaste ${r.posicion ? r.posicion + '°' : ''} en la lista. Si se libera un lugar, entrás automáticamente: mirá “Ver mi semana” o escribile al gimnasio.`
+    : r.credito_id ? 'Listo, usaste una clase para recuperar. Te esperamos. Podés verla o cancelarla desde “Ver mi mes”.'
     : r.prueba ? 'Es tu clase de prueba. Después te escribimos por WhatsApp para armar tu plan.' : 'Te esperamos. Podés ver o cancelar tu reserva desde “Ver mi semana”.';
   return `${pubTop()}${pubMarca(false)}<div class="pb-center"><div class="pb-big ${pend || espera ? 'w' : ''}">${pend ? '🕒' : espera ? '⏳' : '✅'}</div><div class="pb-h" style="margin-top:0;">${ejEsc(titulo)}</div><p class="pb-p">${ejEsc(sub)}</p></div>
     <div class="pb-res"><div class="pb-cl-h"><div class="pb-cl-t">${ejEsc(c.nombre || 'Clase')}</div><div class="pb-cl-hr">${ejEsc(c.inicio || '')}</div></div>
     <div class="pb-cl-m">📅 ${ejEsc(r.fecha ? pubFechaTxt(r.fecha) : '')}${c.inicio ? ' · ' + ejEsc(c.inicio) + ' a ' + ejEsc(c.fin) : ''}${c.profesor ? '<br>👤 ' + ejEsc(c.profesor) : ''}${pubLugarHtml(c) ? '<br>' + pubLugarHtml(c) : ''}</div></div>
-    <div class="pb-acc"><button type="button" onclick="pubVerSemana()">📅 Ver mi semana</button><button type="button" class="secondary" onclick="pubVerClases()">Reservar otra clase</button>${pubWaBtn('Escribir al gimnasio')}</div>${pubPie()}`;
+    <div class="pb-acc"><button type="button" onclick="pubVerSemana()">📅 ${r.credito_id ? 'Ver mi mes' : 'Ver mi semana'}</button><button type="button" class="secondary" onclick="pubVerClases()">${r.credito_id ? 'Recuperar otra clase' : 'Reservar otra clase'}</button>${pubWaBtn('Escribir al gimnasio')}</div>${pubPie()}`;
 }
 function pubPantCerrado(){
   const g = PUB.g, noDisp = !g || g.motivo === 'no_existe' || PUB.err;
@@ -10921,13 +10932,41 @@ async function pubWzConfirmar(){
   }
 }
 function pubWzOtro(){ pubWzEmpezar(); }
+// ---------- (v227) Cuota mensual · etapa 3b: el paciente ve y mueve sus clases desde el link público / QR (por DNI) ----------
+// SQL: v227-cuota-mensual-link-publico.sql (publico_cm_resumen, publico_cm_recuperar). Sin ese SQL, o sin turnos fijos, el link funciona como siempre.
+const PUB_CM_ORI = { feriado: 'feriado', suspension: 'clase suspendida', cancelacion: 'cancelaste con aviso' };
+function pubCm(){ const m = PUB.mi; return (m && m.cm && m.cm.activo) ? m.cm : null; }
+function pubDm(iso){ const [, m, d] = String(iso || '').split('-'); return d && m ? Number(d) + '/' + Number(m) : ''; }
+function pubCmCreditoTxt(c){ return 'Por ' + (PUB_CM_ORI[c.origen] || 'una clase libre') + ' del ' + pubDm(c.fecha_origen) + (c.clase ? ' (' + c.clase + ')' : '') + ' · vence el ' + pubFechaTxt(c.vence); }
+function pubCmCredFecha(iso){ const cm = pubCm(); return cm ? ((cm.creditos || []).find(c => c.vence >= iso) || null) : null; }
+function pubChipCm(r){ return r.fija ? ' <span class="pb-chip">📌 Turno fijo</span>' : (r.recuperada ? ' <span class="pb-chip">🔁 Recuperada</span>' : ''); }
+function pubCmNoCancel(r){ return pubCm() && r.fija ? 'Ya pasó el plazo para avisar, así que no se puede cancelar desde acá. Si no venís, la clase se cuenta como dada. Si necesitás algo, escribile al gimnasio.' : 'Ya no se puede cancelar desde acá: avisale al gimnasio por WhatsApp.'; }
+function pubCmCancelTxt(r){ return pubCm() ? (r.fija ? '¿Cancelar esta clase? Si cancelás con aviso, te queda una clase para recuperar hasta fin de mes.' : r.recuperada ? '¿Cancelar esta clase? Te devolvemos la clase para recuperar.' : '¿Cancelar esta reserva?') : '¿Cancelar esta reserva?'; }
+function pubCmBloque(){
+  const cm = pubCm(); if (!cm) return '';
+  const s = cm.saldo || {}, cr = cm.creditos || [], ce = cm.cerradas || [], tu = cm.turnos || [];
+  const chips = `<div class="pb-chips" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;"><span class="pb-chip" style="margin-top:0;">📅 ${s.clases_mes || 0} clases este mes</span><span class="pb-chip ok" style="margin-top:0;">✓ ${s.asistidas || 0} asististe</span>${cr.length ? `<span class="pb-chip w" style="margin-top:0;">🔁 ${cr.length} para recuperar</span>` : ''}${s.vencidos ? `<span class="pb-chip x" style="margin-top:0;">⌛ ${s.vencidos} vencida${s.vencidos === 1 ? '' : 's'}</span>` : ''}</div>`;
+  const fijos = tu.length ? `<div class="pb-cl-m" style="margin-top:10px;">📌 <b>Tus turnos fijos:</b> ${tu.map(t => ejEsc(PUB_DIAS[t.dia] + ' ' + t.inicio + ' · ' + t.nombre)).join(' · ')}</div>` : '';
+  const creds = cr.length ? `<div class="pb-info"><b>🔁 Tenés ${cr.length} clase${cr.length === 1 ? '' : 's'} para recuperar</b><br>${cr.map(c => '· ' + ejEsc(pubCmCreditoTxt(c))).join('<br>')}<div class="pb-acc" style="margin-top:10px;"><button type="button" onclick="pubVerClases()">Elegir una clase para recuperar</button></div></div>` : '';
+  const cerr = ce.length ? `<div class="pb-cl-m" style="margin-top:10px;">${ce.map(x => (x.tipo === 'feriado' ? '🎌 ' : '⛔ ') + ejEsc(pubFechaTxt(x.fecha) + ' · ' + x.nombre) + ' — ' + (x.tipo === 'feriado' ? 'cerrado por feriado' : 'clase suspendida') + '. No la perdés: la podés recuperar.').join('<br>')}</div>` : '';
+  return `<div class="pb-res"><div class="pb-cl-t">📌 Tu mes</div>${chips}${fijos}${creds}${cerr}</div>`;
+}
+function pubCmBanner(){
+  const cm = pubCm(); if (!cm) return '';
+  const cr = cm.creditos || [];
+  return cr.length
+    ? `<div class="pb-info">🔁 Tenés <b>${cr.length} clase${cr.length === 1 ? '' : 's'} para recuperar</b> (la primera vence el ${ejEsc(pubFechaTxt(cr[0].vence))}). Elegí el día y el horario para usarla. Podés anotarte hasta 7 días antes.</div>`
+    : `<div class="pb-info">Hoy no tenés clases para recuperar. Tus clases fijas las ves en “Ver mi mes”; si necesitás sumar otra, escribile al gimnasio.</div>${pubWaBtn('Escribir al gimnasio')}`;
+}
 async function pubCargarMi(){
   const conClases = !PUB.g || PUB.g.tiene_clases !== false;
-  const [a, b] = await Promise.all([
+  const [a, b, c] = await Promise.all([
     conClases ? pubRpc('publico_mi_semana', { p_slug: PUB.slug, p_dni: PUB.dni }) : Promise.resolve({ reservas: [] }),
-    PUB.srv ? pubRpc('publico_mis_turnos', { p_slug: PUB.slug, p_dni: PUB.dni }) : Promise.resolve(null)]);
+    PUB.srv ? pubRpc('publico_mis_turnos', { p_slug: PUB.slug, p_dni: PUB.dni }) : Promise.resolve(null),
+    conClases ? pubRpc('publico_cm_resumen', { p_slug: PUB.slug, p_dni: PUB.dni }).catch(() => null) : Promise.resolve(null)]);   // (v227) sin el SQL o sin turnos fijos: null / activo:false
   const mi = Object.assign({ reservas: [], nombre: PUB.nombre }, a || {});
   if (b) mi.turnos = b.turnos || [];
+  if (c && c.activo){ mi.cm = c; mi.reservas = c.reservas || []; }   // (v227) el mes completo, con turnos fijos y recuperadas
   return mi;
 }
 // ----- (v195) El paciente cambia o cancela su turno desde el link (dentro del plazo del servicio) -----
