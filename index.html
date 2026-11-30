@@ -2291,6 +2291,26 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .x-kpi .v{ font-size:21px; font-weight:800; line-height:1.15; }
   .x-kpi .k{ font-size:12px; color:var(--muted); margin-bottom:2px; }
   @media (max-width:720px){ .x-kpis{ grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; } .x-kpi{ padding:10px; } .x-kpi .v{ font-size:16px; } }
+
+  /* (v229) Finanzas · Informe */
+  .x-kpis.inf-k4{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+  @media (max-width:720px){ .x-kpis.inf-k4{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .inf-ctl{ display:flex; flex-direction:column; gap:10px; }
+  .inf-nav{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .inf-nav input[type=date]{ width:auto; }
+  .inf-lbl{ min-width:150px; text-align:center; font-size:16px; }
+  .inf-vs{ font-size:11.5px; color:var(--muted); margin-top:2px; }
+  .inf-d{ font-weight:700; color:var(--muted); } .inf-d.bien{ color:var(--accent2-text); } .inf-d.mal{ color:var(--danger-text); }
+  .inf-leyenda{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:12.5px; color:var(--muted); }
+  .inf-sw{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .inf-sw.ok{ background:var(--accent2); } .inf-sw.ray{ border:1px solid var(--accent); background:repeating-linear-gradient(45deg,var(--accent) 0 2px,transparent 2px 5px); }
+  .inf-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin-bottom:12px; }
+  .inf-card h3{ margin:0 0 10px; font-size:15px; }
+  .inf-row{ margin-bottom:10px; } .inf-row-h{ display:flex; justify-content:space-between; gap:8px; font-size:13.5px; }
+  .inf-bar{ height:7px; border-radius:4px; background:var(--panel2); margin-top:4px; overflow:hidden; } .inf-bar i{ display:block; height:100%; border-radius:4px; background:var(--accent2); }
+  .inf-scroll{ overflow-x:auto; } .inf-tbl{ width:100%; border-collapse:collapse; font-size:13.5px; } .inf-tbl th{ text-align:left; color:var(--muted); font-weight:600; font-size:12px; padding:6px 8px; } .inf-tbl td{ padding:7px 8px; border-top:1px solid var(--border); white-space:nowrap; }
+  .inf-mv{ display:flex; gap:12px; align-items:flex-start; padding:10px 14px; border-top:1px solid var(--border); }
+  .inf-mv-f{ flex:none; width:62px; font-size:13px; } .inf-mv-m{ flex:1; min-width:0; } .inf-mv-v{ flex:none; text-align:right; font-weight:700; font-size:14px; }
   /* Fichas / modales */
   #modalFicha, #modalNuevoAlumno, #modalNuevoProfesor{ z-index:190; }
   .modal-box.x-box{ max-width:none; width:min(560px,100%); text-align:left; padding:20px; max-height:92vh; overflow-y:auto; }
@@ -3865,6 +3885,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="tab active" id="cobTabBtnCobros" onclick="cobCambiarTab('cobros')" style="flex:1; text-align:center;">Cobros</div>
             <div class="tab" id="cobTabBtnGastos" onclick="cobCambiarTab('gastos')" style="flex:1; text-align:center;">Gastos</div>
             <div class="tab" id="cobTabBtnCajas" onclick="cobCambiarTab('cajas')" style="flex:1; text-align:center;">Cajas</div>
+            <div class="tab" id="cobTabBtnInforme" onclick="cobCambiarTab('informe')" style="flex:1; text-align:center;">📈 Informe</div>
             <div class="tab" id="cobTabBtnResumen" onclick="panelIrResumen()" style="flex:1; text-align:center; display:none;">📊 Resumen</div>   <!-- (v203) solo con el Panel Deportistas prendido -->
           </div>
         </div>
@@ -3932,6 +3953,8 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <button class="ghost" id="btnToggleTablaGasto" style="display:none; margin-top:10px; font-size:12px;" onclick="toggleTablaGasto()">Ver como tabla</button>
           </div></details>
         </div>
+
+        <div id="cobTabInforme" style="display:none;"></div>
 
         <div id="cobTabCajas" style="display:none;">
           <div id="cjEntradaAdmin" style="display:none; margin-bottom:10px;"><button type="button" onclick="cjAbrir()">🧾 Cierre de caja</button> <span class="muted" style="font-size:12.5px;">Contá lo que hay en cada caja al final del día y compará con lo esperado.</span></div>
@@ -6136,7 +6159,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 228;
+const APP_VERSION = 229;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19093,19 +19116,215 @@ function xCobRecordatorio(id){
 function cobCambiarTab(tab){
   const esGastos = tab === 'gastos';
   const esCajas = tab === 'cajas';
-  document.getElementById('cobTabCobros').style.display = (esGastos || esCajas) ? 'none' : '';
+  const esInforme = tab === 'informe';
+  document.getElementById('cobTabCobros').style.display = (esGastos || esCajas || esInforme) ? 'none' : '';
   document.getElementById('cobTabGastos').style.display = esGastos ? '' : 'none';
   document.getElementById('cobTabCajas').style.display = esCajas ? '' : 'none';
-  document.getElementById('cobTabBtnCobros').classList.toggle('active', !esGastos && !esCajas);
+  const ti = document.getElementById('cobTabInforme'); if (ti) ti.style.display = esInforme ? '' : 'none';
+  document.getElementById('cobTabBtnCobros').classList.toggle('active', !esGastos && !esCajas && !esInforme);
   document.getElementById('cobTabBtnGastos').classList.toggle('active', esGastos);
   document.getElementById('cobTabBtnCajas').classList.toggle('active', esCajas);
+  const bi = document.getElementById('cobTabBtnInforme'); if (bi) bi.classList.toggle('active', esInforme);
   if (esCajas) cajasAbrirTab();
+  if (esInforme) infAbrirTab();
   if (esGastos){
     if (!document.getElementById('gastoFecha').value) document.getElementById('gastoFecha').value = dateAIso(new Date());
     cargarCategoriasGasto();
     cargarCategoriasGraficoGasto();
     cargarGastos();
   }
+}
+
+
+// ---------- (v229) Finanzas · Informe diario / mensual / anual con filtro por caja ----------
+// Todo sale de UNA función de lectura (rpc/informe_finanzas). Los números coinciden con la pestaña Cajas:
+// cobros netos de comisión, gastos + pagos a profesores, y los movimientos entre cajas solo se cuentan al mirar una caja.
+const INF = { modo: 'mes', ref: null, desde: null, hasta: null, caja: '', data: null, seq: 0, filtro: 'todo', tabla: false, err: null, cargando: false };
+const INF_DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+function infHoy(){ return dateAIso(new Date()); }
+function infSuma(iso, n){ const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return dateAIso(d); }
+function infF(iso){ const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : ''; }
+function infPeriodo(){
+  const ref = INF.ref || infHoy(), y = +ref.slice(0, 4), m = +ref.slice(5, 7);
+  const p2 = n => String(n).padStart(2, '0');
+  if (INF.modo === 'dia'){
+    const d = new Date(ref + 'T12:00:00');
+    return { desde: ref, hasta: ref, aDesde: infSuma(ref, -1), aHasta: infSuma(ref, -1), label: INF_DIAS[d.getDay()] + ' ' + infF(ref), vs: 'vs día anterior' };
+  }
+  if (INF.modo === 'anio'){
+    return { desde: `${y}-01-01`, hasta: `${y}-12-31`, aDesde: `${y - 1}-01-01`, aHasta: `${y - 1}-12-31`, label: String(y), vs: 'vs año anterior' };
+  }
+  if (INF.modo === 'rango'){
+    return { desde: INF.desde, hasta: INF.hasta, aDesde: null, aHasta: null, label: infF(INF.desde) + ' al ' + infF(INF.hasta), vs: 'vs período anterior' };
+  }
+  const fin = new Date(y, m, 0).getDate(), pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y, pfin = new Date(py, pm, 0).getDate();
+  return { desde: `${y}-${p2(m)}-01`, hasta: `${y}-${p2(m)}-${p2(fin)}`, aDesde: `${py}-${p2(pm)}-01`, aHasta: `${py}-${p2(pm)}-${p2(pfin)}`, label: CAJAS_MESES[m - 1] + ' ' + y, vs: 'vs mes anterior' };
+}
+function infAbrirTab(){
+  if (!INF.ref) INF.ref = infHoy();
+  infCargar();
+}
+function infModo(m){
+  if (INF.modo === m) return;
+  INF.modo = m; INF.filtro = 'todo';
+  if (m === 'rango' && !INF.desde){ INF.desde = (INF.ref || infHoy()).slice(0, 8) + '01'; INF.hasta = infHoy(); }
+  infCargar();
+}
+function infMover(delta){
+  const ref = INF.ref || infHoy(), y = +ref.slice(0, 4), m = +ref.slice(5, 7);
+  if (INF.modo === 'dia') INF.ref = infSuma(ref, delta);
+  else if (INF.modo === 'mes') INF.ref = dateAIso(new Date(y, m - 1 + delta, 1));
+  else if (INF.modo === 'anio') INF.ref = `${y + delta}-01-01`;
+  else return;
+  INF.filtro = 'todo'; infCargar();
+}
+function infHoyBtn(){ INF.ref = infHoy(); if (INF.modo === 'rango'){ INF.desde = INF.ref.slice(0, 8) + '01'; INF.hasta = INF.ref; } INF.filtro = 'todo'; infCargar(); }
+function infRango(){
+  const a = document.getElementById('infDesde'), b = document.getElementById('infHasta');
+  if (a && a.value) INF.desde = a.value; if (b && b.value) INF.hasta = b.value;
+  INF.filtro = 'todo'; infCargar();
+}
+function infCaja(v){ INF.caja = v || ''; INF.filtro = 'todo'; infCargar(); }
+function infFiltro(f){ INF.filtro = f; infPintar(); }
+function infTablaToggle(){ INF.tabla = !INF.tabla; infPintar(); }
+async function infCargar(){
+  const P = infPeriodo(), seq = ++INF.seq;
+  if (INF.modo === 'rango'){
+    if (!INF.desde || !INF.hasta || INF.hasta < INF.desde){ INF.err = 'Elegí un rango válido: la fecha "hasta" no puede ser anterior a "desde".'; INF.data = null; INF.cargando = false; infPintar(); return; }
+    if ((new Date(INF.hasta) - new Date(INF.desde)) / 864e5 > 800){ INF.err = 'El rango no puede superar 2 años.'; INF.data = null; INF.cargando = false; infPintar(); return; }
+  }
+  INF.cargando = true; INF.err = null; infPintar();
+  const body = { p_desde: P.desde, p_hasta: P.hasta, p_ant_desde: P.aDesde, p_ant_hasta: P.aHasta };
+  if (INF.caja.startsWith('sede:')) body.p_sucursal_id = INF.caja.slice(5); else if (INF.caja) body.p_caja = INF.caja;
+  try{
+    const d = await sb('rpc/informe_finanzas', { method: 'POST', body: JSON.stringify(body) });
+    if (seq !== INF.seq) return;
+    INF.data = d; INF.cargando = false;
+    if (INF.caja && !(d.cajas || []).some(c => c.key === INF.caja) && !INF.caja.startsWith('sede:')) INF.caja = '';
+  }catch(e){
+    if (seq !== INF.seq) return;
+    INF.cargando = false; INF.data = null;
+    INF.err = rcFaltaSql(e) ? 'Falta correr el SQL de la v229 para ver el informe.' : 'No se pudo cargar el informe: ' + extraerMensajeError(e);
+  }
+  infPintar();
+}
+function infDelta(act, ant, malaSiSube){
+  act = Number(act) || 0; ant = Number(ant) || 0;
+  if (!ant) return act ? '<span class="inf-d">nuevo</span>' : '';
+  const p = Math.round((act - ant) / Math.abs(ant) * 100);
+  if (!p) return '<span class="inf-d">= igual</span>';
+  const sube = p > 0, mala = malaSiSube ? sube : !sube;
+  return `<span class="inf-d ${mala ? 'mal' : 'bien'}">${sube ? '▲' : '▼'} ${Math.abs(p)}%</span>`;
+}
+function infIcoCaja(t){ try{ return CAJ2_TIPOS[t] ? CAJ2_TIPOS[t][0] : '🗂️'; }catch(e){ return '🗂️'; } }
+function infCajasOpts(d){
+  const cs = (d && d.cajas) || [], sedes = [], porSede = {};
+  cs.forEach(c => { const s = c.sede || ''; if (!(s in porSede)){ porSede[s] = []; sedes.push(s); } porSede[s].push(c); });
+  const opt = (v, t) => `<option value="${xe(v)}" ${INF.caja === v ? 'selected' : ''}>${xe(t)}</option>`;
+  let h = opt('', 'Todas las cajas');
+  if (sedes.length > 1) sedes.forEach(s => { const g = porSede[s], sid = g[0].sucursal_id; h += `<optgroup label="${xe(s || 'Sin sede')}">${sid ? opt('sede:' + sid, 'Toda la sede ' + s) : ''}${g.map(c => opt(c.key, infIcoCaja(c.tipo) + ' ' + c.nombre)).join('')}</optgroup>`; });
+  else cs.forEach(c => { h += opt(c.key, infIcoCaja(c.tipo) + ' ' + c.nombre); });
+  return h;
+}
+function infControles(P){
+  const modos = [['dia', 'Día'], ['mes', 'Mes'], ['anio', 'Año'], ['rango', 'Rango']];
+  const nav = INF.modo === 'rango'
+    ? `<div class="inf-nav"><input type="date" id="infDesde" value="${xe(INF.desde || '')}" onchange="infRango()"> <span class="muted">al</span> <input type="date" id="infHasta" value="${xe(INF.hasta || '')}" onchange="infRango()"></div>`
+    : `<div class="inf-nav"><button class="ghost" onclick="infMover(-1)" aria-label="Anterior">◀</button><strong class="inf-lbl">${xe(P.label)}</strong><button class="ghost" onclick="infMover(1)" aria-label="Siguiente">▶</button><button class="ghost" onclick="infHoyBtn()">Hoy</button></div>`;
+  return `<div class="card inf-ctl"><div class="x-chips">${modos.map(m => `<button class="x-chip ${INF.modo === m[0] ? 'on' : ''}" onclick="infModo('${m[0]}')">${m[1]}</button>`).join('')}</div>
+    ${nav}<select id="infCaja" onchange="infCaja(this.value)" aria-label="Filtrar por caja">${infCajasOpts(INF.data)}</select></div>`;
+}
+function infKpis(d, P){
+  const t = d.totales, a = d.anterior, m = formatearMonto, filtrado = !!(INF.caja);
+  const cuarto = filtrado || Number(t.mov_entrada) || Number(t.mov_salida)
+    ? `<div class="x-kpi"><div class="k">Entre cajas</div><div class="v" style="font-size:16px;"><span class="t-ok">+${xe(m(t.mov_entrada))}</span> <span class="t-bad">−${xe(m(t.mov_salida))}</span></div><div class="inf-vs">entra / sale de otras cajas</div></div>`
+    : Number(t.comisiones) > 0
+      ? `<div class="x-kpi"><div class="k">Comisiones</div><div class="v">${xe(m(t.comisiones))}</div><div class="inf-vs">de ${xe(m(t.ingresos_bruto))} cobrados</div></div>`
+      : `<div class="x-kpi"><div class="k">Cobro promedio</div><div class="v">${t.cobros_n ? xe(m(t.ingresos / t.cobros_n)) : '—'}</div><div class="inf-vs">${t.cobros_n} cobro${t.cobros_n === 1 ? '' : 's'}</div></div>`;
+  return `<div class="x-kpis inf-k4">
+    <div class="x-kpi"><div class="k">Cobrado · ${t.cobros_n}</div><div class="v t-ok">${xe(m(t.ingresos))}</div><div class="inf-vs">${infDelta(t.ingresos, a.ingresos, false)} ${xe(P.vs)}</div></div>
+    <div class="x-kpi"><div class="k">Gastos y pagos · ${t.gastos_n + t.liq_n}</div><div class="v">${xe(m(t.egresos))}</div><div class="inf-vs">${infDelta(t.egresos, a.egresos, true)} ${xe(P.vs)}</div></div>
+    <div class="x-kpi"><div class="k">${filtrado ? 'Variación de la caja' : 'Resultado'}</div><div class="v ${Number(t.neto) >= 0 ? 't-ok' : 't-bad'}">${xe(m(t.neto))}</div><div class="inf-vs">${infDelta(t.neto, a.neto, false)} ${xe(P.vs)}</div></div>
+    ${cuarto}</div>`;
+}
+function infBucketTxt(k, gran){
+  if (gran === 'dia'){ const d = new Date(k + 'T12:00:00'); return INF_DIAS[d.getDay()].slice(0, 3) + ' ' + k.slice(8, 10) + '/' + k.slice(5, 7); }
+  return MESES_CORTOS[+k.slice(5, 7) - 1].replace('.', '') + ' ' + k.slice(0, 4);
+}
+function infGrafico(d){
+  const S = d.serie, pts = S.puntos || [];
+  if (!pts.some(p => p.ingresos > 0 || p.egresos > 0)) return '<div class="x-vacio">No hay cobros ni gastos en este período.</div>';
+  if (INF.tabla){
+    return `<div class="inf-scroll"><table class="inf-tbl"><tr><th>${S.granularidad === 'dia' ? 'Día' : 'Mes'}</th><th>Cobrado</th><th>Gastos y pagos</th><th>Resultado</th></tr>
+      ${pts.filter(p => p.ingresos || p.egresos).map(p => `<tr><td>${xe(infBucketTxt(p.k, S.granularidad))}</td><td>${xe(formatearMonto(p.ingresos))}</td><td>${xe(formatearMonto(p.egresos))}</td><td class="${p.ingresos - p.egresos >= 0 ? 't-ok' : 't-bad'}">${xe(formatearMonto(p.ingresos - p.egresos))}</td></tr>`).join('')}</table></div>`;
+  }
+  const W = 640, H = 240, PL = 64, PR = 12, PT = 16, PB = 26, plotW = W - PL - PR, plotH = H - PT - PB, n = pts.length, band = plotW / n;
+  const max = Math.max(...pts.map(p => Math.max(p.ingresos, p.egresos)), 1), yMax = max * 1.1, base = PT + plotH, yOf = v => base - (v / yMax) * plotH;
+  const bw = Math.max(2, Math.min(16, band * 0.38));
+  const grid = [0, yMax / 2, yMax].map(v => `<line x1="${PL}" y1="${yOf(v).toFixed(1)}" x2="${W - PR}" y2="${yOf(v).toFixed(1)}" stroke="var(--border)" stroke-width="1"/><text x="${PL - 8}" y="${(yOf(v) + 3.5).toFixed(1)}" font-size="10" fill="var(--muted)" text-anchor="end">${xe(formatearMonto(v))}</text>`).join('');
+  const paso = n > 24 ? 5 : n > 12 ? 2 : 1;
+  const bars = pts.map((p, i) => {
+    const cx = PL + i * band + band / 2, hi = Math.max(0, p.ingresos / yMax * plotH), he = Math.max(0, p.egresos / yMax * plotH);
+    const lab = (i % paso === 0 || i === n - 1) ? `<text x="${cx.toFixed(1)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${xe(S.granularidad === 'dia' ? p.k.slice(8, 10) : MESES_CORTOS[+p.k.slice(5, 7) - 1].replace('.', ''))}</text>` : '';
+    return `${hi > 0 ? `<rect x="${(cx - bw - 1).toFixed(1)}" y="${(base - hi).toFixed(1)}" width="${bw.toFixed(1)}" height="${hi.toFixed(1)}" rx="3" fill="var(--accent2)"/>` : ''}
+      ${he > 0 ? `<rect x="${(cx + 1).toFixed(1)}" y="${(base - he).toFixed(1)}" width="${bw.toFixed(1)}" height="${he.toFixed(1)}" rx="3" fill="url(#infRay)" stroke="var(--accent)" stroke-width="1"/>` : ''}${lab}
+      <rect x="${(cx - band / 2).toFixed(1)}" y="${PT}" width="${band.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer;" tabindex="0" onmouseenter="infTip(event,${i})" onmousemove="posicionarTooltipGasto(event)" onmouseleave="ocultarTooltipGasto()" onfocus="infTip(event,${i})" onblur="ocultarTooltipGasto()"></rect>`;
+  }).join('');
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block; overflow:visible;" role="img" aria-label="Cobrado y gastos por ${S.granularidad === 'dia' ? 'día' : 'mes'}">
+    <defs><pattern id="infRay" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--panel)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--accent)" stroke-width="2.5"/></pattern></defs>
+    ${grid}<line x1="${PL}" y1="${base}" x2="${W - PR}" y2="${base}" stroke="var(--border)"/>${bars}</svg>`;
+}
+function infTip(ev, i){
+  const d = INF.data; if (!d) return; const p = d.serie.puntos[i]; if (!p) return;
+  mostrarTooltipGasto(ev, `${infBucketTxt(p.k, d.serie.granularidad)} · Cobrado ${formatearMonto(p.ingresos)} · Gastos ${formatearMonto(p.egresos)}`);
+}
+function infBarras(titulo, filas, nota){
+  const max = Math.max(...filas.map(f => Math.abs(f.v)), 1);
+  return `<div class="card inf-card"><h3>${xe(titulo)}</h3>${filas.length ? filas.slice(0, 8).map(f => `<div class="inf-row"><div class="inf-row-h"><span>${xe(f.l)}</span><b>${xe(formatearMonto(f.v))}</b></div>
+    <div class="inf-bar"><i style="width:${Math.max(2, Math.abs(f.v) / max * 100).toFixed(1)}%;${f.c ? 'background:' + f.c + ';' : ''}"></i></div>${f.s ? `<div class="x-sub">${xe(f.s)}</div>` : ''}</div>`).join('') : '<div class="x-vacio">Sin datos en este período.</div>'}${nota ? `<div class="x-sub" style="margin-top:6px;">${xe(nota)}</div>` : ''}</div>`;
+}
+function infDesgloses(d){
+  const m = formatearMonto;
+  const met = (d.por_metodo || []).map(x => ({ l: METODO_ETIQ_CAJAS[x.metodo] || x.metodo || '—', v: x.neto, s: `${x.cantidad} cobro${x.cantidad === 1 ? '' : 's'}${x.bruto - x.neto > 0 ? ' · comisión ' + m(x.bruto - x.neto) : ''}` }));
+  const pla = (d.por_plan || []).map(x => ({ l: x.plan, v: x.monto, s: `${x.cantidad} cobro${x.cantidad === 1 ? '' : 's'}` }));
+  const cat = (d.por_categoria || []).map(x => ({ l: x.categoria, v: x.monto, s: `${x.cantidad} gasto${x.cantidad === 1 ? '' : 's'}`, c: 'var(--accent)' }));
+  let cajas = '';
+  if (!INF.caja && (d.por_caja || []).length > 1){
+    cajas = `<div class="card inf-card" style="grid-column:1/-1;"><h3>Por caja</h3><div class="inf-scroll"><table class="inf-tbl"><tr><th>Caja</th><th>Cobrado</th><th>Gastos y pagos</th><th>Entre cajas</th><th>Variación</th></tr>
+      ${d.por_caja.map(c => `<tr><td>${xe(infIcoCaja(c.tipo) + ' ' + c.nombre)}${c.sede ? ` <span class="x-sub">· ${xe(c.sede)}</span>` : ''}</td><td>${xe(m(c.ingresos))}</td><td>${xe(m(c.egresos))}</td><td>${Number(c.mov_entrada) || Number(c.mov_salida) ? '+' + xe(m(c.mov_entrada)) + ' / −' + xe(m(c.mov_salida)) : '—'}</td><td class="${c.neto >= 0 ? 't-ok' : 't-bad'}"><b>${xe(m(c.neto))}</b></td></tr>`).join('')}</table></div>
+      <div class="x-sub" style="margin-top:6px;">Al pasar plata de una caja a otra, una suma y la otra resta: el resultado total no cambia.</div></div>`;
+  }
+  return `<div class="inf-grid">${infBarras('Cobrado por forma de pago', met, 'Neto de comisión.')}${infBarras('Cobrado por plan', pla)}${infBarras('Gastos por categoría', cat)}${cajas}</div>`;
+}
+const INF_TIPO = { cobro: ['💰', 'Cobro'], gasto: ['🧾', 'Gasto'], liquidacion: ['🧑‍🏫', 'Pago a profesor'], movimiento: ['🔁', 'Entre cajas'] };
+function infDetalle(d){
+  const L = d.movimientos || [], cuenta = k => L.filter(x => k === 'todo' || (k === 'gasto' ? (x.tipo === 'gasto' || x.tipo === 'liquidacion') : x.tipo === k)).length;
+  const chips = [['todo', 'Todo'], ['cobro', 'Cobros'], ['gasto', 'Gastos y pagos'], ['movimiento', 'Entre cajas']].filter(c => c[0] === 'todo' || cuenta(c[0]));
+  const F = L.filter(x => INF.filtro === 'todo' || (INF.filtro === 'gasto' ? (x.tipo === 'gasto' || x.tipo === 'liquidacion') : x.tipo === INF.filtro));
+  const fila = x => {
+    const ti = INF_TIPO[x.tipo] || ['•', ''], signo = x.tipo === 'cobro' ? '+' : x.tipo === 'movimiento' ? '' : '−', cls = x.tipo === 'cobro' ? 't-ok' : x.tipo === 'movimiento' ? '' : 't-bad';
+    const sub = [x.tipo === 'cobro' ? x.detalle : (x.tipo === 'gasto' ? x.detalle : ''), x.caja ? ((x.caja_tipo && x.tipo !== 'movimiento' ? infIcoCaja(x.caja_tipo) + ' ' : '') + x.caja) : '', x.tipo === 'cobro' ? (METODO_ETIQ_CAJAS[x.metodo] || x.metodo) : ''].filter(Boolean).join(' · ');
+    return `<div class="inf-mv"><div class="inf-mv-f"><div>${xe(infF(x.fecha))}</div><div class="x-sub">${xe(x.hora || '')}</div></div><div class="inf-mv-m"><div class="x-nm">${ti[0]} ${xe(x.concepto)}</div><div class="x-sub">${xe(sub)}</div></div>
+      <div class="inf-mv-v ${cls}">${signo}${xe(formatearMonto(x.monto))}${x.tipo === 'cobro' && x.bruto > x.monto ? `<div class="x-sub">bruto ${xe(formatearMonto(x.bruto))}</div>` : ''}</div></div>`;
+  };
+  return `<div class="card" style="padding:0;"><div class="x-toolbar" style="padding:12px 14px; margin:0;"><h3 style="margin:0;">Detalle de movimientos</h3><div class="x-chips">${chips.map(c => `<button class="x-chip ${INF.filtro === c[0] ? 'on' : ''}" onclick="infFiltro('${c[0]}')">${c[1]} · ${cuenta(c[0])}</button>`).join('')}</div></div>
+    ${F.length ? F.map(fila).join('') : '<div class="x-vacio">No hay movimientos con ese filtro.</div>'}
+    ${d.movimientos_total > L.length ? `<div class="x-sub" style="padding:10px 14px;">Se muestran los ${L.length} más recientes de ${d.movimientos_total}. Los totales de arriba incluyen todos; acotá el período para ver el resto.</div>` : ''}</div>`;
+}
+function infPintar(){
+  const root = document.getElementById('cobTabInforme'); if (!root) return;
+  const P = infPeriodo(), d = INF.data;
+  let h = infControles(P);
+  if (INF.err){ h += `<div class="card muted" style="color:var(--warn-text);">${xe(INF.err)}</div>`; root.innerHTML = h; return; }
+  if (!d){ h += '<div class="card muted">Cargando el informe…</div>'; root.innerHTML = h; return; }
+  const sc = d.sin_caja || {};
+  const aviso = (sc.ingresos_n > 0 || sc.egresos_n > 0)
+    ? `<div class="card" style="border-color:var(--warn);"><span style="color:var(--warn-text);">⚠️ ${[sc.ingresos_n > 0 ? `${sc.ingresos_n} cobro${sc.ingresos_n === 1 ? '' : 's'} (${formatearMonto(sc.ingresos)})` : '', sc.egresos_n > 0 ? `${sc.egresos_n} gasto${sc.egresos_n === 1 ? '' : 's'} (${formatearMonto(sc.egresos)})` : ''].filter(Boolean).join(' y ')} sin caja asignada.</span> <span class="x-sub">Están en los totales, pero no en el saldo de ninguna caja. Asignalas desde Gastos o desde el cobro.</span></div>` : '';
+  h += `<div style="${INF.cargando ? 'opacity:.55; transition:opacity .15s;' : ''}">${infKpis(d, P)}${aviso}
+    <div class="card"><div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;"><h3 style="margin:0;">Cobrado y gastos por ${d.serie.granularidad === 'dia' ? 'día' : 'mes'}</h3>
+      <div class="inf-leyenda"><span><i class="inf-sw ok"></i>Cobrado</span><span><i class="inf-sw ray"></i>Gastos y pagos</span><button class="ghost" style="font-size:12px; padding:4px 10px;" onclick="infTablaToggle()">${INF.tabla ? 'Ver gráfico' : 'Ver como tabla'}</button></div></div>${infGrafico(d)}</div>
+    ${infDesgloses(d)}${infDetalle(d)}</div>`;
+  root.innerHTML = h;
 }
 
 // ---------- Gastos de infraestructura del gimnasio (pedido 24/9) ----------
