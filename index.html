@@ -2137,6 +2137,15 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .ip-nm{ flex:1; min-width:0; }
   .ip-nm b{ display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ip-nm span{ font-size:12px; color:var(--muted); }
+  /* (v231) Turnos de hoy del profesor */
+  .ip2-res{ padding:10px 18px 12px; display:flex; flex-direction:column; gap:3px; font-size:13.5px; }
+  .ip2-res b{ font-weight:800; } .ip2-ok{ color:var(--accent2-text); font-weight:700; margin-left:6px; } .ip2-fa{ color:var(--warn-text); font-weight:700; margin-left:6px; }
+  .ip2-sg{ color:var(--muted); font-size:12.5px; } .ip2-sr{ color:var(--warn-text); font-weight:700; }
+  button.ip2-h{ display:flex; align-items:center; gap:10px; width:100%; min-height:46px; padding:10px 18px; border:0; border-top:1px solid var(--border); border-radius:0; background:transparent; color:var(--text); text-align:left; font:inherit; font-weight:600; cursor:pointer; }
+  button.ip2-h.now{ background:color-mix(in srgb, var(--accent2) 12%, transparent); } button.ip2-h.next{ background:var(--note-bg); } button.ip2-h.past{ opacity:.7; }
+  .ip2-t{ font-weight:800; font-size:17px; } .ip2-e{ flex:1; font-size:12px; color:var(--muted); font-weight:700; } .ip2-c{ font-size:12.5px; font-weight:800; } .ip2-car{ color:var(--muted); width:14px; text-align:center; }
+  button.ip2-st{ flex:none; min-width:84px; min-height:34px; padding:6px 10px; border-radius:10px; border:1.5px solid var(--border); background:transparent; color:var(--muted); font-size:12.5px; font-weight:800; white-space:nowrap; }
+  button.ip2-st.on{ background:var(--accent2); border-color:var(--accent2); color:#0b1a10; } button.ip2-st.aus{ border-color:var(--danger); color:var(--danger-text); } button.ip2-st.pend{ border-color:var(--warn); color:var(--warn-text); }
   button.ip-chk{ width:32px; height:32px; min-width:32px; padding:0; border-radius:10px; border:1.5px solid var(--border); background:transparent; color:transparent; font-size:15px; font-weight:800; flex:none; }
   button.ip-chk.on{ background:var(--accent2); border-color:var(--accent2); color:#0b1a10; }
   button.ip-chk.aus{ border-color:var(--danger); color:var(--danger-text); }
@@ -6160,7 +6169,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 230;
+const APP_VERSION = 231;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -7891,7 +7900,7 @@ async function cargarInicioProfesor(){
     const domingo = ipSumarDias(lunes, 6);
     const desde14 = ipSumarDias(hoy, -13);
     const [tHoy, horarios, tRango, tSinRutina] = await Promise.all([
-      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,rutina_dia_id,rutina_ajustada_en,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)&fecha=eq.${hoy}&estado=neq.cancelado${pf}&order=hora`),
+      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,asistencia_marcada_en,rutina_dia_id,rutina_ajustada_en,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)&fecha=eq.${hoy}&estado=neq.cancelado${pf}&order=hora`),
       (salaHorario()   // (v105) por horario: el cupo de cada hora es el de la sala
         ? sb(`sala_horarios?select=hora_inicio,hora_fin,cupo&gimnasio_id=eq.${salaGym()}&dia_semana=eq.${dow}&activo=eq.true`).then(r => r.map(x => ({ hora_inicio: x.hora_inicio, hora_fin: x.hora_fin, cupo_por_turno: x.cupo })))
         : sb(`horarios_trabajo?select=profesor_id,hora_inicio,hora_fin,cupo_por_turno&dia_semana=eq.${dow}&activo=eq.true${profId ? '&profesor_id=eq.' + profId : ''}`)),
@@ -7921,7 +7930,7 @@ async function cargarInicioProfesor(){
       rotativa: !t.rutina_dia_id ? (rotDe[t.alumno_id] || '') : '',
       rotDia: !t.rutina_dia_id ? (rotDia[t.alumno_id] || null) : null,
       id: t.id, hora: t.hora, h: String(t.hora).slice(0, 5), alumnoId: t.alumno_id, nombre: t.alumnos?.nombre || 'Alumno',
-      asistio: t.asistio, ef: asistenciaEfectiva(t.asistio, hoy, t.hora), rutinaDiaId: t.rutina_dia_id,
+      asistio: t.asistio, marcada: t.asistencia_marcada_en || null, ef: asistenciaEfectiva(t.asistio, hoy, t.hora), rutinaDiaId: t.rutina_dia_id,
       nombreDia: t.rutina_dias?.nombre_dia || '', ajustada: !!t.rutina_ajustada_en, profId: t.profesor_id,
       w: wMap[t.alumno_id] || null, prog: prog[t.id] || null,
     }));
@@ -8579,37 +8588,93 @@ function ipPillW(t){
 }
 function ipAv(t){ return `<div class="ip-av">${ipEsc(iniciales(t.nombre))}<i class="ip-${t.w ? (IP_CLS[t.w.semaforo] || 'n0') : 'n0'}"></i></div>`; }
 
+// (v231) Turnos de hoy del profesor: todo el día en una lista, separado por hora, con quién llegó y quiénes siguen.
+// Cada franja muestra su estado (Finalizado / En curso / En X min), cuántos llegaron y, abierta, sus alumnos con un solo botón
+// de estado (Llegó 19:02 · Falta · Ausente · Marcar). Se abre sola la franja de ahora y la siguiente.
+function ipHhmm(iso){ try{ return new Date(iso).toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false }); }catch(e){ return ''; } }
 function ipRenderTurnos(){
-  const d = INICIO.d, el = document.getElementById('ipTurnos'); if (!d) return;
+  const d = INICIO.d, el = document.getElementById('ipTurnos'); if (!d || !el) return;
   document.getElementById('ipTurnosSub').textContent = d.slots.length
     ? `${ipPlural(d.slots.length, 'turno', 'turnos')} · ${ipPlural(new Set(d.turnos.map(t => t.alumnoId)).size, 'alumno', 'alumnos')}` : 'Sin turnos hoy';
   if (!d.slots.length){
     el.innerHTML = `<div class="ip-vacio">Hoy no tenés turnos.<br><button class="ip-btn sm" style="margin-top:12px;" onclick="cambiarSubvista('agenda')">Ver agenda de la semana</button></div>`;
     return;
   }
-  const s = d.slots.find(x => x.h === INICIO.sel) || d.slots[0];
-  const marc = s.items.filter(t => t.ef === true).length;
-  el.innerHTML = `<div class="ip-turnos">
-    <div class="ip-slots">${d.slots.map(x => `<div class="ip-sl ${x.est === 'past' ? 'past' : ''} ${x.h === s.h ? 'sel' : ''}" onclick="ipElegirSlot('${x.h}')">
-      <div class="t">${x.h}<span>${x.items.length}${x.cupo ? '/' + x.cupo : ''}</span></div><div class="e">${ipEsc(x.label)}</div>
-      <div class="bar"><i style="width:${x.cupo ? Math.min(100, x.items.length / x.cupo * 100) : 100}%"></i></div></div>`).join('')}</div>
-    <div class="ip-lst">
-      <div class="ip-lst-h"><span>${s.h} · ${ipPlural(s.items.length, 'anotado', 'anotados')}</span><span>Asistencia ${marc}/${s.items.length}</span></div>
-      ${s.items.map(t => {
-        const rut = t.rutinaDiaId ? `Rutina · ${ipEsc(t.nombreDia || 'asignada')}` : t.rotativa ? `🔁 Mensual · ${ipEsc(t.rotativa)}${t.rotDia ? ` · <b>${ipEsc(t.rotDia.nombre)}</b>${t.rotDia.manual ? ' ✎' : ''}` : ''}` : '⚠ Sin rutina asignada';
-        let extra = '';
-        if (t.prog){ extra = (t.prog.total > 0 && t.prog.hechos >= t.prog.total) ? ' · ✅ completa' : ` · 🏋️ ${t.prog.hechos}/${t.prog.total}`; }
-        if (t.ajustada) extra += ' · 🔄 ajustada';
-        const bcls = t.ef === true ? 'on' : t.ef === false ? 'aus' : '';
-        const bico = t.ef === false ? '✕' : '✓';
-        return `<div class="ip-row" onclick="ipAbrirTurno('${t.id}')">${ipAv(t)}
-          <div class="ip-nm"><b>${ipEsc(t.nombre)}</b><span>${rut}${extra}</span></div>${ipPillW(t)}
-          <button class="ip-chk ${bcls}" title="${t.ef === true ? 'Presente (tocá para quitar)' : 'Marcar presente'}" onclick="ipMarcar(event,'${t.id}')">${bico}</button></div>`;
-      }).join('')}
-    </div></div>`;
+  const ah = new Date(), nowMin = ah.getHours() * 60 + ah.getMinutes();
+  let prox = false;
+  const S = d.slots.map(x => {
+    const s = ipMin(x.h); let est, label;
+    if (nowMin >= s + 60){ est = 'past'; label = 'Finalizado'; }
+    else if (nowMin >= s){ est = 'now'; label = 'En curso'; }
+    else if (!prox){ est = 'next'; prox = true; label = 'En ' + ipDur(s - nowMin); }
+    else { est = 'later'; label = ''; }
+    const items = d.turnos.filter(t => t.h === x.h);
+    return { h: x.h, est, label, items, ll: items.filter(t => t.asistio === true).length };
+  });
+  const ahora = S.find(x => x.est === 'now'), sig = S.find(x => x.est === 'next');
+  let res;
+  if (ahora){
+    const f = ahora.items.length - ahora.ll;
+    res = `<div><b>Ahora · ${ahora.h}</b> <span class="ip2-ok">✅ ${ipPlural(ahora.ll, 'llegó', 'llegaron')}</span>${f > 0 ? ` <span class="ip2-fa">⏳ ${f === 1 ? 'falta 1' : 'faltan ' + f}</span>` : ''}</div>`
+        + (sig ? `<div class="ip2-sg"><b>Siguiente · ${sig.h}</b> · ${ipPlural(sig.items.length, 'anotado', 'anotados')} · ${sig.label.toLowerCase()}</div>` : '');
+  } else if (sig){
+    res = `<div><b>Siguiente · ${sig.h}</b> · ${ipPlural(sig.items.length, 'anotado', 'anotados')} · ${sig.label.toLowerCase()}</div>`;
+  } else {
+    const tot = d.turnos.length, ll = d.turnos.filter(t => t.asistio === true).length;
+    res = `<div><b>Terminaron los turnos de hoy</b> · asistieron ${ll} de ${tot}</div>`;
+  }
+  INICIO._ab = {};
+  const bloques = S.map(b => {
+    const ab = INICIO.abiertos && INICIO.abiertos[b.h] !== undefined ? INICIO.abiertos[b.h] : (b.est === 'now' || b.est === 'next');
+    INICIO._ab[b.h] = ab;
+    const cnt = (b.est === 'past' || b.est === 'now') ? `✅ ${b.ll}/${b.items.length}` : ipPlural(b.items.length, 'anotado', 'anotados');
+    const filas = !ab ? '' : b.items.map(t => {
+      let cls = '', txt = 'Marcar';
+      if (t.asistio === true){ cls = 'on'; txt = t.marcada ? 'Llegó ' + ipHhmm(t.marcada) : 'Llegó'; }
+      else if (t.asistio === false || b.est === 'past'){ cls = 'aus'; txt = 'Ausente'; }
+      else if (b.est === 'now'){ cls = 'pend'; txt = 'Falta'; }
+      const rut = t.rutinaDiaId ? ipEsc(t.nombreDia || 'Rutina asignada') : t.rotativa ? `🔁 ${ipEsc(t.rotativa)}${t.rotDia ? ' · ' + ipEsc(t.rotDia.nombre) : ''}` : '<span class="ip2-sr">⚠ Sin rutina</span>';
+      let extra = '';
+      if (t.prog){ extra = (t.prog.total > 0 && t.prog.hechos >= t.prog.total) ? ' · ✅ completa' : ` · 🏋️ ${t.prog.hechos}/${t.prog.total}`; }
+      if (t.ajustada) extra += ' · 🔄';
+      const wp = (wellOn() && t.w && t.w.semaforo !== 'verde') ? ipPillW(t) : '';
+      return `<div class="ip-row" onclick="ipAbrirTurno('${t.id}')">${ipAv(t)}<div class="ip-nm"><b>${ipEsc(t.nombre)}</b><span>${rut}${extra}</span></div>${wp}
+        <button type="button" class="ip2-st ${cls}" title="${t.asistio === true ? 'Tocá para quitar la marca' : 'Marcar que llegó'}" onclick="ipMarcar(event,'${t.id}')">${txt}</button></div>`;
+    }).join('');
+    return `<button type="button" class="ip2-h ${b.est}" onclick="ipToggleSlot('${b.h}')" aria-expanded="${ab}"><span class="ip2-t">${b.h}</span><span class="ip2-e">${ipEsc(b.label)}</span><span class="ip2-c">${cnt}</span><span class="ip2-car">${ab ? '▾' : '▸'}</span></button>${filas}`;
+  }).join('');
+  const sc = el.scrollTop;
+  el.innerHTML = `<div class="ip2"><div class="ip2-res">${res}</div>${bloques}</div>`;
+  el.scrollTop = sc;
 }
+function ipToggleSlot(h){
+  INICIO.abiertos = INICIO.abiertos || {};
+  const abrir = !(INICIO._ab && INICIO._ab[h]);
+  INICIO.abiertos[h] = abrir;
+  if (abrir) INICIO.selW = h;
+  ipRenderTurnos(); ipRenderWell();
+}
+function ipElegirSlot(h){ INICIO.sel = h; INICIO.selW = h; INICIO.abiertos = INICIO.abiertos || {}; INICIO.abiertos[h] = true; ipRenderTurnos(); ipRenderWell(); }
 
-function ipElegirSlot(h){ INICIO.sel = h; INICIO.selW = h; ipRenderTurnos(); ipRenderWell(); }
+// (v231) Refresco liviano cada 15 s: solo trae quién llegó hoy (una consulta); si cambió la lista de turnos, recarga todo el Inicio.
+let INICIO_LIVE = null;
+async function ipLive(){
+  if (document.hidden) return;
+  const sv = document.getElementById('subvistaInicio'); if (!sv || sv.style.display === 'none') return;
+  const d = INICIO.d; if (!d) return;
+  try{
+    const pf = d.profId ? `&profesor_id=eq.${d.profId}` : '';
+    const rows = await sb(`turnos?select=id,asistio,asistencia_marcada_en&fecha=eq.${d.hoy}&estado=neq.cancelado${pf}&limit=2000`);
+    const ids = new Set(rows.map(r => r.id));
+    if (ids.size !== d.turnos.length || d.turnos.some(t => !ids.has(t.id))){ cargarInicioProfesor(); return; }
+    const m = {}; rows.forEach(r => { m[r.id] = r; });
+    let cambio = false;
+    d.turnos.forEach(t => { const r = m[t.id]; if (r && (r.asistio !== t.asistio || (r.asistencia_marcada_en || null) !== (t.marcada || null))){ t.asistio = r.asistio; t.marcada = r.asistencia_marcada_en || null; t.ef = asistenciaEfectiva(t.asistio, d.hoy, t.hora); cambio = true; } });
+    ipRenderTurnos();   // también avanza el estado de las franjas con la hora de ahora
+    if (cambio){ try{ ipRenderNumeros(); }catch(e){} }
+  }catch(e){}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ipLive(); });
 
 function ipAbrirTurno(id){
   const d = INICIO.d; const t = d && d.turnos.find(x => x.id === id); if (!t) return;
@@ -13960,7 +14025,8 @@ function cambiarSubvista(v){
   // Progreso en vivo (24/9): mientras el profe tiene la Agenda abierta, la refresca
   // sola cada 25s para que el avance de los alumnos se vaya viendo sin tener que
   // tocar nada. Se corta apenas se cambia a cualquier otra pestaña.
-  clearInterval(AGENDA_AUTO_REFRESH_TIMER);
+  clearInterval(AGENDA_AUTO_REFRESH_TIMER); clearInterval(INICIO_LIVE);   // (v231)
+  if (v==='inicio') INICIO_LIVE = setInterval(ipLive, 15000);
   if (v==='agenda') AGENDA_AUTO_REFRESH_TIMER = setInterval(renderAgenda, 25000);
   if (v==='inicio') AGENDA_AUTO_REFRESH_TIMER = setInterval(cargarInicioProfesor, 60000);
   if (v==='panel') AGENDA_AUTO_REFRESH_TIMER = setInterval(ppRefrescoAuto, 60000);   // (v202)
@@ -18321,6 +18387,9 @@ function iniciarAgenda(){
   const sel = document.getElementById('agendaFiltroProfesor');
   sel.innerHTML = '<option value="">Todos los profesores</option>' +
     PROFESORES_CACHE.map(p => `<option value="${p.id}">${p.nombre}</option>`).join('');
+  try{   // (v231) un profesor abre la Agenda en su nombre ("Todos los profesores" a un toque)
+    if (PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'profesor'){ const yo = (PROFESORES_CACHE || []).find(p => p.perfil_id === PERFIL_ACTUAL.id); if (yo) sel.value = yo.id; }
+  }catch(e){}
   agendaDiaSeleccionado = 0;
   agendaSoloLibres = false;
   renderAgenda();
