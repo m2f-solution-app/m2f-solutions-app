@@ -1376,7 +1376,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   /* ---- Combobox buscable (reemplaza selects largos de alumno/profesor) ---- */
   .combo-wrap{position:relative;}
   .combo-dropdown{
-    position:absolute; top:100%; left:0; right:0; z-index:40; max-height:240px; overflow-y:auto;
+    position:absolute; top:100%; left:0; right:0; z-index:70; max-height:240px; overflow-y:auto;
     background:var(--panel); border:1px solid var(--border); border-radius:8px; margin-top:4px;
     display:none; box-shadow:0 8px 20px rgba(0,0,0,.4);
   }
@@ -2100,6 +2100,9 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .ip-alcance{ display:flex; gap:6px; margin:0 0 12px; }
   .ip-alcance button{ padding:6px 12px; font-size:12.5px; border-radius:999px; background:var(--panel); color:var(--muted); border:1px solid var(--border); font-weight:700; }
   .ip-alcance button.on{ background:var(--note-bg); border-color:var(--accent); color:var(--accent-text); }
+  .ip-alcance{ flex-wrap:wrap; align-items:center; }
+  .ip-verprof{ padding:6px 10px; font-size:12.5px; border-radius:999px; background:var(--panel); color:var(--muted); border:1px solid var(--border); font-weight:700; width:auto; max-width:100%; }
+  .ip-verprof.on{ background:var(--note-bg); border-color:var(--accent); color:var(--accent-text); }
   #ipHero .alu-hero{ min-height:0; }
   .ip-stats{ display:flex; gap:8px; flex-wrap:wrap; }
   .ip-stats .st{ background:rgba(255,255,255,.12); border-radius:12px; padding:8px 12px; font-size:12.5px; color:rgba(255,255,255,.85); }
@@ -6169,7 +6172,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 231;
+const APP_VERSION = 233;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -7873,7 +7876,7 @@ function cambiarVista(v){
 // propios. En el celu se apila; en la PC (>=1000px) son 4 paneles a la vez. Todo sale de
 // tablas que el profesor ya puede leer (turnos, horarios_trabajo, wellness_respuestas);
 // nada de finanzas ni de la RPC de alertas de admin.
-let INICIO = { alcance:'mio', sel:null, selW:null, filtroW:'todos', d:null };
+let INICIO = { alcance:'mio', verProf:null, sel:null, selW:null, filtroW:'todos', d:null };
 const IP_CLS = { verde:'g', amarillo:'y', rojo:'rd' };
 
 const IP_CORTO = { fatiga:'Fatiga', sueno:'Sueño', dolor_muscular:'Dolor', estres:'Estrés', animo:'Ánimo' };
@@ -7895,12 +7898,13 @@ async function cargarInicioProfesor(){
     const propio = (PROFESORES_CACHE || []).find(p => p.perfil_id === PERFIL_ACTUAL?.id) || null;
     let profId = propio ? propio.id : null;
     if (esAdmin && propio && INICIO.alcance === 'todos') profId = null;
+    if (esAdmin && INICIO.verProf) profId = INICIO.verProf;   // (v233) el admin ve el Inicio de otro profesional
     const pf = profId ? `&profesor_id=eq.${profId}` : '';
     const lunes = ipSumarDias(hoy, -((dow + 6) % 7));
     const domingo = ipSumarDias(lunes, 6);
     const desde14 = ipSumarDias(hoy, -13);
     const [tHoy, horarios, tRango, tSinRutina] = await Promise.all([
-      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,asistencia_marcada_en,rutina_dia_id,rutina_ajustada_en,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)&fecha=eq.${hoy}&estado=neq.cancelado${pf}&order=hora`),
+      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,asistencia_marcada_en,duracion_min,rutina_dia_id,rutina_ajustada_en,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)&fecha=eq.${hoy}&estado=neq.cancelado${pf}&order=hora`),
       (salaHorario()   // (v105) por horario: el cupo de cada hora es el de la sala
         ? sb(`sala_horarios?select=hora_inicio,hora_fin,cupo&gimnasio_id=eq.${salaGym()}&dia_semana=eq.${dow}&activo=eq.true`).then(r => r.map(x => ({ hora_inicio: x.hora_inicio, hora_fin: x.hora_fin, cupo_por_turno: x.cupo })))
         : sb(`horarios_trabajo?select=profesor_id,hora_inicio,hora_fin,cupo_por_turno&dia_semana=eq.${dow}&activo=eq.true${profId ? '&profesor_id=eq.' + profId : ''}`)),
@@ -7930,7 +7934,7 @@ async function cargarInicioProfesor(){
       rotativa: !t.rutina_dia_id ? (rotDe[t.alumno_id] || '') : '',
       rotDia: !t.rutina_dia_id ? (rotDia[t.alumno_id] || null) : null,
       id: t.id, hora: t.hora, h: String(t.hora).slice(0, 5), alumnoId: t.alumno_id, nombre: t.alumnos?.nombre || 'Alumno',
-      asistio: t.asistio, marcada: t.asistencia_marcada_en || null, ef: asistenciaEfectiva(t.asistio, hoy, t.hora), rutinaDiaId: t.rutina_dia_id,
+      asistio: t.asistio, marcada: t.asistencia_marcada_en || null, dur: Number(t.duracion_min) || 60, ef: asistenciaEfectiva(t.asistio, hoy, t.hora), rutinaDiaId: t.rutina_dia_id,
       nombreDia: t.rutina_dias?.nombre_dia || '', ajustada: !!t.rutina_ajustada_en, profId: t.profesor_id,
       w: wMap[t.alumno_id] || null, prog: prog[t.id] || null,
     }));
@@ -8533,14 +8537,20 @@ function ipRenderCabecera(){
   const nombre = (PERFIL_ACTUAL?.nombre || '').trim().split(' ')[0];
   const hr = d.ahora.getHours();
   const saludo = hr < 12 ? 'Buen día' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
-  document.getElementById('ipSaludo').textContent = `${saludo}, profe${nombre ? ' ' + nombre : ''}`;
+  const verP = INICIO.verProf && (PROFESORES_CACHE || []).find(p => p.id === INICIO.verProf);
+  document.getElementById('ipSaludo').textContent = verP ? `Inicio de ${verP.nombre}` : `${saludo}, profe${nombre ? ' ' + nombre : ''}`;
   const f = fechaLegible(d.hoy);
   document.getElementById('ipFechaCorta').textContent = f.charAt(0).toUpperCase() + f.slice(1);
   // Alcance (solo admin que además tiene su propia ficha de profesor)
   const al = document.getElementById('ipAlcance');
-  if (d.esAdmin && d.propio){
+  if (d.esAdmin){
     al.style.display = '';
-    al.innerHTML = `<button class="${INICIO.alcance === 'mio' ? 'on' : ''}" onclick="ipAlcance('mio')">Mis turnos</button><button class="${INICIO.alcance === 'todos' ? 'on' : ''}" onclick="ipAlcance('todos')">Todo el gimnasio</button>`;
+    const ver = INICIO.verProf;
+    const profs = (PROFESORES_CACHE || []).filter(p => p.activo !== false).slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+    const opts = `<option value="">Ver a otro profesional…</option>` + profs.map(p => `<option value="${p.id}" ${ver === p.id ? 'selected' : ''}>${ipEsc(p.nombre)}</option>`).join('');
+    al.innerHTML = (d.propio ? `<button class="${!ver && INICIO.alcance === 'mio' ? 'on' : ''}" onclick="ipAlcance('mio')">Mis turnos</button>` : '')
+      + `<button class="${!ver && (INICIO.alcance === 'todos' || !d.propio) ? 'on' : ''}" onclick="ipAlcance('todos')">Todo el gimnasio</button>`
+      + `<select class="ip-verprof ${ver ? 'on' : ''}" onchange="ipVerProf(this.value)" aria-label="Ver el Inicio de otro profesional">${opts}</select>`;
   } else al.style.display = 'none';
 
   const alumnos = new Set(d.turnos.map(t => t.alumnoId)).size;
@@ -8574,7 +8584,8 @@ function ipRenderCabecera(){
   ].filter(Boolean).map(t => `<div class="alu-tile" onclick="${t[3]}">${t[2] ? `<span class="dot" style="background:${t[2]}"></span>` : ''}<div class="n">${t[0]}</div><div class="l">${t[1]}</div></div>`).join('');
 }
 
-function ipAlcance(v){ INICIO.alcance = v; INICIO.sel = null; INICIO.selW = null; cargarInicioProfesor(); }
+function ipVerProf(id){ INICIO.verProf = id || null; INICIO.alcance = 'mio'; INICIO.sel = null; INICIO.selW = null; cargarInicioProfesor(); }
+function ipAlcance(v){ INICIO.verProf = null; INICIO.alcance = v; INICIO.sel = null; INICIO.selW = null; cargarInicioProfesor(); }
 
 function ipWellStats(d){
   const r = { rd:0, y:0, g:0, n0:0 };
@@ -8586,7 +8597,7 @@ function ipPillW(t){
   const c = t.w.semaforo === 'verde' ? 'ok' : t.w.semaforo === 'amarillo' ? 'warn' : 'bad';
   return `<span class="ip-pill ${c}">${t.w.total}/25</span>`;
 }
-function ipAv(t){ return `<div class="ip-av">${ipEsc(iniciales(t.nombre))}<i class="ip-${t.w ? (IP_CLS[t.w.semaforo] || 'n0') : 'n0'}"></i></div>`; }
+function ipAv(t){ return `<div class="ip-av">${ipEsc(iniciales(t.nombre))}${wellOn() ? `<i class="ip-${t.w ? (IP_CLS[t.w.semaforo] || 'n0') : 'n0'}"></i>` : ''}</div>`; }   // (v231) sin Wellness no hay puntito
 
 // (v231) Turnos de hoy del profesor: todo el día en una lista, separado por hora, con quién llegó y quiénes siguen.
 // Cada franja muestra su estado (Finalizado / En curso / En X min), cuántos llegaron y, abierta, sus alumnos con un solo botón
@@ -8603,12 +8614,12 @@ function ipRenderTurnos(){
   const ah = new Date(), nowMin = ah.getHours() * 60 + ah.getMinutes();
   let prox = false;
   const S = d.slots.map(x => {
-    const s = ipMin(x.h); let est, label;
-    if (nowMin >= s + 60){ est = 'past'; label = 'Finalizado'; }
+    const items = d.turnos.filter(t => t.h === x.h);
+    const s = ipMin(x.h), dur = Math.max(15, ...items.map(t => t.dur || 60)); let est, label;   // (v232) dura lo que dura el servicio (15 min, 30, 60...)
+    if (nowMin >= s + dur){ est = 'past'; label = 'Finalizado'; }
     else if (nowMin >= s){ est = 'now'; label = 'En curso'; }
     else if (!prox){ est = 'next'; prox = true; label = 'En ' + ipDur(s - nowMin); }
     else { est = 'later'; label = ''; }
-    const items = d.turnos.filter(t => t.h === x.h);
     return { h: x.h, est, label, items, ll: items.filter(t => t.asistio === true).length };
   });
   const ahora = S.find(x => x.est === 'now'), sig = S.find(x => x.est === 'next');
