@@ -6136,7 +6136,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 227;
+const APP_VERSION = 228;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -8781,7 +8781,7 @@ function iniciarRecepcion(){
   rcCargarLlegadas();
 }
 function rcVacio(msg){
-  rcEl('rcRes').innerHTML = `<div class="rc-vacio"><div class="big">🛎️</div><p>${msg || 'Ingresá el DNI del socio o buscá por nombre.'}</p></div>`;
+  rcEl('rcRes').innerHTML = `<div class="rc-vacio"><div class="big">🛎️</div><p>${msg || 'Ingresá el DNI del socio o buscá por nombre.'}</p></div>${rcCmPendHtml()}`;
 }
 function rcPintar(){ rcEl('rcDisp').innerHTML = RC.buf ? escaparHtml(RC.buf) : '&nbsp;'; }
 function rcTecla(k){
@@ -8894,7 +8894,7 @@ function rcRender(msg){
   const tHoy = f.turnos.find(t => t.fecha === f.hoy);
   const presHoy = tHoy && tHoy.asistio === true;
   if (bloqueado){
-    h += `<div class="rc-msg bad">La cuota está vencida: no se puede marcar la llegada ni sacar turnos nuevos (sí se pueden deshacer y cancelar los que ya hay). ${esAdmin ? `<button class="secondary rc-mini" style="margin-top:8px; display:block;" onclick="cambiarSubvista('cobranzas')">💰 Ir a cobrar</button>` : 'Que pase por administración para regularizarla.'}</div>`;
+    h += `<div class="rc-msg bad">La cuota está vencida: no se puede marcar la llegada ni sacar turnos nuevos (sí se pueden deshacer y cancelar los que ya hay). ${esAdmin ? `<button class="secondary rc-mini" style="margin-top:8px; display:block;" onclick="cambiarSubvista('cobranzas')">💰 Ir a cobrar</button>` : (cmOn() && cmPuedeCobrar() ? `<button class="secondary rc-mini" style="margin-top:8px; display:block;" onclick="rcCmCobroAbrir('${f.alumno_id}')">💰 Cobrar cuota</button>` : 'Que pase por administración para regularizarla.')}</div>`;
   } else {
     if (tHoy && !presHoy) h += `<button class="rc-big" onclick="rcMarcar('${tHoy.id}', true)">✓ Marcar llegada · turno ${escaparHtml(tHoy.hora)}</button>`;
     if (tHoy && presHoy && !ingOk) h += `<div class="rc-msg ok" style="font-size:16px;">✅ <b>Llegada registrada</b> · turno ${escaparHtml(tHoy.hora)}</div>`;
@@ -8907,6 +8907,7 @@ function rcRender(msg){
       h += (srvUsa() ? srvRcHtml(f, tHoy) : rcReservaHtml(f, tHoy));
     }
   }
+  h += rcCmBloque(f);   // (v228) cuota mensual
   if (msg) h += `<div class="rc-msg ok">${escaparHtml(msg)}${RC.ultimo ? ` <button class="${btnMini}" style="display:block; margin-top:8px;" onclick="rcDeshacerUltimo()">↩ Deshacer</button>` : ''}</div>`;
   rcEl('rcRes').innerHTML = h;
   if (!bloqueado && (!tHoy || RC.verMas)){ if (srvUsa()) srvRcAsegurar(); else rcAsegurarDisp(); }
@@ -16316,15 +16317,16 @@ async function cmReservarMes(desfase){
   catch(e){ toast('Error: ' + extraerMensajeError(e), true); }
   CM.busy = false;
 }
-async function cmPendCargar(){
-  const box = document.getElementById('cmPendBox'); if (!box) return;
+async function cmPendCargar(boxId, rc){
+  if (boxId === undefined){ ['cmPendBox', 'rcCmPendBox'].forEach(b => { if (document.getElementById(b)) cmPendCargar(b, b === 'rcCmPendBox'); }); return; }
+  const box = document.getElementById(boxId); if (!box) return;
   try{
     const p = (await sb('rpc/cm_pendientes', { method: 'POST', body: JSON.stringify({}) })) || [];
     if (!p.length){ box.innerHTML = '<div class="muted">Nada pendiente ✓</div>'; return; }
     box.className = '';
     box.innerHTML = p.map(x => `<div class="x-item" style="align-items:center;gap:10px;flex-wrap:wrap;">
       <div style="flex:1;min-width:200px;"><b>${xe(x.alumno)}</b><div class="x-sub">${cmPendIcono(x)}${xe(x.detalle)}${cmPendExtra(x)}</div></div>
-      <div class="row" style="gap:6px;"><button class="ghost" onclick="abrirFichaAlumno('${x.alumno_id}')">Ver ficha</button>${cmPendBotones(x)}${x.tipo === 'sin_pago' && cmEsAdmin() ? `<button class="ghost" onclick="abrirCobroAlumno('${x.alumno_id}', true)">💰 Cobrar</button>` : ''}${x.tipo === 'sin_pago' ? `<button class="ghost" onclick="cmLiberar('${x.alumno_id}', '${String(x.alumno || '').replace(/['"\\<>]/g, '')}')">🗑️ Liberar lugares</button>` : ''}</div></div>${x.credito_id ? `<div id="cmRepP${x.credito_id}"></div>` : ''}`).join('');
+      <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button>${cmPendBotones(x)}${x.tipo === 'sin_pago' && cmPuedeCobrar() ? `<button class="ghost" onclick="${rc ? `rcCmPendCobrar('${x.alumno_id}')` : `abrirCobroAlumno('${x.alumno_id}', true)`}">💰 Cobrar</button>` : ''}${x.tipo === 'sin_pago' && cmPuedeOperar() ? `<button class="ghost" onclick="cmLiberar('${x.alumno_id}', '${String(x.alumno || '').replace(/['"\\<>]/g, '')}')">🗑️ Liberar lugares</button>` : ''}</div></div>${x.credito_id ? `<div id="cmRepP${x.credito_id}"></div>` : ''}`).join('');
   }catch(e){ box.textContent = 'No se pudo cargar los pendientes.'; }
 }
 
@@ -16337,30 +16339,23 @@ function cmTurnosBloque(a){
 async function cmTurnosCargar(id, planId){
   const box = document.getElementById('cmTurnosBox' + id); if (!box) return;
   try{
-    const [tf, rf] = await Promise.all([
-      sb(`cm_turnos_fijos?select=clase_id,dia,clases(nombre,hora_inicio,hora_fin)&alumno_id=eq.${id}&order=dia.asc`),
-      sb(`cm_reservas_fijas?select=estado&alumno_id=eq.${id}&fecha=gte.${cmHoy()}`)
-    ]);
-    const t = (tf || []).slice().sort((p, q) => p.dia - q.dia || cmHora(p.clases && p.clases.hora_inicio).localeCompare(cmHora(q.clases && q.clases.hora_inicio)));
-    const cnt = {}; (rf || []).forEach(x => { cnt[x.estado] = (cnt[x.estado] || 0) + 1; });
-    const pl = (typeof PLANES_CACHE !== 'undefined' ? PLANES_CACHE : []).find(p => p.id === planId);
+    const L = await cmTurnosLeer(id, planId), pl = L.pl; planId = L.planId || planId;
+    const t = (L.t || []).slice().sort((p, q) => p.dia - q.dia || cmHora(p.clases && p.clases.hora_inicio).localeCompare(cmHora(q.clases && q.clases.hora_inicio)));
+    const cnt = L.cnt || {};
     box.className = '';
     box.innerHTML = (t.length ? `<div class="srv-chips" style="margin-bottom:8px;">${t.map(x => `<span class="srv-chip">${xe(CM_DIAS[x.dia].slice(0, 3))} ${xe(cmHora(x.clases && x.clases.hora_inicio))} · ${xe((x.clases && x.clases.nombre) || 'Clase')}</span>`).join('')}</div>
       <div class="x-sub">Desde hoy: ${cnt.anotado || 0} reservadas${cnt.feriado ? ' · ' + cnt.feriado + ' en feriado' : ''}${cnt.suspendida ? ' · ' + cnt.suspendida + ' con clase suspendida' : ''}${cnt.sin_cupo ? ' · <b style="color:var(--danger-text);">' + cnt.sin_cupo + ' sin cupo</b>' : ''}.${pl && pl.dias_por_semana ? ' Plan: ' + pl.dias_por_semana + ' por semana.' : ''}</div>`
-      : '<div class="muted" style="margin-bottom:8px;">Todavía no tiene turnos fijos. Al definirlos se reserva solo su lugar todo el mes.</div>')
-      + `<div class="x-btns" style="margin-top:8px;"><button class="ghost" onclick="cmTurnosEditar('${id}', '${planId || ''}')">✏️ ${t.length ? 'Cambiar turnos fijos' : 'Definir turnos fijos'}</button>${t.length ? `<button class="ghost" onclick="cmLiberar('${id}')">🗑️ Liberar lugares</button>` : ''}</div>`;
+      : `<div class="muted" style="margin-bottom:8px;">Todavía no tiene turnos fijos.${L.puede ? ' Al definirlos se reserva solo su lugar todo el mes.' : ''}</div>`)
+      + (L.puede ? `<div class="x-btns" style="margin-top:8px;"><button class="ghost" onclick="cmTurnosEditar('${id}', '${planId || ''}')">✏️ ${t.length ? 'Cambiar turnos fijos' : 'Definir turnos fijos'}</button>${t.length ? `<button class="ghost" onclick="cmLiberar('${id}')">🗑️ Liberar lugares</button>` : ''}</div>` : '');
   }catch(e){ box.className = 'muted'; box.textContent = 'No se pudieron cargar los turnos fijos.'; }
 }
 async function cmTurnosEditar(id, planId){
   const box = document.getElementById('cmTurnosBox' + id); if (!box) return;
   box.innerHTML = '<div class="muted">Cargando clases…</div>';
   try{
-    const [cl, tf] = await Promise.all([
-      sb('clases?select=id,nombre,dias,hora_inicio,hora_fin,cupo&order=hora_inicio.asc'),
-      sb(`cm_turnos_fijos?select=clase_id,dia&alumno_id=eq.${id}`)
-    ]);
-    const pl = (typeof PLANES_CACHE !== 'undefined' ? PLANES_CACHE : []).find(p => p.id === planId);
-    CM.edit = { id, planId, clases: cl || [], sel: new Set((tf || []).map(x => x.clase_id + '|' + x.dia)), max: pl && pl.dias_por_semana ? pl.dias_por_semana : null, conf: null };
+    const [cl, L] = await Promise.all([cmClasesLista(), cmTurnosLeer(id, planId)]);
+    const pl = L.pl;
+    CM.edit = { id, planId: L.planId || planId, clases: cl || [], sel: new Set((L.t || []).map(x => x.clase_id + '|' + x.dia)), max: pl && pl.dias_por_semana ? pl.dias_por_semana : null, conf: null };
     cmTurnosEditorPintar();
   }catch(e){ box.textContent = 'No se pudieron cargar las clases.'; }
 }
@@ -16404,7 +16399,7 @@ async function cmTurnosGuardar(forzar){
 
 // ---------- (v225) Cuota mensual: cobro con proporcional y recargo + liberar lugares ----------
 CM.cob = {};   // por alumno: { r: último cálculo, per: '', prueba: '', seq: 0 }
-function cmCobroAplica(){ return cmOn() && cmEsAdmin(); }
+function cmCobroAplica(){ return cmOn() && cmPuedeCobrar(); }   // (v228) administrador y Recepción
 function cmMesIni(delta){ const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + (delta || 0)); return fechaLocalISO(d); }
 function cmMesNombre(iso){ const m = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']; const d = new Date(iso + 'T12:00:00'); return m[d.getMonth()] + ' ' + d.getFullYear(); }
 function cmCobroCampos(id){
@@ -16447,7 +16442,7 @@ function cmCobroPintar(id){
   if (r.error){
     mon.value = '—'; box.style.display = '';
     if (r.error === 'sin_turnos'){
-      box.innerHTML = `<b>Primero cargá los turnos fijos del alumno.</b><div class="x-sub">Sin turnos no se puede calcular la cuota. Se reservan solos sus lugares del mes.</div><div class="x-btns" style="margin-top:8px;"><button onclick="cerrarFicha();abrirFichaAlumno('${id}')">📌 Ir a turnos fijos</button></div>`;
+      box.innerHTML = `<b>Primero cargá los turnos fijos del alumno.</b><div class="x-sub">Sin turnos no se puede calcular la cuota. Se reservan solos sus lugares del mes.</div><div class="x-btns" style="margin-top:8px;"><button onclick="${document.getElementById('rcCmCobro' + id) ? `rcCmIrTurnos('${id}')` : `cerrarFicha();abrirFichaAlumno('${id}')`}">📌 Ir a turnos fijos</button></div>`;
     } else box.innerHTML = `<b style="color:var(--danger-text);">${xe(r.mensaje || r.error)}</b>`;
     return;
   }
@@ -16540,14 +16535,9 @@ async function cmRepAbrir(alumnoId, hostId, vence){
   h.dataset.open = '1'; h.innerHTML = '<div class="muted" style="padding:8px 0;">Buscando clases con lugar…</div>';
   try{
     const desde = cmHoy(), tope = cmSumaDias(desde, 30), hasta = (vence && vence < tope) ? vence : tope;
-    const [cl, oc, fer] = await Promise.all([
-      CM.clasesCache ? Promise.resolve(CM.clasesCache) : sb('clases?select=id,nombre,dias,hora_inicio,hora_fin,cupo&order=hora_inicio.asc'),
-      sb('rpc/clases_ocupacion', { method: 'POST', body: JSON.stringify({ p_desde: desde, p_hasta: hasta, p_alumno_id: alumnoId }) }),
-      sb(`cm_feriados?select=fecha&abre=eq.false&fecha=gte.${desde}&fecha=lte.${hasta}`)
-    ]);
-    CM.clasesCache = cl || [];
-    const ocu = {}; (oc || []).forEach(o => { ocu[o.clase_id + '|' + o.fecha] = o; });
-    const nofer = new Set((fer || []).map(f => f.fecha));
+    const D = await cmRepDatos(alumnoId, desde, hasta);
+    CM.clasesCache = D.cl;
+    const ocu = D.ocu, nofer = D.nofer;
     let html = '';
     for (let d = desde; d <= hasta; d = cmSumaDias(d, 1)){
       if (nofer.has(d)) continue;
@@ -16583,13 +16573,127 @@ async function cmSaldoCargar(id){
   try{
     const s = await sb('rpc/cm_saldo', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) });
     if (!s){ box.innerHTML = ''; return; }
-    const cr = s.creditos || [], org = { feriado: 'feriado', suspension: 'clase suspendida', cancelacion: 'cancelada con aviso' };
+    const op = cmPuedeOperar(), adm = cmPuedeAnular(), cr = s.creditos || [], org = { feriado: 'feriado', suspension: 'clase suspendida', cancelacion: 'cancelada con aviso' };
     box.innerHTML = `<div class="x-sec" style="margin-top:14px;">📊 Saldo de ${xe(cmMesNombre(String(s.mes).slice(0, 10)))}</div>
       <div class="x-sub">${s.clases_mes} clases fijas del mes · ${s.reservadas} reservadas · ${s.asistidas} asistió · ${s.ausentes} ausente${s.vencidos ? ' · <b>' + s.vencidos + ' vencida' + (s.vencidos === 1 ? '' : 's') + '</b>' : ''}</div>
       ${cr.length ? cr.map(c => `<div class="x-item" style="align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;"><div style="flex:1;min-width:180px;">🔁 <b>${xe(c.clase || 'Clase')}</b> · ${xe(cmDiaTxt(c.fecha_origen))} (${xe(org[c.origen] || c.origen)})<div class="x-sub">Para recuperar · vence ${xe(cmDiaTxt(c.vence))}</div></div>
-        <div class="row" style="gap:6px;"><button class="ghost" onclick="cmRepAbrir('${id}', 'cmRepS${id}', '${c.vence}')">🔁 Recuperar</button>${c.vence < cmFinMes(c.fecha_origen) ? `<button class="ghost" onclick="cmCreditoEstirar('${c.id}')">📅 Fin de mes</button>` : ''}<button class="ghost" onclick="cmCreditoAnular('${c.id}')">Anular</button></div></div>`).join('') : '<div class="x-sub" style="margin-top:4px;">Sin clases para recuperar.</div>'}
+        <div class="row" style="gap:6px;">${op ? `<button class="ghost" onclick="cmRepAbrir('${id}', 'cmRepS${id}', '${c.vence}')">🔁 Recuperar</button>${c.vence < cmFinMes(c.fecha_origen) ? `<button class="ghost" onclick="cmCreditoEstirar('${c.id}')">📅 Fin de mes</button>` : ''}` : ''}${adm ? `<button class="ghost" onclick="cmCreditoAnular('${c.id}')">Anular</button>` : ''}</div></div>`).join('') : '<div class="x-sub" style="margin-top:4px;">Sin clases para recuperar.</div>'}
       <div id="cmRepS${id}"></div>`;
   }catch(e){ box.innerHTML = ''; }   // si todavía no se corrió v226, no se muestra nada
+}
+
+// ---------- (v228) Cuota mensual · etapa 4: permisos por rol ----------
+// Administrador: todo, como antes. Recepción (y profesor con Recepción habilitada): turnos fijos, reprogramar/estirar, liberar y COBRAR
+// (ve el monto y elige método y promoción; no ve pagos, cajas ni reportes). Profesor común: solo ve turnos fijos y saldo.
+// Estos permisos se aplican en la base (SQL v228); acá solo se ocultan los botones que no corresponden.
+function cmRol(){ return (PERFIL_ACTUAL && PERFIL_ACTUAL.rol) || ''; }
+function cmPuedeOperar(){ const r = cmRol(); return r === 'admin' || r === 'recepcion' || (r === 'profesor' && !!(GIMNASIO_ACTUAL && GIMNASIO_ACTUAL.profes_recepcion === true)); }
+function cmPuedeCobrar(){ return cmPuedeOperar(); }
+function cmPuedeAnular(){ return cmEsAdmin(); }
+function cmViaRpc(){ return !cmEsAdmin(); }   // quien no es administrador lee todo por las funciones recepcion_cm_* (no por tablas)
+function cmClasesMap(cl){ return (cl || []).map(c => ({ id: c.id, nombre: c.nombre, dias: c.dias, hora_inicio: c.inicio, hora_fin: c.fin, cupo: c.cupo })); }
+async function cmTurnosLeer(id, planId){
+  if (cmViaRpc()){
+    try{
+      const f = await sb('rpc/recepcion_cm_ficha', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) });
+      return { t: (f.turnos || []).map(x => ({ clase_id: x.clase_id, dia: x.dia, clases: { nombre: x.nombre, hora_inicio: x.inicio, hora_fin: x.fin } })), cnt: f.reservas || {}, pl: f.plan || null, planId: f.plan_id || planId, puede: !!f.puede_editar };
+    }catch(e){ if (!rcFaltaSql(e)) throw e; }   // SQL v228 sin correr: se intenta como antes
+  }
+  const [tf, rf] = await Promise.all([
+    sb(`cm_turnos_fijos?select=clase_id,dia,clases(nombre,hora_inicio,hora_fin)&alumno_id=eq.${id}&order=dia.asc`),
+    sb(`cm_reservas_fijas?select=estado&alumno_id=eq.${id}&fecha=gte.${cmHoy()}`)
+  ]);
+  const cnt = {}; (rf || []).forEach(x => { cnt[x.estado] = (cnt[x.estado] || 0) + 1; });
+  return { t: tf || [], cnt, pl: (typeof PLANES_CACHE !== 'undefined' ? PLANES_CACHE : []).find(p => p.id === planId) || null, planId, puede: cmPuedeOperar() };
+}
+async function cmClasesLista(){
+  if (cmViaRpc()){
+    try{ const r = await sb('rpc/recepcion_cm_clases', { method: 'POST', body: JSON.stringify({}) }); return cmClasesMap(r && r.clases); }
+    catch(e){ if (!rcFaltaSql(e)) throw e; }
+  }
+  return (await sb('clases?select=id,nombre,dias,hora_inicio,hora_fin,cupo&order=hora_inicio.asc')) || [];
+}
+async function cmRepDatos(alumnoId, desde, hasta){
+  if (cmViaRpc()){
+    try{
+      const r = await sb('rpc/recepcion_cm_clases', { method: 'POST', body: JSON.stringify({ p_desde: desde, p_hasta: hasta, p_alumno_id: alumnoId }) });
+      const ocu = {}; ((r && r.ocupacion) || []).forEach(o => { ocu[o.clase_id + '|' + o.fecha] = { anotados: o.anotados }; });
+      ((r && r.ya) || []).forEach(y => { const k = y.clase_id + '|' + y.fecha; (ocu[k] = ocu[k] || { anotados: 0 }).mi_estado = y.estado; });
+      return { cl: cmClasesMap(r && r.clases), ocu, nofer: new Set(((r && r.feriados) || []).filter(f => f.abre === false).map(f => f.fecha)) };
+    }catch(e){ if (!rcFaltaSql(e)) throw e; }
+  }
+  const [cl, oc, fer] = await Promise.all([
+    CM.clasesCache ? Promise.resolve(CM.clasesCache) : sb('clases?select=id,nombre,dias,hora_inicio,hora_fin,cupo&order=hora_inicio.asc'),
+    sb('rpc/clases_ocupacion', { method: 'POST', body: JSON.stringify({ p_desde: desde, p_hasta: hasta, p_alumno_id: alumnoId }) }),
+    sb(`cm_feriados?select=fecha&abre=eq.false&fecha=gte.${desde}&fecha=lte.${hasta}`)
+  ]);
+  const ocu = {}; (oc || []).forEach(o => { ocu[o.clase_id + '|' + o.fecha] = o; });
+  return { cl: cl || [], ocu, nofer: new Set((fer || []).map(f => f.fecha)) };
+}
+// ----- Recepción: bloque "Cuota mensual" en la ficha del socio + cobro + pendientes -----
+function rcCmBloque(f){
+  if (!cmOn() || !cmPuedeOperar() || !f || !f.alumno_id) return '';
+  const id = f.alumno_id;
+  setTimeout(() => { try{ cmTurnosCargar(id, null); cmSaldoCargar(id); }catch(e){} }, 30);
+  return `<h2 style="margin:18px 0 4px;">📌 Cuota mensual</h2><div id="cmTurnosBox${id}" class="muted">Cargando…</div><div id="cmSaldoBox${id}"></div>
+    ${cmPuedeCobrar() ? `<button class="secondary rc-wide" style="margin-top:10px;" onclick="rcCmCobroAbrir('${id}')">💰 Cobrar cuota</button><div id="rcCmCobro${id}"></div>` : ''}`;
+}
+function rcCmPendHtml(){
+  if (!cmOn() || !cmPuedeOperar()) return '';
+  return `<div style="margin-top:18px;"><button class="secondary rc-wide" onclick="rcCmPendToggle()">📌 Pendientes de cuota mensual</button><div id="rcCmPendBox" style="margin-top:8px;"></div></div>`;
+}
+function rcCmPendToggle(){
+  const b = document.getElementById('rcCmPendBox'); if (!b) return;
+  if (b.dataset.open === '1'){ b.dataset.open = ''; b.innerHTML = ''; return; }
+  b.dataset.open = '1'; b.innerHTML = '<div class="muted">Cargando…</div>'; cmPendCargar('rcCmPendBox', true);
+}
+async function rcCmPendCobrar(id){ await rcAbrir(id); rcCmCobroAbrir(id); }
+function rcCmIrTurnos(id){
+  const h = document.getElementById('rcCmCobro' + id); if (h && h.dataset.open === '1') rcCmCobroAbrir(id);
+  const b = document.getElementById('cmTurnosBox' + id); if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+async function rcCmCobroAbrir(id){
+  const host = document.getElementById('rcCmCobro' + id); if (!host) return;
+  if (host.dataset.open === '1'){ host.dataset.open = ''; host.innerHTML = ''; return; }
+  host.dataset.open = '1'; host.innerHTML = '<div class="muted" style="padding:8px 0;">Preparando el cobro…</div>';
+  try{
+    const cf = await sb('rpc/recepcion_cm_ficha', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) });
+    if (!cf || !cf.puede_cobrar){ host.dataset.open = ''; host.innerHTML = '<div class="muted">No tenés permiso para cobrar.</div>'; return; }
+    if (!cf.plan_id){ host.innerHTML = '<div class="rc-msg warn">El socio no tiene plan asignado. Asignale un plan antes de cobrar.</div>'; return; }
+    if (!(cmEsAdmin() && PROMOS_OK === true)){
+      const ps = await sb('rpc/recepcion_promociones', { method: 'POST', body: JSON.stringify({}) });
+      PROMOS_CACHE = (ps || []).map(x => Object.assign({ activa: true }, x)); PROMOS_OK = true;   // la función solo devuelve las activas
+    }
+    COBRANZAS_CACHE[id] = Object.assign({}, COBRANZAS_CACHE[id] || {}, { plan_id: cf.plan_id });
+    host.innerHTML = `<div class="cuo-vig" style="margin-top:10px;"><b>Cobrar la cuota${cf.plan && cf.plan.nombre ? ' · ' + xe(cf.plan.nombre) : ''}</b>
+      <div class="row" style="margin-top:8px;">
+        <div class="field"><label>Forma de pago</label><select id="cobrarMetodo${id}" onchange="previewMontoCobro('${id}')"><option value="transferencia">Transferencia</option><option value="efectivo">Efectivo (con descuento)</option><option value="mercado_pago">Mercado Pago (transferencia a MP)</option>${(typeof caj2On === 'function' && caj2On()) ? '<option value="tarjeta_credito">Tarjeta de crédito</option><option value="tarjeta_debito">Tarjeta de débito</option>' : ''}</select></div>
+        ${promosCobroCampo(id)}
+        ${cmCobroCampos(id)}
+        <div class="field"><label>Monto a pagar</label><input disabled id="cobrarMonto${id}"></div>
+      </div>
+      <div class="x-btns" style="margin-top:8px;"><button onclick="rcCmCobroConfirmar('${id}')">Confirmar cobro</button><button class="ghost" onclick="rcCmCobroAbrir('${id}')">Cerrar</button></div></div>`;
+    previewMontoCobro(id);
+  }catch(e){
+    host.dataset.open = '';
+    host.innerHTML = '<div class="rc-msg bad">' + (rcFaltaSql(e) ? 'Falta correr el SQL de la v228 para cobrar desde Recepción.' : 'No se pudo preparar el cobro: ' + xe(extraerMensajeError(e))) + '</div>';
+  }
+}
+async function rcCmCobroConfirmar(id){
+  const c = CM.cob[id] || {}, m = document.getElementById('cobrarMetodo' + id);
+  if (!m || !c.r || c.r.error){ toast(c.r && c.r.error === 'sin_turnos' ? 'Primero cargá los turnos fijos del socio.' : 'Revisá el detalle del cobro antes de confirmar.', true); return; }
+  if (CM.busy) return;
+  const metodo = m.value, ids = Array.from(promosSync(id, metodo).st.sel).filter(x => { const p = PROMOS_CACHE.find(q => q.id === x); return !p || (p.meses || 1) <= 1; });
+  if (!confirm(`¿Registrar el cobro de ${formatearMonto(Number(c.r.total) || 0)} (${String(m.options[m.selectedIndex].text).replace(/ \(.*$/, '')})?`)) return;
+  CM.busy = true;
+  try{
+    const r = await sb('rpc/cm_cobrar', { method: 'POST', body: JSON.stringify({ p_alumno_id: id, p_periodo: c.per || null, p_metodo_pago: metodo, p_promos: ids, p_fecha_prueba: c.prueba || null }) });
+    CM.busy = false;
+    const pago = Array.isArray(r) ? r[0] : r;
+    delete CM.cob[id]; delete PROMO_SEL[id];
+    toast('Cobro registrado ✓');
+    await rcRefrescar('Cobro registrado ✓ ' + formatearMonto(Number(pago && pago.monto != null ? pago.monto : c.r.total) || 0), id);
+  }catch(e){ CM.busy = false; toast('No se pudo registrar el cobro: ' + extraerMensajeError(e), true); }
 }
 
 // ---------- Mercado Pago (26/9, pedido de Martin) ----------
