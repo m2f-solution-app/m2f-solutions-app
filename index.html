@@ -2308,6 +2308,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .inf-card h3{ margin:0 0 10px; font-size:15px; }
   .inf-row{ margin-bottom:10px; } .inf-row-h{ display:flex; justify-content:space-between; gap:8px; font-size:13.5px; }
   .inf-bar{ height:7px; border-radius:4px; background:var(--panel2); margin-top:4px; overflow:hidden; } .inf-bar i{ display:block; height:100%; border-radius:4px; background:var(--accent2); }
+  .inf-tfil{ display:flex; flex-direction:column; align-items:flex-start; gap:8px; margin-bottom:10px; } .inf-tot td{ border-top:2px solid var(--border); background:var(--panel2); }
   .inf-scroll{ overflow-x:auto; } .inf-tbl{ width:100%; border-collapse:collapse; font-size:13.5px; } .inf-tbl th{ text-align:left; color:var(--muted); font-weight:600; font-size:12px; padding:6px 8px; } .inf-tbl td{ padding:7px 8px; border-top:1px solid var(--border); white-space:nowrap; }
   .inf-mv{ display:flex; gap:12px; align-items:flex-start; padding:10px 14px; border-top:1px solid var(--border); }
   .inf-mv-f{ flex:none; width:62px; font-size:13px; } .inf-mv-m{ flex:1; min-width:0; } .inf-mv-v{ flex:none; text-align:right; font-weight:700; font-size:14px; }
@@ -6159,7 +6160,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 229;
+const APP_VERSION = 230;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -11505,6 +11506,8 @@ async function sucCambiar(id){
     if (vis('Alumnos')) renderListaAlumnos();
     if (vis('Dashboard')) cargarDashboardAdmin();
     if (vis('Clases')){ clAplicarSede(); clRenderEn(); }   // (v146)
+    if (vis('Cobranzas')) finSedeRefrescar();   // (v230)
+    else { try{ if (typeof INF !== 'undefined') INF.caja = ''; CAJ2.sede = sucSel() || ''; }catch(e){} }
   }catch(e){ console.error(e); }
   toast(SUC.sel ? '📍 ' + sucNombre(SUC.sel) : '📍 Todas las sedes');
 }
@@ -18981,7 +18984,7 @@ async function togglePlanActivo(planId, nuevoActivo){
 let COBRANZAS_CACHE = {}; // alumno_id -> fila de v_plan_vigente_alumno
 
 // ---------- (v93) Finanzas · Cobros: nombre grande y separado, lista simple en celu, detalle en ventana emergente ----------
-let COBRANZAS_FILAS = [], COB_FILTRO = 'todos', COB_COBRADO_MES = null;
+let COBRANZAS_FILAS = [], COB_FILTRO = 'todos', COB_COBRADO_MES = null, COB_PAGOS_MES = null;
 const COB_ESTADOS = { vencido:['Vencido','bad'], por_vencer:['Por vencer','warn'], sin_pagos:['Nunca pagó','warn'], al_dia:['Al día','ok'], sin_plan:['Sin plan',''] };
 function xCobTexto(p){
   if (!p || !p.plan_id) return 'Sin plan asignado';
@@ -19002,7 +19005,7 @@ async function cargarCobranzas(){
     const gimId = PERFIL_ACTUAL?.gimnasio_id;
     if (!gimId){ cont.innerHTML = '<div class="empty">Necesitás estar logueado.</div>'; return; }
     await cargarPlanesEnSelectAlumno();
-    const alumnosGym = await sb(`alumnos?select=id,nombre,telefono,foto_url&gimnasio_id=eq.${gimId}&activo=eq.true`);
+    const alumnosGym = await sb(`alumnos?select=id,nombre,telefono,foto_url${(sucOn() && SUC.ok === true) ? ',sucursal_id' : ''}&gimnasio_id=eq.${gimId}&activo=eq.true`);
     if (!alumnosGym.length){ cont.innerHTML = '<div class="empty">Todavía no hay alumnos.</div>'; return; }
     const idsAlumnos = alumnosGym.map(a => a.id);
     const vigentes = await sb(`v_plan_vigente_alumno?alumno_id=in.(${idsAlumnos.join(',')})`);
@@ -19011,26 +19014,29 @@ async function cargarCobranzas(){
     const orden = { vencido: 0, por_vencer: 1, sin_pagos: 2, al_dia: 3, sin_plan: 4 };
     COBRANZAS_FILAS = alumnosGym.map(a => ({ alumno: a, plan: COBRANZAS_CACHE[a.id] || null }))
       .sort((x, y) => orden[xCobEstado(x.plan)] - orden[xCobEstado(y.plan)] || (x.alumno.nombre || '').localeCompare(y.alumno.nombre || ''));
-    COB_COBRADO_MES = null;
+    COB_COBRADO_MES = null; COB_PAGOS_MES = null;
     renderCobranzas();
     try{
       const d = new Date(), mesIni = fechaLocalISO(new Date(d.getFullYear(), d.getMonth(), 1));
-      const pagos = await sb(`pagos?select=monto&alumno_id=in.(${idsAlumnos.join(',')})&creado_en=gte.${mesIni}&limit=5000`);
-      COB_COBRADO_MES = pagos.reduce((a, p) => a + (Number(p.monto) || 0), 0);
+      const pagos = await sb(`pagos?select=monto,alumno_id&alumno_id=in.(${idsAlumnos.join(',')})&creado_en=gte.${mesIni}&limit=5000`);
+      COB_PAGOS_MES = pagos; COB_COBRADO_MES = pagos.reduce((a, p) => a + (Number(p.monto) || 0), 0);
       renderCobranzas();
-    }catch(e){ COB_COBRADO_MES = null; }
+    }catch(e){ COB_COBRADO_MES = null; COB_PAGOS_MES = null; }
   }catch(e){ cont.innerHTML = 'Error: ' + e.message; }
 }
 function setCobFiltro(k){ COB_FILTRO = k; renderCobranzas(); }
 function renderCobranzas(){
   const cont = document.getElementById('listaCobranzas');
   if (!cont) return;
-  const F = COBRANZAS_FILAS;
+  const SD = sucSel();   // (v230) sede elegida arriba: socios de esa sede (y los que no tienen sede)
+  const F = SD ? COBRANZAS_FILAS.filter(f => !f.alumno.sucursal_id || f.alumno.sucursal_id === SD) : COBRANZAS_FILAS;
+  let cobMes = COB_COBRADO_MES;
+  if (SD && COB_PAGOS_MES){ const ids = new Set(F.map(f => f.alumno.id)); cobMes = COB_PAGOS_MES.filter(p => ids.has(p.alumno_id)).reduce((a, p) => a + (Number(p.monto) || 0), 0); }
   const q = xNorm(document.getElementById('cobBuscar')?.value || '');
   const cuenta = k => F.filter(f => xCobEstado(f.plan) === k).length;
   const suma = k => F.filter(f => xCobEstado(f.plan) === k).reduce((a, f) => a + xCobMonto(f.plan), 0);
   const kp = document.getElementById('cobKpis');
-  if (kp) kp.innerHTML = `<div class="x-kpi"><div class="k">Cobrado este mes</div><div class="v t-ok">${COB_COBRADO_MES == null ? '—' : xe(formatearMonto(COB_COBRADO_MES))}</div></div>
+  if (kp) kp.innerHTML = `<div class="x-kpi"><div class="k">Cobrado este mes</div><div class="v t-ok">${cobMes == null ? '—' : xe(formatearMonto(cobMes))}</div></div>
     <div class="x-kpi"><div class="k">Por vencer · ${cuenta('por_vencer')}</div><div class="v t-warn">${xe(formatearMonto(suma('por_vencer')))}</div></div>
     <div class="x-kpi"><div class="k">Vencido · ${cuenta('vencido')}</div><div class="v t-bad">${xe(formatearMonto(suma('vencido')))}</div></div>
     <div class="x-kpi"><div class="k">Al día</div><div class="v">${cuenta('al_dia')} <span class="x-sub" style="font-weight:600;">alumnos</span></div></div>`;
@@ -19136,10 +19142,22 @@ function cobCambiarTab(tab){
 }
 
 
+// (v230) La barra "📍 Sede" de arriba ahora también filtra Finanzas (Cobros, Gastos, Cajas e Informe).
+function finSedeRefrescar(){
+  try{ if (typeof INF !== 'undefined') INF.caja = ''; CAJ2.sede = sucSel() || ''; }catch(e){}   // la barra manda: se limpia la caja puntual del Informe
+  const on = n => { const e = document.getElementById('cobTab' + n); return !!(e && e.style.display !== 'none'); };
+  try{
+    if (on('Informe')){ INF.filtro = 'todo'; infCargar(); }
+    else if (on('Cajas')) cajasCargar();
+    else if (on('Gastos')) gasPintar();
+    else if (on('Cobros')) renderCobranzas();
+  }catch(e){ console.error(e); }
+}
+function infFiltrado(d){ return !!INF.caja || !!(d && d.modo === 'v2' && sucSel()); }
 // ---------- (v229) Finanzas · Informe diario / mensual / anual con filtro por caja ----------
 // Todo sale de UNA función de lectura (rpc/informe_finanzas). Los números coinciden con la pestaña Cajas:
 // cobros netos de comisión, gastos + pagos a profesores, y los movimientos entre cajas solo se cuentan al mirar una caja.
-const INF = { modo: 'mes', ref: null, desde: null, hasta: null, caja: '', data: null, seq: 0, filtro: 'todo', tabla: false, err: null, cargando: false };
+const INF = { modo: 'mes', ref: null, desde: null, hasta: null, caja: '', data: null, seq: 0, filtro: 'todo', tabla: false, err: null, cargando: false, tSede: '', tTipo: '', tVacias: false };
 const INF_DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 function infHoy(){ return dateAIso(new Date()); }
 function infSuma(iso, n){ const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return dateAIso(d); }
@@ -19195,7 +19213,7 @@ async function infCargar(){
   }
   INF.cargando = true; INF.err = null; infPintar();
   const body = { p_desde: P.desde, p_hasta: P.hasta, p_ant_desde: P.aDesde, p_ant_hasta: P.aHasta };
-  if (INF.caja.startsWith('sede:')) body.p_sucursal_id = INF.caja.slice(5); else if (INF.caja) body.p_caja = INF.caja;
+  if (INF.caja.startsWith('sede:')) body.p_sucursal_id = INF.caja.slice(5); else if (INF.caja) body.p_caja = INF.caja; else if (sucSel()) body.p_sucursal_id = sucSel();   // (v230) barra de sedes
   try{
     const d = await sb('rpc/informe_finanzas', { method: 'POST', body: JSON.stringify(body) });
     if (seq !== INF.seq) return;
@@ -19218,10 +19236,11 @@ function infDelta(act, ant, malaSiSube){
 }
 function infIcoCaja(t){ try{ return CAJ2_TIPOS[t] ? CAJ2_TIPOS[t][0] : '🗂️'; }catch(e){ return '🗂️'; } }
 function infCajasOpts(d){
-  const cs = (d && d.cajas) || [], sedes = [], porSede = {};
+  let cs = (d && d.cajas) || [], sedes = [], porSede = {};
+  const SS = sucSel(); if (SS && cs.some(c => c.sucursal_id)) cs = cs.filter(c => c.sucursal_id === SS);   // (v230)
   cs.forEach(c => { const s = c.sede || ''; if (!(s in porSede)){ porSede[s] = []; sedes.push(s); } porSede[s].push(c); });
   const opt = (v, t) => `<option value="${xe(v)}" ${INF.caja === v ? 'selected' : ''}>${xe(t)}</option>`;
-  let h = opt('', 'Todas las cajas');
+  let h = opt('', SS ? 'Todas las cajas de ' + sucNombre(SS) : 'Todas las cajas');
   if (sedes.length > 1) sedes.forEach(s => { const g = porSede[s], sid = g[0].sucursal_id; h += `<optgroup label="${xe(s || 'Sin sede')}">${sid ? opt('sede:' + sid, 'Toda la sede ' + s) : ''}${g.map(c => opt(c.key, infIcoCaja(c.tipo) + ' ' + c.nombre)).join('')}</optgroup>`; });
   else cs.forEach(c => { h += opt(c.key, infIcoCaja(c.tipo) + ' ' + c.nombre); });
   return h;
@@ -19232,10 +19251,10 @@ function infControles(P){
     ? `<div class="inf-nav"><input type="date" id="infDesde" value="${xe(INF.desde || '')}" onchange="infRango()"> <span class="muted">al</span> <input type="date" id="infHasta" value="${xe(INF.hasta || '')}" onchange="infRango()"></div>`
     : `<div class="inf-nav"><button class="ghost" onclick="infMover(-1)" aria-label="Anterior">◀</button><strong class="inf-lbl">${xe(P.label)}</strong><button class="ghost" onclick="infMover(1)" aria-label="Siguiente">▶</button><button class="ghost" onclick="infHoyBtn()">Hoy</button></div>`;
   return `<div class="card inf-ctl"><div class="x-chips">${modos.map(m => `<button class="x-chip ${INF.modo === m[0] ? 'on' : ''}" onclick="infModo('${m[0]}')">${m[1]}</button>`).join('')}</div>
-    ${nav}<select id="infCaja" onchange="infCaja(this.value)" aria-label="Filtrar por caja">${infCajasOpts(INF.data)}</select></div>`;
+    ${nav}<select id="infCaja" onchange="infCaja(this.value)" aria-label="Filtrar por caja">${infCajasOpts(INF.data)}</select>${sucSel() ? `<div class="x-sub">📍 Sede ${xe(sucNombre(sucSel()))} (la elegís en la barra de arriba)</div>` : ''}</div>`;
 }
 function infKpis(d, P){
-  const t = d.totales, a = d.anterior, m = formatearMonto, filtrado = !!(INF.caja);
+  const t = d.totales, a = d.anterior, m = formatearMonto, filtrado = infFiltrado(d);
   const cuarto = filtrado || Number(t.mov_entrada) || Number(t.mov_salida)
     ? `<div class="x-kpi"><div class="k">Entre cajas</div><div class="v" style="font-size:16px;"><span class="t-ok">+${xe(m(t.mov_entrada))}</span> <span class="t-bad">−${xe(m(t.mov_salida))}</span></div><div class="inf-vs">entra / sale de otras cajas</div></div>`
     : Number(t.comisiones) > 0
@@ -19244,7 +19263,7 @@ function infKpis(d, P){
   return `<div class="x-kpis inf-k4">
     <div class="x-kpi"><div class="k">Cobrado · ${t.cobros_n}</div><div class="v t-ok">${xe(m(t.ingresos))}</div><div class="inf-vs">${infDelta(t.ingresos, a.ingresos, false)} ${xe(P.vs)}</div></div>
     <div class="x-kpi"><div class="k">Gastos y pagos · ${t.gastos_n + t.liq_n}</div><div class="v">${xe(m(t.egresos))}</div><div class="inf-vs">${infDelta(t.egresos, a.egresos, true)} ${xe(P.vs)}</div></div>
-    <div class="x-kpi"><div class="k">${filtrado ? 'Variación de la caja' : 'Resultado'}</div><div class="v ${Number(t.neto) >= 0 ? 't-ok' : 't-bad'}">${xe(m(t.neto))}</div><div class="inf-vs">${infDelta(t.neto, a.neto, false)} ${xe(P.vs)}</div></div>
+    <div class="x-kpi"><div class="k">${filtrado ? (INF.caja ? 'Variación de la caja' : 'Variación de la sede') : 'Resultado'}</div><div class="v ${Number(t.neto) >= 0 ? 't-ok' : 't-bad'}">${xe(m(t.neto))}</div><div class="inf-vs">${infDelta(t.neto, a.neto, false)} ${xe(P.vs)}</div></div>
     ${cuarto}</div>`;
 }
 function infBucketTxt(k, gran){
@@ -19283,17 +19302,38 @@ function infBarras(titulo, filas, nota){
   return `<div class="card inf-card"><h3>${xe(titulo)}</h3>${filas.length ? filas.slice(0, 8).map(f => `<div class="inf-row"><div class="inf-row-h"><span>${xe(f.l)}</span><b>${xe(formatearMonto(f.v))}</b></div>
     <div class="inf-bar"><i style="width:${Math.max(2, Math.abs(f.v) / max * 100).toFixed(1)}%;${f.c ? 'background:' + f.c + ';' : ''}"></i></div>${f.s ? `<div class="x-sub">${xe(f.s)}</div>` : ''}</div>`).join('') : '<div class="x-vacio">Sin datos en este período.</div>'}${nota ? `<div class="x-sub" style="margin-top:6px;">${xe(nota)}</div>` : ''}</div>`;
 }
+// (v230) Tabla "Por caja": filtros propios (sede, tipo de caja, ocultar las que no se movieron) y total de lo que se ve.
+function infTSede(v){ INF.tSede = v || ''; infPintar(); }
+function infTTipo(v){ INF.tTipo = v || ''; infPintar(); }
+function infTVacias(){ INF.tVacias = !INF.tVacias; infPintar(); }
+function infTablaCajas(d){
+  const all = d.por_caja || [], m = formatearMonto;
+  if (INF.caja || all.length < 2) return '';
+  const sedes = [...new Set(all.map(c => c.sede || ''))], tipos = [...new Set(all.map(c => c.tipo))];
+  if (INF.tSede && !sedes.includes(INF.tSede)) INF.tSede = '';
+  if (INF.tTipo && !tipos.includes(INF.tTipo)) INF.tTipo = '';
+  const mov = c => Number(c.ingresos) || Number(c.egresos) || Number(c.mov_entrada) || Number(c.mov_salida);
+  const base = all.filter(c => (!INF.tSede || (c.sede || '') === INF.tSede) && (!INF.tTipo || c.tipo === INF.tTipo));
+  const vis = INF.tVacias ? base : base.filter(mov), ocultas = base.length - vis.length;
+  const chip = (on, fn, t) => `<button class="x-chip ${on ? 'on' : ''}" onclick="${fn}">${xe(t)}</button>`;
+  const tn = t => { try{ return CAJ2_TIPOS[t] ? CAJ2_TIPOS[t][1] : t; }catch(e){ return t; } };
+  const fSede = sedes.length > 1 ? `<div class="x-chips">${chip(!INF.tSede, "infTSede('')", 'Todas las sedes')}${sedes.map(s => chip(INF.tSede === s, `infTSede(${JSON.stringify(s).replace(/"/g, '&quot;')})`, s || 'Sin sede')).join('')}</div>` : '';
+  const fTipo = tipos.length > 1 ? `<div class="x-chips">${chip(!INF.tTipo, "infTTipo('')", 'Todas las cajas')}${tipos.map(t => chip(INF.tTipo === t, `infTTipo('${t}')`, infIcoCaja(t) + ' ' + tn(t))).join('')}</div>` : '';
+  const sum = k => vis.reduce((a, c) => a + (Number(c[k]) || 0), 0);
+  const fila = c => `<tr><td>${xe(infIcoCaja(c.tipo) + ' ' + c.nombre)}${c.sede && !INF.tSede ? ` <span class="x-sub">· ${xe(c.sede)}</span>` : ''}</td><td>${xe(m(c.ingresos))}</td><td>${xe(m(c.egresos))}</td><td>${Number(c.mov_entrada) || Number(c.mov_salida) ? '+' + xe(m(c.mov_entrada)) + ' / −' + xe(m(c.mov_salida)) : '—'}</td><td class="${c.neto >= 0 ? 't-ok' : 't-bad'}"><b>${xe(m(c.neto))}</b></td></tr>`;
+  const entra = sum('mov_entrada'), sale = sum('mov_salida');
+  return `<div class="card inf-card" style="grid-column:1/-1;"><h3>Por caja</h3>
+    <div class="inf-tfil">${fSede}${fTipo}<button class="x-chip ${INF.tVacias ? 'on' : ''}" onclick="infTVacias()">${INF.tVacias ? '✓ ' : ''}Mostrar sin movimiento</button></div>
+    ${vis.length ? `<div class="inf-scroll"><table class="inf-tbl"><tr><th>Caja</th><th>Cobrado</th><th>Gastos y pagos</th><th>Entre cajas</th><th>Variación</th></tr>${vis.map(fila).join('')}
+      <tr class="inf-tot"><td><b>Total${(INF.tSede || INF.tTipo) ? ' (filtro)' : ''}</b></td><td><b>${xe(m(sum('ingresos')))}</b></td><td><b>${xe(m(sum('egresos')))}</b></td><td>${entra || sale ? '+' + xe(m(entra)) + ' / −' + xe(m(sale)) : '—'}</td><td class="${sum('neto') >= 0 ? 't-ok' : 't-bad'}"><b>${xe(m(sum('neto')))}</b></td></tr></table></div>` : '<div class="x-vacio">Ninguna caja con movimiento en este filtro.</div>'}
+    <div class="x-sub" style="margin-top:6px;">${ocultas > 0 ? `${ocultas} caja${ocultas === 1 ? '' : 's'} sin movimiento oculta${ocultas === 1 ? '' : 's'}. ` : ''}Al pasar plata de una caja a otra, una suma y la otra resta: el resultado total no cambia.</div></div>`;
+}
 function infDesgloses(d){
   const m = formatearMonto;
   const met = (d.por_metodo || []).map(x => ({ l: METODO_ETIQ_CAJAS[x.metodo] || x.metodo || '—', v: x.neto, s: `${x.cantidad} cobro${x.cantidad === 1 ? '' : 's'}${x.bruto - x.neto > 0 ? ' · comisión ' + m(x.bruto - x.neto) : ''}` }));
   const pla = (d.por_plan || []).map(x => ({ l: x.plan, v: x.monto, s: `${x.cantidad} cobro${x.cantidad === 1 ? '' : 's'}` }));
   const cat = (d.por_categoria || []).map(x => ({ l: x.categoria, v: x.monto, s: `${x.cantidad} gasto${x.cantidad === 1 ? '' : 's'}`, c: 'var(--accent)' }));
-  let cajas = '';
-  if (!INF.caja && (d.por_caja || []).length > 1){
-    cajas = `<div class="card inf-card" style="grid-column:1/-1;"><h3>Por caja</h3><div class="inf-scroll"><table class="inf-tbl"><tr><th>Caja</th><th>Cobrado</th><th>Gastos y pagos</th><th>Entre cajas</th><th>Variación</th></tr>
-      ${d.por_caja.map(c => `<tr><td>${xe(infIcoCaja(c.tipo) + ' ' + c.nombre)}${c.sede ? ` <span class="x-sub">· ${xe(c.sede)}</span>` : ''}</td><td>${xe(m(c.ingresos))}</td><td>${xe(m(c.egresos))}</td><td>${Number(c.mov_entrada) || Number(c.mov_salida) ? '+' + xe(m(c.mov_entrada)) + ' / −' + xe(m(c.mov_salida)) : '—'}</td><td class="${c.neto >= 0 ? 't-ok' : 't-bad'}"><b>${xe(m(c.neto))}</b></td></tr>`).join('')}</table></div>
-      <div class="x-sub" style="margin-top:6px;">Al pasar plata de una caja a otra, una suma y la otra resta: el resultado total no cambia.</div></div>`;
-  }
+  const cajas = infTablaCajas(d);
   return `<div class="inf-grid">${infBarras('Cobrado por forma de pago', met, 'Neto de comisión.')}${infBarras('Cobrado por plan', pla)}${infBarras('Gastos por categoría', cat)}${cajas}</div>`;
 }
 const INF_TIPO = { cobro: ['💰', 'Cobro'], gasto: ['🧾', 'Gasto'], liquidacion: ['🧑‍🏫', 'Pago a profesor'], movimiento: ['🔁', 'Entre cajas'] };
@@ -19440,7 +19480,8 @@ function gasMostrarFecha(fecha){
 }
 function gasPintar(){
   const cont = document.getElementById('listaGastos'); if (!cont) return;
-  const F = GAS.filas, suma = a => a.reduce((s, r) => s + r.monto, 0);
+  const SG = sucSel();   // (v230) sede elegida arriba: gastos de las cajas de esa sede (y los que no tienen caja)
+  const F = SG ? GAS.filas.filter(r => { const c = r.caja_id ? caj2PorId(r.caja_id) : null; return !c || !c.sucursal_id || c.sucursal_id === SG; }) : GAS.filas, suma = a => a.reduce((s, r) => s + r.monto, 0);
   const mes = F.filter(r => gasMes(r.fecha, 0)), ant = F.filter(r => gasMes(r.fecha, -1));
   const porCatMes = {}; mes.forEach(r => { porCatMes[r.categoria] = (porCatMes[r.categoria] || 0) + r.monto; });
   const mayor = Object.entries(porCatMes).sort((a, b) => b[1] - a[1])[0];
