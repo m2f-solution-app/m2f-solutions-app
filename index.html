@@ -6172,7 +6172,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 234;
+const APP_VERSION = 236;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -21520,8 +21520,28 @@ async function crearAlumno(){
     cargarListaAlumnos();
     // (v117) Enlace rápido: recién dado de alta, a un toque el WhatsApp de bienvenida con el link de la app.
     if (telefono || dni) bienvenidaAlumnoAbrir({ id: (Array.isArray(creado) && creado[0] && creado[0].id) || null, nombre, telefono, dni });
-  }catch(e){ toast('Error agregando alumno: ' + extraerMensajeError(e), true); }
+  }catch(e){
+    if (dni && /23505|duplicate key|alumnos_dni_key/i.test((e && e.message) || '')){ await naDniRepetido(dni); }   // (v235)
+    else toast('Error agregando alumno: ' + extraerMensajeError(e), true);
+  }
   finally{ btn.disabled = false; }
+}
+
+// (v235) El DNI ya está cargado en el gimnasio. Si esa persona está DADA DE BAJA (sigue guardada, con su historial), se ofrece reactivarla en lugar de crear otra.
+async function naDniRepetido(dni){
+  try{
+    const r = await sb(`alumnos?select=id,nombre,activo&gimnasio_id=eq.${PERFIL_ACTUAL?.gimnasio_id}&dni=eq.${encodeURIComponent(dni)}&limit=1`);
+    const p = r && r[0];
+    if (!p){ toast('Ese DNI ya está cargado en el gimnasio.', true); return; }
+    if (p.activo !== false){ toast(`Ese DNI ya es de ${p.nombre} (activo). Buscalo en la lista de alumnos.`, true); return; }
+    if (!confirm(`El DNI ${dni} ya pertenece a ${p.nombre}, que está dado de baja (sus datos y su historial siguen guardados).\n\n¿Reactivarlo en lugar de crear un alumno nuevo?`)) return;
+    await sb('rpc/toggle_activo_alumno', { method: 'POST', body: JSON.stringify({ p_alumno_id: p.id, p_activo: true }) });
+    toast('Alumno reactivado ✓ Revisá sus datos.');
+    cerrarModalNuevoAlumno();
+    await cargarPersonas();
+    cargarListaAlumnos();
+    abrirFichaAlumno(p.id, 'dat');
+  }catch(e){ toast('Ese DNI ya está cargado (' + extraerMensajeError(e) + ')', true); }
 }
 
 // (v117) Bienvenida por WhatsApp para un alumno recién dado de alta (o desde su ficha).
@@ -22804,7 +22824,7 @@ function ppBannerSinEval(){
   const L = PP.deps.filter(d => !d.perfil); if (!L.length) return '';
   const px = ppProxHoras(); L.sort((a, b) => (px[a.id] ? 0 : 1) - (px[b.id] ? 0 : 1));
   return `<div class="pp-warnbar"><div><b>⚠ ${L.length} ${L.length === 1 ? 'deportista sin evaluar' : 'deportistas sin evaluar'}</b> <span class="pp-muted">· cargales SJ y CMJ (y el sexo) para ubicarlos en su perfil.</span></div>
-    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">${L.map(d => `<button class="pp-chip ${px[d.id] ? 'warn' : ''}" title="${xe(d.why)}" onclick="ppIrEval('${d.id}')">${xe(d.nombre)}${px[d.id] ? ' · viene a las ' + px[d.id] : ''}${d.ev && d.sexo !== 'H' && d.sexo !== 'M' ? ' · falta sexo' : ''}</button>`).join('')}</div></div>`;
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">${L.map(d => `<button class="pp-chip ${px[d.id] ? 'warn' : ''}" title="${xe(d.why)}" onclick="ppCargaRapida('${d.id}')">${xe(d.nombre)}${px[d.id] ? ' · viene a las ' + px[d.id] : ''}${d.ev && d.sexo !== 'H' && d.sexo !== 'M' ? ' · falta sexo' : ''}</button>`).join('')}</div></div>`;
 }
 function ppTarjeta(k, tall){
   const L = ppPorPerfil(k), al = L.filter(ppAlertas).length, sr = L.filter(d => !d.rut).length, P = PP_PERF[k];
@@ -22818,7 +22838,7 @@ function ppChipAlumno(t){
   const nom = (t.alumnos && t.alumnos.nombre) || (d && d.nombre) || 'Alumno';
   const partes = nom.split(' ').filter(Boolean), corto = partes[0] + (partes[1] ? ' ' + partes[1][0] + '.' : '');
   if (!d) return `<span class="pp-pill" style="--c:var(--border); cursor:default;" title="Socio, no deportista"><span class="pp-dot"></span>${xe(corto)} <span class="pp-muted pp-small">socio</span></span>`;
-  if (!d.perfil) return `<button class="pp-pill" style="--c:#ffd23d" onclick="ppIrEval('${d.id}')" title="${xe(d.why)}"><span class="pp-dot"></span>${xe(corto)} <span class="pp-muted pp-small">sin evaluar</span></button>`;
+  if (!d.perfil) return `<button class="pp-pill" style="--c:#ffd23d" onclick="ppCargaRapida('${d.id}')" title="${xe(d.why)}"><span class="pp-dot"></span>${xe(corto)} <span class="pp-muted pp-small">sin evaluar</span></button>`;
   return `<button class="pp-pill" style="--c:${PP_PERF[d.perfil].c}" onclick="ppFicha('${d.id}')"><span class="pp-dot"></span>${xe(corto)}${ppAlertas(d) ? ' <span class="pp-alert" title="Tiene alertas">!</span>' : ''}${d.rut ? '' : ' <span class="pp-muted" title="Sin rutina">∅</span>'}</button>`;
 }
 function ppVistaTurnos(){
@@ -22923,11 +22943,11 @@ function ppHtmlAcc(){
   if (ppAccOk('seguimiento', 'menuSeguimiento')) b.push(`<button class="luz${on('seguimiento')}" onclick="ppAbrirSeccion('seguimiento')">${PP_SVG.bars}<span>Planillas / Seguimiento</span></button>`);
   return `<div class="pp-acc">${b.join('')}</div>`;
 }
-function ppKpi(ic, c, v, l){ return `<div class="pp-kpi" style="--c:${c}"><span class="ic">${ic}</span><div><div class="v">${v}</div><div class="l">${l}</div></div></div>`; }
+function ppKpi(ic, c, v, l, go){ return `<div class="pp-kpi" style="--c:${c}${go ? '; cursor:pointer' : ''}" ${go ? `onclick="${go}" role="button" title="Ver quiénes"` : ''}><span class="ic">${ic}</span><div><div class="v">${v}</div><div class="l">${l}${go ? ' ›' : ''}</div></div></div>`; }   // (v236) go = al tocar
 function ppHtmlKpis(){
   const C = ppCortes(), D = PP.deps;
   return `<div class="pp-kpis">${ppKpi(PP_SVG.users, '#4f86d6', D.length, 'Deportistas activos')}
-    ${ppKpi(PP_SVG.clip, '#e08a3c', D.filter(d => !d.perfil).length, 'Sin evaluación')}
+    ${ppKpi(PP_SVG.clip, '#e08a3c', D.filter(d => !d.perfil).length, 'Sin evaluación', D.some(d => !d.perfil) ? 'ppAbrirPerfil(null)' : '')}   <!-- (v236) lleva a la lista de los que faltan -->
     ${ppKpi(`<span style="width:26px;height:26px;display:block;">${PP_ICON.FM}</span>`, '#34a96c', D.filter(ppRutVigente).length, `Con rutina vigente (≤ ${C.rutSem} sem.)`)}
     ${ppKpi(PP_SVG.sync, '#c9a227', D.filter(ppReeval).length, `Para reevaluación (> ${C.reevDias} días)`)}</div>`;
 }
@@ -23029,7 +23049,8 @@ function ppFilas(L){
         <span class="pp-chip" style="margin-top:4px">${d.nivel ? xe(d.nivel) : 'Sin nivel'}</span>${d.readapt ? ' <span class="pp-chip bad" style="margin-top:4px">Readaptación</span>' : ''}</div></div>
       <div><div class="pp-lab">Última evaluación</div>${d.ev ? `<div class="pp-big">SJ ${ppFx(d.ev.sj)} · CMJ ${ppFx(d.ev.cmj)} cm</div><div class="pp-muted pp-small">IE ${ppFx(ie)} % · ${f(d.ev.f)}</div>` : '<div class="pp-empty pp-small">Sin SJ / CMJ</div>'}
         ${d.t5 ? `<div class="pp-small" style="margin-top:3px">5-0-5: ${ppFx(d.t5.l, 2)} / ${ppFx(d.t5.r, 2)} s <span class="pp-chip ${as}">${ppFx(a)} %</span></div>` : ''}
-        ${!d.perfil && d.ev ? `<div class="pp-small" style="margin-top:3px; color:var(--pp-warn);">${xe(d.why)}</div>` : ''}</div>
+        ${!d.perfil && d.ev ? `<div class="pp-small" style="margin-top:3px; color:var(--pp-warn);">${xe(d.why)}</div>` : ''}
+        ${!d.perfil ? `<div style="margin-top:6px;"><button class="pp-tg" onclick="event.stopPropagation(); ppCargaRapida('${d.id}')">⚡ Cargar SJ / CMJ</button></div>` : ''}</div>
       <div><div class="pp-lab">Rutina</div>${d.rut ? `<div class="pp-big pp-small">${xe(d.rut.nombre)}</div>${d.rut.sem ? `<div class="pp-muted pp-small">Semana ${d.rut.sem}${d.rut.tot ? ' de ' + d.rut.tot : ''}</div>` : ''}<div style="margin-top:6px;"><button class="pp-tg" onclick="event.stopPropagation(); ppAsignarRutina('${d.id}')">↻ Cambiar rutina</button></div>` : '<span class="pp-chip warn">∅ Sin rutina asignada</span><div style="margin-top:6px;"><button class="pp-tg" onclick="event.stopPropagation(); ppAsignarRutina(\'' + d.id + '\')">＋ Asignar rutina</button></div>'}</div>
     </div>`;
   }).join('');
@@ -23088,7 +23109,7 @@ async function ppFichaCarga(a, tok){
           <div style="font-size:19px; font-weight:800;">${P.n}</div>
           <div class="x-sub">${xe(pf.why)}</div>
           ${pfPre && pfPre.k && pfPre.k !== pf.k ? `<div class="x-sub" style="margin-top:3px;">Antes (${fch(pre.f)}): <b>${PP_PERF[pfPre.k].n}</b></div>` : ''}</div></div>`
-      : `<div class="pp-warnbar"><b>⚠ Sin perfil todavía</b> <span class="pp-muted">· ${xe(pf.why)}</span><div class="x-btns" style="margin-top:8px;"><button onclick="fichaNuevaEvaluacion()">Cargar evaluación</button></div></div>`;
+      : `<div class="pp-warnbar"><b>⚠ Sin perfil todavía</b> <span class="pp-muted">· ${xe(pf.why)}</span><div class="x-btns" style="margin-top:8px;"><button onclick="ppCargaRapida('${a.id}')">⚡ Cargar SJ / CMJ</button></div></div>`;
     const chips = `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;"><span class="pp-chip">${a.nivel ? xe(a.nivel) : 'Sin nivel'}</span>${a.deporte_disciplina ? `<span class="pp-chip">${xe(a.deporte_disciplina)}</span>` : ''}${edad != null ? `<span class="pp-chip">${edad} años</span>` : ''}${a.sexo === 'H' ? '<span class="pp-chip">Hombre</span>' : a.sexo === 'M' ? '<span class="pp-chip">Mujer</span>' : '<span class="pp-chip warn">Sin sexo cargado</span>'}${readapt ? '<span class="pp-chip bad">Readaptación</span>' : ''}</div>`;
     const kpis = cur
       ? `<div class="x-sec" style="margin-top:4px;">Saltos · ${fch(cur.f)}${pre ? ` <span style="text-transform:none; letter-spacing:0; font-weight:500;">(vs ${fch(pre.f)})</span>` : ''}</div>
@@ -23108,7 +23129,7 @@ async function ppFichaCarga(a, tok){
     body.innerHTML = `${cab}${chips}${kpis}${k5}
       <div class="x-sec">Carga (ACWR)</div><div id="depCarga" class="x-sub">Calculando…</div>
       <div class="x-sec">Rutina activa</div>${rutHtml}
-      <div class="x-btns"><button onclick="fichaNuevaEvaluacion()">＋ Nueva evaluación</button><button class="ghost" onclick="fichaTab('eva')">Historial de evaluaciones</button></div>`;
+      <div class="x-btns"><button onclick="ppCargaRapida('${a.id}')">⚡ Cargar SJ / CMJ / 5-0-5</button><button class="ghost" onclick="fichaNuevaEvaluacion()">＋ Evaluación completa</button><button class="ghost" onclick="fichaTab('eva')">Historial de evaluaciones</button></div>`;
     ppFichaCargaAcwr(a, vig);
     if (c5 && c5.id) t505FotosFicha(c5.id, vig);   // (v213)
   }catch(e){ if (tok === FICHA_TOK) body.innerHTML = `<div class="empty">No se pudo cargar: ${xe(e.message || e)}</div>`; }
@@ -23127,6 +23148,87 @@ async function ppIrEval(id){
     const sel = document.getElementById('evalAlumno');
     if (sel && Array.from(sel.options).some(o => o.value === id)){ sel.value = id; try{ sincronizarComboBuscable('evalAlumno'); }catch(e){} onCambiarEvalAlumno(); return; }
     await new Promise(r => setTimeout(r, 100));
+  }
+}
+
+// ---------- (v236) Carga rápida de SJ / CMJ (y 5-0-5): una ventana chica, sin ir a Evaluaciones ----------
+// Guarda una evaluación normal (categoría "Capacidad Física") con las mismas métricas que el formulario completo.
+let PP_CR = null;
+async function ppCargaRapida(id){
+  let a = null;
+  try{ const r = await sb(`alumnos?select=id,nombre,sexo,nivel,es_deportista&id=eq.${id}&limit=1`); a = r && r[0]; }catch(e){}
+  if (!a){ toast('No se pudo abrir la carga.', true); return; }
+  try{ await ppCortesAsegurar(); }catch(e){}
+  PP_CR = { a, sinSexo: a.sexo !== 'H' && a.sexo !== 'M', ocupado: false };
+  const inp = (i, ph) => `<input id="${i}" type="text" inputmode="decimal" autocomplete="off" placeholder="${ph}" oninput="ppCrCalc()" style="width:100%;">`;
+  const box = modalSeguridadAbrir(`
+    <h3 style="margin:0 0 4px;">⚡ Carga rápida · ${xe(a.nombre)}</h3>
+    <p class="muted" style="margin:0 0 10px; font-size:12.5px;">Se guarda como una evaluación nueva de hoy (Capacidad Física). Con SJ y CMJ el perfil se calcula solo.</p>
+    <div class="field"><label>Fecha</label><input id="crFecha" type="date" value="${dateAIso(new Date())}"></div>
+    ${PP_CR.sinSexo ? `<div class="field"><label>Sexo (hace falta para el perfil)</label><select id="crSexo" onchange="ppCrCalc()"><option value="">Elegí…</option><option value="H">Hombre</option><option value="M">Mujer</option></select></div>` : ''}
+    <div class="row" style="gap:10px;">
+      <div class="field" style="flex:1;"><label>SJ · sin contramovimiento (cm)</label>${inp('crSJ', 'ej. 32,5')}</div>
+      <div class="field" style="flex:1;"><label>CMJ · salto vertical (cm)</label>${inp('crCMJ', 'ej. 38')}</div>
+    </div>
+    <div class="row" style="gap:10px;">
+      <div class="field" style="flex:1;"><label>5-0-5 izquierda (seg) · opcional</label>${inp('crIzq', 'ej. 2,35')}</div>
+      <div class="field" style="flex:1;"><label>5-0-5 derecha (seg) · opcional</label>${inp('crDer', 'ej. 2,41')}</div>
+    </div>
+    <div id="crPrev" class="x-sub" style="min-height:20px; margin:4px 0 10px;"></div>
+    <button id="crGuardar" style="width:100%;" onclick="ppCrGuardar()">Guardar</button>
+    <button class="ghost" style="width:100%; margin-top:8px;" onclick="modalSeguridadCerrar()">Cancelar</button>`);
+  setTimeout(() => { const e = document.getElementById('crSJ'); if (e) e.focus(); }, 60);
+  box.querySelectorAll('input[type=text]').forEach(el => el.addEventListener('keydown', ev => { if (ev.key === 'Enter'){ ev.preventDefault(); ppCrGuardar(); } }));
+}
+function ppCrNum(i){ const el = document.getElementById(i); const v = el ? String(el.value).trim().replace(',', '.') : ''; return v === '' ? null : Number(v); }
+function ppCrCalc(){
+  const e = document.getElementById('crPrev'); if (!e || !PP_CR) return;
+  const sj = ppCrNum('crSJ'), cmj = ppCrNum('crCMJ'), iz = ppCrNum('crIzq'), de = ppCrNum('crDer'), p = [];
+  if (sj > 0 && cmj > 0){
+    const sx = PP_CR.sinSexo ? ((document.getElementById('crSexo') || {}).value || '') : PP_CR.a.sexo;
+    const pf = ppCalcPerfil(sx, sj, cmj), P = pf.k ? PP_PERF[pf.k] : null;
+    p.push(`Elasticidad (CMJ÷SJ): <b>${ppFx((cmj - sj) / sj * 100)} %</b> · ` + (P ? `Perfil: <b style="color:${P.c}">${P.n}</b>` : xe(pf.why)));
+  }
+  const as = t505Asim(iz, de), st = t505Estado(as);
+  if (st) p.push(`5-0-5: asimetría <b>${ppFx(as)} %</b> · ${st.ico} ${st.txt}`);
+  e.innerHTML = p.join('<br>');
+}
+async function ppCrGuardar(){
+  const C = PP_CR; if (!C || C.ocupado) return;
+  const sj = ppCrNum('crSJ'), cmj = ppCrNum('crCMJ'), iz = ppCrNum('crIzq'), de = ppCrNum('crDer');
+  const bad = v => v !== null && !(v > 0);
+  if (bad(sj) || bad(cmj) || bad(iz) || bad(de) || [sj, cmj, iz, de].some(v => v !== null && isNaN(v))){ toast('Revisá los números: tienen que ser mayores a 0.', true); return; }
+  if ((sj !== null) !== (cmj !== null)){ toast('Cargá SJ y CMJ juntos (el perfil usa los dos).', true); return; }
+  if ((iz !== null) !== (de !== null)){ toast('5-0-5: cargá los dos lados (izquierda y derecha).', true); return; }
+  if (sj === null && iz === null){ toast('Cargá SJ y CMJ, o el 5-0-5.', true); return; }
+  if (sj > 150 || cmj > 150){ toast('Los saltos van en cm: revisá que no sea un error (máx. 150).', true); return; }
+  if (iz > 30 || de > 30){ toast('El 5-0-5 va en segundos: revisá que no sea un error.', true); return; }
+  const sexo = C.sinSexo ? ((document.getElementById('crSexo') || {}).value || '') : C.a.sexo;
+  if (sj !== null && sexo !== 'H' && sexo !== 'M'){ toast('Elegí el sexo: hace falta para calcular el perfil.', true); return; }
+  const fecha = (document.getElementById('crFecha') || {}).value || dateAIso(new Date());
+  const btn = document.getElementById('crGuardar'); C.ocupado = true; if (btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
+  try{
+    if (C.sinSexo && (sexo === 'H' || sexo === 'M')){
+      await sb('rpc/alumno_marcar_deportista', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ p_alumno: C.a.id, p_es_deportista: C.a.es_deportista === true, p_nivel: C.a.nivel || null, p_sexo: sexo }) });
+      C.a.sexo = sexo;
+    }
+    const profesorId = (document.getElementById('profActual') || {}).value || null;
+    const creadas = await sb('evaluaciones', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify([{ alumno_id: C.a.id, profesor_id: profesorId, gimnasio_id: PERFIL_ACTUAL?.gimnasio_id || null, fecha, notas: 'Carga rápida' }]) });
+    const ev = creadas && creadas[0]; if (!ev) throw new Error('no se creó la evaluación');
+    const cat = 'Capacidad Física', m = [];
+    if (sj !== null){ m.push({ categoria: cat, metrica: PP_M_SJ, valor: sj, unidad: 'cm' }, { categoria: cat, metrica: PP_M_CMJ, valor: cmj, unidad: 'cm' }); }
+    if (iz !== null){
+      m.push({ categoria: cat, metrica: T505_IZQ, valor: iz, unidad: 'seg' }, { categoria: cat, metrica: T505_DER, valor: de, unidad: 'seg' });
+      const as = t505Asim(iz, de); if (as != null) m.push({ categoria: cat, metrica: T505_ASIM, valor: Math.round(as * 10) / 10, unidad: '%' });
+    }
+    await sb('evaluacion_metricas', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(m.map(x => ({ evaluacion_id: ev.id, ...x }))) });
+    modalSeguridadCerrar(); PP_CR = null;
+    toast('Evaluación guardada ✓');
+    if (FICHA_ALU && FICHA_ALU.id === C.a.id){ if (FICHA_ALU.a) FICHA_ALU.a.sexo = C.a.sexo; if (FICHA_ALU.tab === 'dep') ppFichaCarga(FICHA_ALU.a, FICHA_TOK); else if (FICHA_ALU.tab === 'eva' && typeof fichaTab === 'function') fichaTab('eva'); }
+    try{ await ppCarga(true); }catch(e){}
+  }catch(e){
+    C.ocupado = false; if (btn){ btn.disabled = false; btn.textContent = 'Guardar'; }
+    toast('Error guardando la evaluación: ' + extraerMensajeError(e), true);
   }
 }
 
