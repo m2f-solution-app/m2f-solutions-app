@@ -6172,7 +6172,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 233;
+const APP_VERSION = 234;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12132,7 +12132,7 @@ function hsLogHtml(){
 // ----- (v194) Obras sociales: cobertura del paciente (ficha → Cobertura) y exportación CSV para facturar (Servicios → 🏥 Obras sociales) -----
 // SQL: v194-obras-sociales.sql. Módulo 'obras_sociales' (apagado por defecto, requiere Servicios): se prende en 🧩 Accesos.
 // M2F solo guarda los datos y los exporta: no factura ni consulta a la obra social.
-const OS = { ok: null, err: '', cfg: null, ords: null, aluId: null, f: null, busy: false, edCampos: null, nuevaObra: '', edObra: null,
+const OS = { ok: null, err: '', cfg: null, ords: null, cob: null, aluId: null, f: null, busy: false, edCampos: null, nuevaObra: '', edObra: null,
              exp: { desde: '', hasta: '', sede: '', obra: '', filas: null, campos: null, busy: false, err: '' } };
 const OS_CAMPOS = [['plan', 'Plan'], ['afiliado', 'N° de afiliado'], ['medico', 'Médico que indica'], ['autorizacion', 'N° de autorización'], ['sesiones', 'Sesiones de la orden'], ['vigencia', 'Vigencia (desde / hasta)']];
 function osOn(){ return !!(MOD_MAP && MOD_MAP.obras_sociales === true && MOD_MAP.servicios === true); }
@@ -12157,11 +12157,12 @@ function osFechaCsv(iso){ if (!iso) return ''; const [y, m, d] = String(iso).sli
 // ----- ficha del paciente → Cobertura -----
 async function osFichaCargar(a, tok){
   const body = () => (tok === FICHA_TOK) ? document.getElementById('fichaTabBody') : null;
-  OS.aluId = a.id; OS.f = null; OS.ords = null;
+  OS.aluId = a.id; OS.f = null; OS.ords = null; OS.cob = null;
   const cfg = await osCfgCargar();
   if (!cfg){ const b = body(); if (b) b.innerHTML = osBanner(); return; }
   try{ OS.ords = await sb('rpc/os_ordenes', { method: 'POST', body: JSON.stringify({ p_alumno: a.id }) }) || []; }
   catch(e){ const b = body(); if (b) b.innerHTML = `<div class="rpx-ban">${xe(extraerMensajeError(e))}</div>`; return; }
+  OS.cob = await osCobLeer(a.id);   // (v235)
   if (body()) osFichaPintar();
 }
 function osFichaVivo(){ return !!(FICHA_ALU && FICHA_ALU.tab === 'cob' && FICHA_ALU.id === OS.aluId && document.getElementById('fichaTabBody')); }
@@ -12173,9 +12174,48 @@ function osFichaPintar(){
   b.innerHTML = `<div class="x-sec">Cobertura médica</div>
     <div class="muted" style="font-size:12.5px;margin-bottom:10px;">Cada orden tiene su propia autorización, sesiones y vigencia. El turno atendido toma la orden vigente ese día. Estos datos se exportan para facturar en otro sistema.</div>
     ${aviso}
+    ${osCobResumenHtml()}
     ${OS.f ? osFormHtml() : (esc && !sinLista ? '<div class="x-btns" style="margin:0 0 10px;"><button type="button" onclick="osNueva()">＋ Agregar orden</button></div>' : '')}
     ${L.length ? L.map(osOrdenHtml).join('') : (OS.f ? '' : '<div class="muted">Este paciente no tiene obra social cargada (particular).</div>')}`;
 }
+// ----- (v235) cobertura del paciente (obra social + plan): se carga en su ficha → Datos; las órdenes nuevas arrancan con estos dos datos -----
+// SQL: v235-cobertura-paciente.sql (os_cobertura, os_cobertura_guardar).
+async function osCobLeer(id){
+  try{ const c = await sb('rpc/os_cobertura', { method: 'POST', body: JSON.stringify({ p_alumno: id }) }); return { aluId: id, obra: (c && c.obra_social_id) || '', plan: (c && c.plan) || '', sinSql: false }; }
+  catch(e){ return { aluId: id, obra: '', plan: '', sinSql: osSinSql(e) }; }
+}
+async function osDatosCargar(id){
+  const el = () => (FICHA_ALU && FICHA_ALU.id === id && FICHA_ALU.tab === 'dat') ? document.getElementById('osDatosBloque') : null;
+  if (!el()) return;
+  const [cfg, cob] = await Promise.all([osCfgCargar(), osCobLeer(id)]);
+  OS.cob = cob;
+  if (!el()) return;
+  if (!cfg){ el().innerHTML = `<div class="x-sec">🏥 Cobertura médica</div>${osBanner()}`; return; }
+  if (cob.sinSql){ el().innerHTML = '<div class="x-sec">🏥 Cobertura médica</div><div class="rpx-ban">⚠️ Falta correr <b>v235-cobertura-paciente.sql</b> en Supabase (SQL Editor) y recargar la app.</div>'; return; }
+  osDatosPintar();
+}
+function osDatosPintar(){
+  const b = document.getElementById('osDatosBloque'), c = OS.cob; if (!b || !c || !OS.cfg) return;
+  const esc = osPuedeEscribir(), obras = (OS.cfg.obras || []).filter(o => o.activo || o.id === c.obra), dis = esc ? '' : 'disabled';
+  b.innerHTML = `<div class="x-sec">🏥 Cobertura médica</div>
+    <div class="x-fi-two">
+      <div class="field"><label>Obra social</label><select ${dis} onchange="osCobObra(this.value)"><option value="">— Particular (sin obra social) —</option>${obras.map(o => `<option value="${o.id}" ${o.id === c.obra ? 'selected' : ''}>${xe(o.nombre)}${o.activo ? '' : ' (desactivada)'}</option>`).join('')}</select></div>
+      ${osCampo('plan') ? `<div class="field"><label>Plan</label><input type="text" maxlength="80" value="${xe(c.plan)}" ${(esc && c.obra) ? '' : 'disabled'} placeholder="${c.obra ? 'Ej: 310, Plus…' : 'Elegí primero la obra social'}" onchange="osCobPlan(this.value)"></div>` : ''}
+    </div>
+    <div class="x-sub">Las órdenes nuevas de este paciente arrancan con estos datos. N° de afiliado, médico, autorización, sesiones y vigencia se cargan en cada orden (pestaña Cobertura).</div>`;
+}
+async function osCobGuardar(){
+  const c = OS.cob; if (!c) return;
+  try{
+    await sb('rpc/os_cobertura_guardar', { method: 'POST', body: JSON.stringify({ p_alumno: c.aluId, p_obra: c.obra || null, p_plan: c.obra ? (c.plan || null) : null }) });
+    if (!c.obra) c.plan = '';
+    toast('Cobertura guardada ✓');
+  }catch(e){ toast(extraerMensajeError(e), true); const f = await osCobLeer(c.aluId); OS.cob = f; }
+  osDatosPintar();
+}
+function osCobObra(v){ if (!OS.cob) return; OS.cob.obra = v || ''; osCobGuardar(); }
+function osCobPlan(v){ if (!OS.cob) return; OS.cob.plan = String(v || '').trim(); osCobGuardar(); }
+
 function osOrdenHtml(o){
   const hoy = fechaLocalISO();
   const est = o.vigente ? '<span class="pill ok">Vigente</span>' : (o.hasta && o.hasta < hoy ? '<span class="pill">Vencida</span>' : (o.desde && o.desde > hoy ? '<span class="pill">Futura</span>' : '<span class="pill">Otra orden más reciente</span>'));
@@ -12191,9 +12231,16 @@ function osOrdenHtml(o){
   return `<div class="os-ord"><div class="os-h"><b>🏥 ${xe(o.obra_social)}${o.obra_activa === false ? ' <span class="muted">(desactivada)</span>' : ''}</b>${est}</div>
     ${ln ? `<div class="os-l">${ln}</div>` : ''}${vig ? `<div class="os-l">${vig}</div>` : ''}${ses}${o.nota ? `<div class="os-l muted">${xe(o.nota)}</div>` : ''}${acc}</div>`;
 }
+function osCobResumenHtml(){
+  const c = OS.cob; if (!c || c.sinSql || c.aluId !== OS.aluId) return '';
+  const o = (OS.cfg.obras || []).find(x => x.id === c.obra);
+  const txt = o ? `<b>${xe(o.nombre)}</b>${c.plan ? ' · Plan <b>' + xe(c.plan) + '</b>' : ''}` : '<span class="muted">No tiene cargada (particular)</span>';
+  return `<div class="os-l" style="margin:0 0 10px;">Cobertura del paciente: ${txt} · <a href="#" onclick="fichaTab('dat'); return false;">Cambiar en Datos</a></div>`;
+}
 function osNueva(){
-  const u = (OS.ords && OS.ords[0]) || null;   // se arranca con los datos de la última orden (obra social, plan, afiliado, médico)
-  OS.f = { id: null, obra: u ? u.obra_social_id : '', plan: u ? (u.plan || '') : '', afiliado: u ? (u.afiliado || '') : '', medico: u ? (u.medico || '') : '', autorizacion: '', sesiones: '', desde: '', hasta: '', nota: '' };
+  // (v235) la orden arranca con la obra social y el plan del paciente (ficha → Datos); si todavía no los tiene, con los de su última orden. Lo demás se carga en cada orden.
+  const u = (OS.ords && OS.ords[0]) || null, c = (OS.cob && OS.cob.aluId === OS.aluId && OS.cob.obra) ? OS.cob : null;
+  OS.f = { id: null, obra: c ? c.obra : (u ? u.obra_social_id : ''), plan: c ? (c.plan || '') : (u ? (u.plan || '') : ''), afiliado: '', medico: '', autorizacion: '', sesiones: '', desde: '', hasta: '', nota: '' };
   osFichaPintar();
 }
 function osEditar(id){
@@ -21847,6 +21894,7 @@ function xFichaDat(a){
       <div class="field"><label>Tipo de entrenamiento</label><select onchange="cambiarTipoAlumno('${a.id}', this.value)"><option value="">-- sin tipo --</option>${TIPOS_ALUMNO_CACHE.map(t => `<option value="${t.id}" ${a.tipo_alumno_id === t.id ? 'selected' : ''}>${xe(t.nombre)}</option>`).join('')}</select></div>
       <div class="field"><label>Plan</label><select onchange="cambiarPlanAlumno('${a.id}', this.value)"><option value="">-- sin plan --</option>${PLANES_CACHE.map(p => `<option value="${p.id}" ${a.plan_id === p.id ? 'selected' : ''}>${xe(p.nombre)}</option>`).join('')}</select></div>
     </div>
+    ${(typeof osOn === 'function' && osOn() && osRolOk()) ? (setTimeout(() => osDatosCargar(a.id), 0), '<div id="osDatosBloque"></div>') : ''}
     ${cmTurnosBloque(a)}
     ${sucMulti() ? `<div class="x-sec">📍 Sede</div><div class="x-fi-two"><div class="field"><label>Sede base</label><select onchange="sucCambiarSedeAlumno('${a.id}', this.value)"><option value="">-- sin sede --</option>${sucOptsExacto(a.sucursal_id || '')}</select></div></div><div class="x-sub">Puede reservar turnos en cualquier sede; esta es la que ve primero.</div>` : ''}
     <div class="x-sec">Acceso a la app y estado</div>
