@@ -5573,10 +5573,12 @@ async function ppPlantAsignar(directo){
     if (!P.dur || P.dur < 1){ toast('Poné cuántas semanas dura (o la fecha de fin).', true); return; }
     if (P.mp && P.dur < P.mp){ toast(`Las progresiones llegan hasta la semana ${P.mp}: poné ${P.mp} semanas o más.`, true); return; }
   }
+  ppVolverContexto(id);   // (v239) volver a donde estabas (panel o ficha), no quedarse en Rutinas
+  if (directo) ppCartel('carga', '<div style="font-size:34px; line-height:1;">⏳</div><div style="font-weight:700; font-size:17px; margin-top:10px;">Asignando rutina…</div>');
   PP_ASIG = null; PP_PLANT = null; modalSeguridadCerrar();
   irAAsignarEspecialDesdeModal(id); volverBarraPintar();
   const ok = await espCargarDesdeRutina(P.r.id, { sinScroll: true, modo: P.rep });
-  if (!ok) return;
+  if (!ok){ ppCartelCerrar(); return; }
   const cons = CONS['esp'];
   if (P.rep === 'fecha_fija'){ Object.keys(cons.estado.dias).forEach((k, i) => { if (P.fechas[i]) cons.estado.dias[k].fecha = P.fechas[i]; }); cons.render(); }
   else {
@@ -5586,7 +5588,7 @@ async function ppPlantAsignar(directo){
     cons.estado.diasPorSemanaObjetivo = P.dsem || null; const ds = document.getElementById('espDiasObjetivo'); if (ds) ds.value = P.dsem || '';
   }
   nrRender();
-  if (directo) await guardarRutinaEspecial();
+  if (directo){ await guardarRutinaEspecial(); if (PP_CARTEL_MODO === 'carga') ppCartelCerrar(); }   // si falló, se saca el cartel y se ve el error
   else document.getElementById('diasContainerEsp')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -5602,7 +5604,7 @@ function volverBarraPintar(){
   const b = document.getElementById('espVolverFicha'); if (!b) return;
   if (!VOLVER_FICHA){ b.style.display = 'none'; return; }
   const a = (typeof buscarAlumnoCache === 'function' && buscarAlumnoCache(VOLVER_FICHA.id)) || {};
-  b.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div style="font-weight:600;">Estás asignándole una rutina a ${xe(a.nombre || 'el alumno')}. Al guardarla volvés a su ficha.</div><button type="button" class="ghost" onclick="volverAFicha(true)">↩ Volver sin guardar</button></div>`;
+  b.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div style="font-weight:600;">Estás asignándole una rutina a ${xe(a.nombre || 'el alumno')}. Al guardarla volvés ${VOLVER_FICHA.sinFicha ? 'a donde estabas' : 'a su ficha'}.</div><button type="button" class="ghost" onclick="volverAFicha(true)">↩ Volver sin guardar</button></div>`;
   b.style.display = '';
 }
 function volverAFicha(manual){
@@ -5613,13 +5615,38 @@ function volverAFicha(manual){
   }
   VOLVER_FICHA = null; volverBarraPintar();
   try{ if (v.vista && v.vista !== 'especiales' && v.vista !== 'armador') cambiarSubvista(v.vista); }catch(e){}
+  if (v.sinFicha){ try{ if (typeof panelOn === 'function' && panelOn() && typeof ppCarga === 'function') ppCarga(true); }catch(e){} return; }   // (v239) venía del panel: vuelve al panel
   abrirFichaAlumno(v.id, v.tab);
 }
 // si te vas a otra pantalla a mano, se cancela la vuelta
 function volverFichaSubvista(v){ if (VOLVER_FICHA && v !== 'especiales' && v !== 'armador'){ VOLVER_FICHA = null; volverBarraPintar(); } }
+// (v239) Si se asigna desde el panel (sin ficha abierta) se recuerda la pantalla para volver ahí al guardar
+function ppVolverContexto(id){ if (!VOLVER_FICHA || VOLVER_FICHA.id !== id) VOLVER_FICHA = { id, tab: 'res', vista: vistaStaffActual(), sinFicha: true }; }
+// (v239) Cartel en el medio de la pantalla: 'carga' mientras asigna, 'ok' cuando terminó
+let PP_CARTEL_MODO = null;
+function ppCartel(modo, html, autoMs){
+  let ov = document.getElementById('ppCartel');
+  if (!ov){
+    ov = document.createElement('div'); ov.id = 'ppCartel';
+    ov.style.cssText = 'position:fixed; inset:0; z-index:2000; display:flex; align-items:center; justify-content:center; background:rgba(8,10,16,.6); padding:20px;';
+    ov.addEventListener('click', e => { if (PP_CARTEL_MODO === 'ok' && e.target === ov) ppCartelCerrar(); });
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = '<div role="status" style="background:var(--panel,#fff); color:var(--text,#15171c); border:1px solid var(--border,#dfe2e8); border-radius:18px; padding:28px 24px; max-width:340px; width:100%; text-align:center; box-shadow:0 14px 44px rgba(0,0,0,.4);">' + html + '</div>';
+  ov.style.display = 'flex'; PP_CARTEL_MODO = modo;
+  clearTimeout(ov._t); if (autoMs) ov._t = setTimeout(ppCartelCerrar, autoMs);
+}
+function ppCartelCerrar(){ const ov = document.getElementById('ppCartel'); if (ov){ clearTimeout(ov._t); ov.style.display = 'none'; } PP_CARTEL_MODO = null; }
+function ppCartelExito(rutina, alumno){
+  ppCartel('ok', `<div style="width:62px; height:62px; margin:0 auto; border-radius:50%; background:var(--accent2,#3ddc84); color:#06130b; font-size:36px; font-weight:800; line-height:62px;">✓</div>
+    <div style="font-weight:800; font-size:19px; margin-top:14px;">Rutina asignada correctamente</div>
+    <div class="muted" style="font-size:13px; margin-top:6px;">${xe(rutina || 'La rutina')}${alumno ? ' → ' + xe(alumno) : ''}</div>
+    <button type="button" style="margin-top:16px; width:100%;" onclick="ppCartelCerrar()">Listo</button>`, 3000);
+}
 // dentro de la ventana "Asignar rutina": armar una rutina nueva para este deportista
 function ppAsignarNueva(){
   const id = PP_ASIG; if (!id) return;
+  ppVolverContexto(id);
   PP_ASIG = null; modalSeguridadCerrar();
   irAAsignarEspecialDesdeModal(id); volverBarraPintar();
 }
@@ -6173,11 +6200,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 238;
+const APP_VERSION = 239;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-11-27';
+const APP_FECHA = '2026-12-02';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -28236,7 +28263,11 @@ async function guardarRutinaEspecial(){
       if (modo === 'alumno') cargarEspecialesDeAlumno();
       if (modo === 'alumno') aplicarEspecialAlTurnoSiCorresponde(res, alumnosDestino[0]);
       nrDespuesDeGuardar(modo);
-      if (modo === 'alumno' && VOLVER_FICHA && VOLVER_FICHA.id === alumnosDestino[0]) setTimeout(() => volverAFicha(false), 400);   // (v215) volver a la ficha donde estabas
+      if (modo === 'alumno' && VOLVER_FICHA && VOLVER_FICHA.id === alumnosDestino[0]){
+        const _al = (typeof buscarAlumnoCache === 'function' && buscarAlumnoCache(alumnosDestino[0])) || {};
+        ppCartelExito(nombre, _al.nombre);   // (v239) cartel en el medio: "Rutina asignada correctamente"
+        setTimeout(() => volverAFicha(false), 400);   // (v215) volver a la ficha donde estabas
+      }
     },
     msgOk,
   });
