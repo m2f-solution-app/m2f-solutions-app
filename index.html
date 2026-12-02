@@ -2905,7 +2905,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
               <div class="field" style="min-width:150px;"><label>Sexo</label>
                 <select id="nuevoAlumnoSexo"><option value="">-- sin definir --</option><option value="H">Hombre</option><option value="M">Mujer</option><option value="Otro">Otro</option></select></div>
               <div class="field" style="min-width:200px;"><label>🏅 Deportista (entra al Panel Deportistas)</label>
-                <select id="nuevoAlumnoDeportista"><option value="no">No</option><option value="si">Sí, es deportista</option></select></div>
+                <select id="nuevoAlumnoDeportista" onchange="depAvisarAlMarcar(this.value)"><option value="no">No</option><option value="si">Sí, es deportista</option></select></div>
               <div class="field" style="min-width:160px;"><label>Nivel</label>
                 <select id="nuevoAlumnoNivel"><option value="">-- sin definir --</option></select></div>
             </div>
@@ -5513,14 +5513,15 @@ async function ppAsignarPlantilla(r){
   let ex = {}, mp = 0;
   try{ const [x] = await sb(`rutinas?select=duracion_semanas,dias_por_semana_objetivo&id=eq.${r.id}`); ex = x || {}; }catch(e){}
   try{ const m = await sb(`rutina_ejercicio_semanas?select=semana,rutina_ejercicios!inner(rutina_dias!inner(rutina_id))&rutina_ejercicios.rutina_dias.rutina_id=eq.${r.id}&order=semana.desc&limit=1`); mp = (m && m[0] && m[0].semana) || 0; }catch(e){}
-  PP_PLANT = { r, rep: (r.plantilla_repeticion === 'fecha_fija' || r.plantilla_repeticion === 'rotativa') ? r.plantilla_repeticion : null, dias: dias || [], fechas: [], ini: fechaLocalISO(), dur: Math.max(ex.duracion_semanas || 0, mp) || 4, mp, dsem: ex.dias_por_semana_objetivo ? String(ex.dias_por_semana_objetivo) : '' };
+  PP_PLANT = { r, fijo: r.modo_dias !== 'plantilla', rep: r.modo_dias !== 'plantilla' ? (r.modo_dias === 'rotativa' ? 'rotativa' : 'fecha_fija') : ((r.plantilla_repeticion === 'fecha_fija' || r.plantilla_repeticion === 'rotativa') ? r.plantilla_repeticion : null), dias: dias || [], fechas: [], ini: fechaLocalISO(), dur: Math.max(ex.duracion_semanas || 0, mp) || 4, mp, dsem: ex.dias_por_semana_objetivo ? String(ex.dias_por_semana_objetivo) : '' };
   ppPlantPintar();
 }
 function ppPlantPintar(){
   const P = PP_PLANT, id = PP_ASIG; if (!P || !id) return;
   const ctx = ETQ.ctx[id], nom = ctx && ctx.a ? ctx.a.nombre : 'el alumno';
-  const box = modalSeguridadAbrir(`<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h3 style="margin:0;">🧩 ${escaparHtml(P.r.nombre)}</h3><button type="button" class="x-cerrar est" aria-label="Cerrar" title="Cerrar" onclick="modalSeguridadCerrar()">✕</button></div>
-    <div class="muted" style="font-size:12px; margin:6px 0 10px;">Se le asigna a <b>${escaparHtml(nom)}</b> como una copia propia (la plantilla no cambia). ${P.dias.length} día${P.dias.length === 1 ? '' : 's'}.</div>
+  const box = modalSeguridadAbrir(`<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h3 style="margin:0;">${P.fijo ? '📋' : '🧩'} ${escaparHtml(P.r.nombre)}</h3><button type="button" class="x-cerrar est" aria-label="Cerrar" title="Cerrar" onclick="modalSeguridadCerrar()">✕</button></div>
+    <div class="muted" style="font-size:12px; margin:6px 0 10px;">Se le asigna a <b>${escaparHtml(nom)}</b> como una copia propia (${P.fijo ? 'la rutina original' : 'la plantilla'} no cambia). ${P.dias.length} día${P.dias.length === 1 ? '' : 's'}.</div>
+    <div style="font-weight:700; margin:0 0 8px;">${!P.rep ? 'Para asignarla solo falta: elegir cómo se repite.' : P.rep === 'fecha_fija' ? 'Para asignarla solo falta: poner la fecha de cada día.' : 'Para asignarla solo falta confirmar cuándo empieza y cuántas semanas dura (ya están sugeridas).'}</div>
     <div id="ppPlBody"></div>`);
   box.style.maxWidth = '480px';
   const b = document.getElementById('ppPlBody');
@@ -5531,7 +5532,7 @@ function ppPlantPintar(){
       + opt('rotativa', '🔁', 'Mensual', 'Los días se repiten solos (A → B → A…), sin fechas.')
       + opt('fecha_fija', '📅', 'Fecha fija', 'Le ponés la fecha a cada día.');
   } else {
-    h += `<div class="x-sub" style="margin-bottom:8px;">${P.rep === 'rotativa' ? '🔁 Mensual: los días se repiten solos, sin fechas.' : '📅 Fecha fija: elegí la fecha de cada día.'} <a href="#" onclick="event.preventDefault(); ppPlantRep(null)">Cambiar</a></div>`;
+    h += `<div class="x-sub" style="margin-bottom:8px;">${P.rep === 'rotativa' ? '🔁 Mensual: los días se repiten solos, sin fechas.' : '📅 Fecha fija: elegí la fecha de cada día.'} ${P.fijo ? '' : '<a href="#" onclick="event.preventDefault(); ppPlantRep(null)">Cambiar</a>'}</div>`;
     if (P.rep === 'fecha_fija'){
       h += P.dias.map((d, i) => `<div class="field" style="margin-bottom:6px;"><label>${escaparHtml(d.nombre_dia || 'Día ' + (i + 1))}</label><input type="date" value="${escaparHtml(P.fechas[i] || '')}" onchange="PP_PLANT.fechas[${i}]=this.value"></div>`).join('');
     } else {
@@ -6172,7 +6173,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 236;
+const APP_VERSION = 238;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -21463,6 +21464,10 @@ async function naCvGuardar(alumnoId){   // se llama justo después de crear al a
   }catch(e){ toast('El alumno se creó, pero no se pudo guardar la zona o los días: ' + extraerMensajeError(e) + ' Cargalos desde su ficha → Plan.', true); return false; }
 }
 
+// (v237) Deportista: el sexo (Hombre/Mujer) y el nivel son obligatorios al marcarlo (el perfil y las rutinas sugeridas dependen de eso)
+function depFaltan(sexo, nivel){ const f = []; if (sexo !== 'H' && sexo !== 'M' && sexo !== 'Otro') f.push('el sexo'); if (!nivel) f.push('el nivel'); return f; }   // (v238) 'Otro' vale, pero el perfil automático solo se calcula con Hombre o Mujer
+function depMsgFaltan(f){ return 'Para marcarlo como deportista falta ' + f.join(' y ') + '. Completalo y guardá de nuevo.'; }
+function depAvisarAlMarcar(v){ if (v === 'si') toast('Deportista: completá también el sexo y el nivel. Son obligatorios (el perfil se calcula solo con Hombre o Mujer; con "Otro" las rutinas se eligen a mano).'); }
 function panelAltaCampos(){   // (v199) sexo / deportista / nivel del alta, solo con el Panel Deportistas prendido
   const sexo = (document.getElementById('nuevoAlumnoSexo') || {}).value || '';
   const dep = ((document.getElementById('nuevoAlumnoDeportista') || {}).value) === 'si';
@@ -21474,6 +21479,10 @@ async function crearAlumno(){
   const dni = document.getElementById('nuevoAlumnoDni').value.trim() || null;
   const tipoAlumnoId = document.getElementById('nuevoAlumnoTipo').value || null;
   if (!nombre){ toast('Ponele un nombre al alumno.', true); return; }
+  if (panelOn() && (document.getElementById('nuevoAlumnoDeportista') || {}).value === 'si'){   // (v237)
+    const f = depFaltan((document.getElementById('nuevoAlumnoSexo') || {}).value || '', (document.getElementById('nuevoAlumnoNivel') || {}).value || '');
+    if (f.length){ toast(depMsgFaltan(f), true); const e = document.getElementById(depFaltan((document.getElementById('nuevoAlumnoSexo') || {}).value || '', 'x').length ? 'nuevoAlumnoSexo' : 'nuevoAlumnoNivel'); if (e) e.focus(); return; }
+  }
   const objetivoSel = document.getElementById('nuevoAlumnoObjetivo').value;
   const objetivo = objetivoSel === 'otro' ? document.getElementById('nuevoAlumnoObjetivoOtroTexto').value.trim() : objetivoSel;
   const altura_cm = document.getElementById('nuevoAlumnoAltura').value || null;
@@ -21872,7 +21881,7 @@ function xEditarAlumnoHtml(a){
     </div>
     ${panelOn() ? `<div class="row" style="margin-top:8px;">   <!-- (v200) Panel Deportistas -->
       <div class="field" style="min-width:150px;"><label>Sexo</label><select id="editSexo${a.id}"><option value="">-- sin definir --</option>${[['H', 'Hombre'], ['M', 'Mujer'], ['Otro', 'Otro']].map(([v, t]) => `<option value="${v}" ${a.sexo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="field" style="min-width:200px;"><label>🏅 Deportista (entra al Panel Deportistas)</label><select id="editDeportista${a.id}"><option value="no" ${a.es_deportista ? '' : 'selected'}>No</option><option value="si" ${a.es_deportista ? 'selected' : ''}>Sí, es deportista</option></select></div>
+      <div class="field" style="min-width:200px;"><label>🏅 Deportista (entra al Panel Deportistas)</label><select id="editDeportista${a.id}" onchange="depAvisarAlMarcar(this.value)"><option value="no" ${a.es_deportista ? '' : 'selected'}>No</option><option value="si" ${a.es_deportista ? 'selected' : ''}>Sí, es deportista</option></select></div>
       <div class="field" style="min-width:160px;"><label>Nivel</label><select id="editNivel${a.id}"><option value="">-- sin definir --</option>${PANEL_NIVELES.map(n => `<option value="${n}" ${a.nivel === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     </div>` : ''}
     <div class="row" style="margin-top:8px; align-items:flex-end;">
@@ -22056,6 +22065,15 @@ async function guardarDatosAlumno(alumnoId){
     posicion: document.getElementById(`editPosicion${alumnoId}`).value.trim() || null,
     foto_url: document.getElementById(`editFotoUrl${alumnoId}`).value.trim() || null,
   };
+  let depAviso = '';   // (v237)
+  if (panelOn() && document.getElementById(`editDeportista${alumnoId}`) && document.getElementById(`editDeportista${alumnoId}`).value === 'si'){
+    const sx = document.getElementById(`editSexo${alumnoId}`).value, nv = document.getElementById(`editNivel${alumnoId}`).value, f = depFaltan(sx, nv);
+    if (f.length){
+      const antes = ((typeof buscarAlumnoCache === 'function' && buscarAlumnoCache(alumnoId)) || {}).es_deportista === true;
+      if (!antes){ toast(depMsgFaltan(f), true); const e = document.getElementById(depFaltan(sx, 'x').length ? `editSexo${alumnoId}` : `editNivel${alumnoId}`); if (e) e.focus(); return; }   // recién lo marcás: obligatorio
+      depAviso = ' · Ojo: falta ' + f.join(' y ') + ' para calcular su perfil y sugerirle rutinas.';   // ya era deportista: se guarda igual, pero se avisa
+    }
+  }
   const nacEl = document.getElementById(`editNac${alumnoId}`);   // (v101)
   if (nacEl) body.fecha_nacimiento = nacEl.value || null;
   const idsCategoriasElegidas = Array.from(
@@ -22080,7 +22098,7 @@ async function guardarDatosAlumno(alumnoId){
         body: JSON.stringify(idsCategoriasElegidas.map(categoria_id => ({ alumno_id: alumnoId, categoria_id })))
       });
     }
-    toast('Datos actualizados ✓');
+    toast('Datos actualizados ✓' + depAviso, !!depAviso);
     await cargarPersonas();
     cargarListaAlumnos();
   }catch(e){ toast('Error guardando datos: ' + extraerMensajeError(e), true); }
@@ -22549,7 +22567,7 @@ function panelDeportistaCamposHtml(a){
     <div class="row" style="margin-top:8px; align-items:flex-end;">
       <div class="field" style="min-width:200px;">
         <label>🏅 Deportista (entra al Panel Deportistas)</label>
-        <select id="evalDatDeportista">
+        <select id="evalDatDeportista" onchange="depAvisarAlMarcar(this.value)">
           <option value="no" ${a.es_deportista ? '' : 'selected'}>No</option>
           <option value="si" ${a.es_deportista ? 'selected' : ''}>Sí, es deportista</option>
         </select>
@@ -22573,6 +22591,15 @@ function actualizarEdadImcEval(){
 }
 
 async function guardarDatosPersonalesEval(alumnoId){
+  let depAviso = '';   // (v237)
+  if (panelOn() && (document.getElementById('evalDatDeportista') || {}).value === 'si'){
+    const sx = document.getElementById('evalDatSexo').value, nv = document.getElementById('evalDatNivel').value, f = depFaltan(sx, nv);
+    if (f.length){
+      const antes = ((typeof buscarAlumnoCache === 'function' && buscarAlumnoCache(alumnoId)) || {}).es_deportista === true;
+      if (!antes){ toast(depMsgFaltan(f), true); const e = document.getElementById(depFaltan(sx, 'x').length ? 'evalDatSexo' : 'evalDatNivel'); if (e) e.focus(); return; }
+      depAviso = ' · Ojo: falta ' + f.join(' y ') + ' para calcular su perfil y sugerirle rutinas.';
+    }
+  }
   const body = {
     fecha_nacimiento: document.getElementById('evalDatFechaNac').value || null,
     sexo: document.getElementById('evalDatSexo').value || null,
@@ -22591,7 +22618,7 @@ async function guardarDatosPersonalesEval(alumnoId){
         p_nivel: document.getElementById('evalDatNivel').value || null,
         p_sexo: sexoSel,
       }) });
-      toast('Datos personales guardados ✓');
+      toast('Datos personales guardados ✓' + depAviso, !!depAviso);
       await cargarPersonas();
       return;
     }
@@ -22694,7 +22721,7 @@ function ppCortes(){   // defaults + lo guardado por el gimnasio (se ignora lo i
 function ppFx(v, d){ return v == null || !isFinite(v) ? '–' : Number(v).toFixed(d == null ? 1 : d).replace('.', ','); }
 function ppCalcPerfil(sexo, sj, cmj){
   if (!(sj > 0) || !(cmj > 0)) return { k: null, why: 'Faltan SJ y CMJ' };
-  if (sexo !== 'H' && sexo !== 'M') return { k: null, why: sexo === 'Otro' ? 'Para calcular el perfil elegí Hombre o Mujer (los cortes son por sexo)' : 'Falta cargar el sexo (los cortes son distintos para hombres y mujeres)' };
+  if (sexo !== 'H' && sexo !== 'M') return { k: null, why: sexo === 'Otro' ? 'Con sexo "Otro" el perfil no se calcula solo (los cortes son por Hombre o Mujer). La rutina se elige a mano.' : 'Falta cargar el sexo (los cortes son distintos para hombres y mujeres)' };
   const C = ppCortes(), c = C[sexo], r = cmj / sj, rr = ppFx(r, 2);
   if (sj >= c.sjAlto && cmj >= c.cmjAlto && r >= C.ieMin) return { k: 'MAN', why: `SJ ${ppFx(sj)} y CMJ ${ppFx(cmj)} altos, CMJ/SJ ${rr} ≥ ${ppFx(C.ieMin, 2)}` };
   if (r < C.ieMin && sj < c.sjMedio) return { k: 'FP', why: `CMJ/SJ ${rr} < ${ppFx(C.ieMin, 2)} y SJ ${ppFx(sj)} < ${ppFx(c.sjMedio)}` };
@@ -22824,7 +22851,7 @@ function ppBannerSinEval(){
   const L = PP.deps.filter(d => !d.perfil); if (!L.length) return '';
   const px = ppProxHoras(); L.sort((a, b) => (px[a.id] ? 0 : 1) - (px[b.id] ? 0 : 1));
   return `<div class="pp-warnbar"><div><b>⚠ ${L.length} ${L.length === 1 ? 'deportista sin evaluar' : 'deportistas sin evaluar'}</b> <span class="pp-muted">· cargales SJ y CMJ (y el sexo) para ubicarlos en su perfil.</span></div>
-    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">${L.map(d => `<button class="pp-chip ${px[d.id] ? 'warn' : ''}" title="${xe(d.why)}" onclick="ppCargaRapida('${d.id}')">${xe(d.nombre)}${px[d.id] ? ' · viene a las ' + px[d.id] : ''}${d.ev && d.sexo !== 'H' && d.sexo !== 'M' ? ' · falta sexo' : ''}</button>`).join('')}</div></div>`;
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">${L.map(d => `<button class="pp-chip ${px[d.id] ? 'warn' : ''}" title="${xe(d.why)}" onclick="ppCargaRapida('${d.id}')">${xe(d.nombre)}${px[d.id] ? ' · viene a las ' + px[d.id] : ''}${d.ev && !d.sexo ? ' · falta sexo' : ''}</button>`).join('')}</div></div>`;
 }
 function ppTarjeta(k, tall){
   const L = ppPorPerfil(k), al = L.filter(ppAlertas).length, sr = L.filter(d => !d.rut).length, P = PP_PERF[k];
@@ -23154,18 +23181,18 @@ async function ppIrEval(id){
 // ---------- (v236) Carga rápida de SJ / CMJ (y 5-0-5): una ventana chica, sin ir a Evaluaciones ----------
 // Guarda una evaluación normal (categoría "Capacidad Física") con las mismas métricas que el formulario completo.
 let PP_CR = null;
-async function ppCargaRapida(id){
+async function ppCargaRapida(id, volver){
   let a = null;
   try{ const r = await sb(`alumnos?select=id,nombre,sexo,nivel,es_deportista&id=eq.${id}&limit=1`); a = r && r[0]; }catch(e){}
   if (!a){ toast('No se pudo abrir la carga.', true); return; }
   try{ await ppCortesAsegurar(); }catch(e){}
-  PP_CR = { a, sinSexo: a.sexo !== 'H' && a.sexo !== 'M', ocupado: false };
+  PP_CR = { a, sinSexo: !a.sexo, ocupado: false, volver: !!volver };
   const inp = (i, ph) => `<input id="${i}" type="text" inputmode="decimal" autocomplete="off" placeholder="${ph}" oninput="ppCrCalc()" style="width:100%;">`;
   const box = modalSeguridadAbrir(`
     <h3 style="margin:0 0 4px;">⚡ Carga rápida · ${xe(a.nombre)}</h3>
     <p class="muted" style="margin:0 0 10px; font-size:12.5px;">Se guarda como una evaluación nueva de hoy (Capacidad Física). Con SJ y CMJ el perfil se calcula solo.</p>
     <div class="field"><label>Fecha</label><input id="crFecha" type="date" value="${dateAIso(new Date())}"></div>
-    ${PP_CR.sinSexo ? `<div class="field"><label>Sexo (hace falta para el perfil)</label><select id="crSexo" onchange="ppCrCalc()"><option value="">Elegí…</option><option value="H">Hombre</option><option value="M">Mujer</option></select></div>` : ''}
+    ${PP_CR.sinSexo ? `<div class="field"><label>Sexo (obligatorio · el perfil se calcula con Hombre o Mujer)</label><select id="crSexo" onchange="ppCrCalc()"><option value="">Elegí…</option><option value="H">Hombre</option><option value="M">Mujer</option><option value="Otro">Otro</option></select></div>` : ''}
     <div class="row" style="gap:10px;">
       <div class="field" style="flex:1;"><label>SJ · sin contramovimiento (cm)</label>${inp('crSJ', 'ej. 32,5')}</div>
       <div class="field" style="flex:1;"><label>CMJ · salto vertical (cm)</label>${inp('crCMJ', 'ej. 38')}</div>
@@ -23176,10 +23203,11 @@ async function ppCargaRapida(id){
     </div>
     <div id="crPrev" class="x-sub" style="min-height:20px; margin:4px 0 10px;"></div>
     <button id="crGuardar" style="width:100%;" onclick="ppCrGuardar()">Guardar</button>
-    <button class="ghost" style="width:100%; margin-top:8px;" onclick="modalSeguridadCerrar()">Cancelar</button>`);
+    <button class="ghost" style="width:100%; margin-top:8px;" onclick="ppCrCancelar()">${volver ? '← Volver a elegir la rutina' : 'Cancelar'}</button>`);
   setTimeout(() => { const e = document.getElementById('crSJ'); if (e) e.focus(); }, 60);
   box.querySelectorAll('input[type=text]').forEach(el => el.addEventListener('keydown', ev => { if (ev.key === 'Enter'){ ev.preventDefault(); ppCrGuardar(); } }));
 }
+function ppCrCancelar(){ const v = PP_CR && PP_CR.volver, id = PP_CR && PP_CR.a.id; modalSeguridadCerrar(); PP_CR = null; if (v && id) ppAsignarRutina(id); }
 function ppCrNum(i){ const el = document.getElementById(i); const v = el ? String(el.value).trim().replace(',', '.') : ''; return v === '' ? null : Number(v); }
 function ppCrCalc(){
   const e = document.getElementById('crPrev'); if (!e || !PP_CR) return;
@@ -23204,11 +23232,11 @@ async function ppCrGuardar(){
   if (sj > 150 || cmj > 150){ toast('Los saltos van en cm: revisá que no sea un error (máx. 150).', true); return; }
   if (iz > 30 || de > 30){ toast('El 5-0-5 va en segundos: revisá que no sea un error.', true); return; }
   const sexo = C.sinSexo ? ((document.getElementById('crSexo') || {}).value || '') : C.a.sexo;
-  if (sj !== null && sexo !== 'H' && sexo !== 'M'){ toast('Elegí el sexo: hace falta para calcular el perfil.', true); return; }
+  if (sj !== null && !sexo){ toast('Elegí el sexo (Hombre, Mujer u Otro).', true); return; }
   const fecha = (document.getElementById('crFecha') || {}).value || dateAIso(new Date());
   const btn = document.getElementById('crGuardar'); C.ocupado = true; if (btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
   try{
-    if (C.sinSexo && (sexo === 'H' || sexo === 'M')){
+    if (C.sinSexo && sexo){
       await sb('rpc/alumno_marcar_deportista', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ p_alumno: C.a.id, p_es_deportista: C.a.es_deportista === true, p_nivel: C.a.nivel || null, p_sexo: sexo }) });
       C.a.sexo = sexo;
     }
@@ -23222,8 +23250,9 @@ async function ppCrGuardar(){
       const as = t505Asim(iz, de); if (as != null) m.push({ categoria: cat, metrica: T505_ASIM, valor: Math.round(as * 10) / 10, unidad: '%' });
     }
     await sb('evaluacion_metricas', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(m.map(x => ({ evaluacion_id: ev.id, ...x }))) });
-    modalSeguridadCerrar(); PP_CR = null;
+    modalSeguridadCerrar(); PP_CR = null; delete ETQ.ctx[C.a.id];
     toast('Evaluación guardada ✓');
+    if (C.volver){ ppAsignarRutina(C.a.id); try{ ppCarga(true); }catch(e){} return; }   // (v237) vuelve a elegir la rutina, ya con su perfil
     if (FICHA_ALU && FICHA_ALU.id === C.a.id){ if (FICHA_ALU.a) FICHA_ALU.a.sexo = C.a.sexo; if (FICHA_ALU.tab === 'dep') ppFichaCarga(FICHA_ALU.a, FICHA_TOK); else if (FICHA_ALU.tab === 'eva' && typeof fichaTab === 'function') fichaTab('eva'); }
     try{ await ppCarga(true); }catch(e){}
   }catch(e){
@@ -27666,7 +27695,7 @@ async function etqContexto(id){
   }
   const c = ppCalcPerfil(a.sexo, sj, cmj);
   const tn = ((typeof TIPOS_ALUMNO_CACHE !== 'undefined' && TIPOS_ALUMNO_CACHE) || []).find(t => t.id === a.tipo_alumno_id);
-  return ETQ.ctx[id] = { t: Date.now(), a, perfil: c.k, why: c.why, nivel: a.nivel || '', deporte: a.deporte_disciplina || '', readapt: ppEsReadapt(tn && tn.nombre) };
+  return ETQ.ctx[id] = { t: Date.now(), a, perfil: c.k, why: c.why, sj, cmj, nivel: a.nivel || '', deporte: a.deporte_disciplina || '', readapt: ppEsReadapt(tn && tn.nombre) };
 }
 function etqAlumnoCambio(){
   if (!panelOn()) return;
@@ -27680,7 +27709,7 @@ let PP_ASIG = null;
 async function ppAsignarRutina(id){
   PP_ASIG = id; ETQ.verTodas = false;
   const box = modalSeguridadAbrir(`<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><h3 style="margin:0;">＋ Asignar rutina</h3><button type="button" class="x-cerrar est" aria-label="Cerrar" title="Cerrar" onclick="modalSeguridadCerrar()">✕</button></div>
-    <div class="muted" style="font-size:12px; margin:6px 0 10px;">Elegí una: se copia para este deportista y la ajustás antes de guardarla. La original no se toca.</div>
+    <div class="muted" style="font-size:12px; margin:6px 0 10px;">Elegí una rutina: se le asigna como una copia propia y la original no se toca. Antes te muestro lo único que falta completar (si falta algo) y la asignás directo, o la abrís para ajustarla.</div>
     <button type="button" style="width:100%; margin-bottom:8px;" onclick="ppAsignarNueva()">＋ Armar una rutina nueva para este deportista</button>
     <input id="ppAsigQ" placeholder="🔎 Buscar por nombre…" autocomplete="off" oninput="ppAsignarPintar()" style="margin-bottom:8px;">
     <div id="ppAsigBody" style="max-height:55vh; overflow:auto;"><div class="muted">Cargando…</div></div>`);
@@ -27698,7 +27727,7 @@ async function ppAsignarPintar(){
 }
 function ppAsignarElegir(rutinaId){
   const id = PP_ASIG; if (!id) return;
-  { const rp = (ESP_BASE_LISTA || []).find(x => x.id === rutinaId); if (rp && rp.modo_dias === 'plantilla'){ ppAsignarPlantilla(rp); return; } }   // (v216) plantilla: cómo se repite + asignar directo
+  { const rp = (ESP_BASE_LISTA || []).find(x => x.id === rutinaId); if (rp){ ppAsignarPlantilla(rp); return; } }   // (v216) plantilla · (v237) todas las rutinas: panel con lo que falta + asignar directo
   PP_ASIG = null; modalSeguridadCerrar();
   irAAsignarEspecialDesdeModal(id);   // abre Nueva rutina con el deportista elegido
   volverBarraPintar();                // (v215)
@@ -27711,6 +27740,40 @@ async function etqBaseHtml(terminos){
   let ctx; try{ ctx = await etqContexto(id); }catch(e){ return null; }
   if (!ctx || !ctx.a.es_deportista) return null;
   return etqListaHtml(ctx, terminos, false);
+}
+// (v237) Qué le falta al deportista para que se le sugieran rutinas de su perfil (y cómo completarlo ahí mismo)
+function etqCheckHtml(ctx, modal){
+  const okSexo = ctx.a.sexo === 'H' || ctx.a.sexo === 'M' || ctx.a.sexo === 'Otro', esOtro = ctx.a.sexo === 'Otro', okNivel = !!ctx.nivel, okEv = ctx.sj > 0 && ctx.cmj > 0;
+  if (okSexo && okNivel && okEv && !esOtro) return '';
+  const chip = (ok, t) => `<span class="pp-chip ${ok ? '' : 'warn'}">${ok ? '✓' : '✗'} ${t}</span>`;
+  let h = `<div class="pp-warnbar" style="margin-bottom:8px;"><b>Para sugerirle las rutinas de su perfil falta:</b>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin:6px 0;">${chip(okSexo, esOtro ? 'Sexo: Otro' : 'Sexo')}${chip(okNivel, 'Nivel')}${chip(okEv, 'Evaluación SJ y CMJ')}</div>
+    ${esOtro ? '<div class="x-sub" style="margin-bottom:6px;">Con sexo "Otro" el perfil no se calcula solo (los cortes son por Hombre o Mujer): elegí la rutina a mano de la lista.</div>' : ''}`;
+  if (modal){
+    if (!okSexo || !okNivel){
+      h += `<div class="row" style="gap:8px; align-items:flex-end;">
+        ${!okSexo ? '<div class="field" style="flex:1; min-width:120px;"><label>Sexo</label><select id="ppAsigSexo"><option value="">Elegí…</option><option value="H">Hombre</option><option value="M">Mujer</option><option value="Otro">Otro</option></select></div>' : ''}
+        ${!okNivel ? `<div class="field" style="flex:1; min-width:120px;"><label>Nivel</label><select id="ppAsigNivel"><option value="">Elegí…</option>${PANEL_NIVELES.map(n => `<option>${n}</option>`).join('')}</select></div>` : ''}
+        <button type="button" onclick="ppAsigDatosGuardar()">Guardar</button></div>`;
+    }
+    if (!okEv) h += `<div class="x-btns" style="margin-top:6px;"><button type="button" class="ghost" onclick="ppCargaRapida('${ctx.a.id}', true)">⚡ Cargar SJ / CMJ</button></div>`;
+  } else h += '<div class="x-sub">Completalo desde la ficha del alumno → pestaña 🏅 Deportista.</div>';
+  return h + `<div class="x-sub" style="margin-top:6px;">Igual podés asignarle cualquier rutina de la lista: esto solo sirve para que te sugiera las de su perfil.</div></div>`;
+}
+async function ppAsigDatosGuardar(){
+  const id = PP_ASIG, c = id && ETQ.ctx[id]; if (!c) return;
+  const eS = document.getElementById('ppAsigSexo'), eN = document.getElementById('ppAsigNivel');
+  if (eS && !eS.value){ toast('Elegí el sexo.', true); return; }
+  if (eN && !eN.value){ toast('Elegí el nivel.', true); return; }
+  const sexo = eS ? eS.value : c.a.sexo, nivel = eN ? eN.value : (c.a.nivel || null);
+  try{
+    await sb('rpc/alumno_marcar_deportista', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ p_alumno: id, p_es_deportista: true, p_nivel: nivel || null, p_sexo: sexo || c.a.sexo || null }) });
+    delete ETQ.ctx[id];
+    if (FICHA_ALU && FICHA_ALU.id === id && FICHA_ALU.a){ if (eS) FICHA_ALU.a.sexo = eS.value; if (eN) FICHA_ALU.a.nivel = eN.value; }
+    toast('Datos guardados ✓');
+    try{ ppCarga(true); }catch(e){}
+    await ppAsignarPintar();
+  }catch(e){ toast('No se pudo guardar: ' + extraerMensajeError(e), true); }
 }
 function etqListaHtml(ctx, terminos, modal){
   const norm = x => normalizar(String(x || '')).trim();
@@ -27738,9 +27801,10 @@ function etqListaHtml(ctx, terminos, modal){
   const quien = `<div class="x-sub" style="margin-bottom:8px;"><b>${escaparHtml(ctx.a.nombre)}</b> · ${P ? 'perfil ' + escaparHtml(P.n) : '<span style="color:var(--warn-text);">sin perfil todavía</span>'}${ctx.readapt ? ' · Readaptación' : ''} · ${ctx.nivel ? escaparHtml(ctx.nivel) : 'sin nivel'}${ctx.deporte ? ' · ' + escaparHtml(ctx.deporte) : ''}</div>`;
   const sec = (t, L) => L.length ? `<div class="x-sec" style="margin:10px 2px 6px;">${t} <span class="pill">${L.length}</span></div>${L.slice(0, 30).map(item).join('')}` : '';
   const sinPerfil = !perf.length;
-  let h = quien;
+  const chk = etqCheckHtml(ctx, modal);   // (v237)
+  let h = quien + chk;
   if (sinPerfil){
-    h += `<div class="pp-warnbar" style="margin-bottom:8px;">Todavía no tiene perfil (${escaparHtml(ctx.why)}). Cargale una evaluación con SJ y CMJ para que se sugieran las rutinas de su perfil.</div>`;
+    if (!chk) h += `<div class="pp-warnbar" style="margin-bottom:8px;">Todavía no tiene perfil (${escaparHtml(ctx.why)}). Cargale una evaluación con SJ y CMJ para que se sugieran las rutinas de su perfil.</div>`;
     h += todas.length ? todas.slice(0, 30).map(item).join('') : '<div class="empty">No encontramos rutinas con ese nombre.</div>';
     return h;
   }
