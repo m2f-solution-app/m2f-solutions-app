@@ -1160,6 +1160,42 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
     font-weight:700; cursor:pointer; font-size:14px;
   }
   .reporte-topbar button.pdf{ background:var(--accent, #16a34a); }
+  /* (v241) Reporte del alumno: Evaluación funcional + Perfil de fuerza (la hoja es siempre clara) */
+  .rfx-sec{ padding:16px 20px 6px; color:#111827; }
+  .rfx-sec h2{ font-size:15px; font-weight:800; margin:0 0 8px; color:#111827; }
+  .rfx-sec h3{ font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:#6b7280; margin:14px 0 6px; }
+  .rfx-fecha{ font-size:12.5px; color:#6b7280; margin-bottom:4px; }
+  .rfx-score{ font-size:19px; font-weight:800; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
+  .rfx-nota{ font-size:12px; color:#6b7280; margin:6px 0; }
+  .rfx-mut{ color:#6b7280; }
+  .rfx-txt{ white-space:pre-wrap; font-size:13px; color:#374151; }
+  .rfx-tw{ overflow-x:auto; }
+  .rfx-t{ width:100%; border-collapse:collapse; font-size:13px; }
+  .rfx-t th{ text-align:left; font-size:11px; color:#6b7280; font-weight:700; padding:6px 8px; border-bottom:1px solid #e5e7eb; white-space:nowrap; }
+  .rfx-t td{ padding:7px 8px; border-bottom:1px solid #f1f2f4; vertical-align:middle; color:#111827; }
+  .rfx-t td.n, .rfx-t th.n{ text-align:right; }
+  .rfx-up{ color:#15803d; font-weight:700; } .rfx-dn{ color:#b91c1c; font-weight:700; }
+  .rfx-chip{ display:inline-block; font-size:11px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; }
+  .rfx-ok{ background:#dcfce7; color:#166534; } .rfx-warn{ background:#fef3c7; color:#92400e; } .rfx-bad{ background:#fee2e2; color:#991b1b; } .rfx-neu{ background:#eef0f3; color:#475569; }
+  .rfx-alerta{ margin:8px 0; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px 14px; font-size:13px; color:#9a3412; }
+  .rfx-info{ margin:8px 0; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 14px; font-size:13px; color:#1e3a8a; }
+  .rfx-fotos{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:8px 0 4px; }
+  .rfx-cap{ font-size:12px; color:#4b5563; text-align:center; margin-bottom:4px; }
+  .rfx-foto{ font-size:12px; color:#6b7280; text-align:center; }
+  .rfx-corr{ border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px; margin:0 0 10px; font-size:13px; color:#111827; }
+  .rfx-perfil{ border:1px solid #e5e7eb; border-left:6px solid #cbd5e1; border-radius:14px; padding:16px; background:#fff; }
+  .rfx-tag{ font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#6b7280; }
+  .rfx-nom{ font-size:23px; font-weight:800; margin:2px 0 2px; }
+  .rfx-why{ font-size:13px; color:#374151; }
+  .rfx-medidas{ display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:14px 0 4px; }
+  .rfx-medida{ background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px; }
+  .rfx-medida .v{ font-size:19px; font-weight:800; color:#111827; } .rfx-medida .e{ font-size:11.5px; color:#6b7280; } .rfx-md{ font-size:11.5px; margin-top:2px; }
+  .rfx-mapa{ margin-top:12px; } .rfx-mapa svg{ width:100%; height:auto; display:block; }
+  .rfx-ley{ display:flex; gap:12px; flex-wrap:wrap; font-size:11.5px; color:#374151; margin-top:6px; }
+  .rfx-ley i{ display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .rfx-foco{ margin-top:14px; background:#f5f2fc; border:1px solid #ddd3f4; border-radius:12px; padding:12px 14px; font-size:13px; color:#2e2250; }
+  .rfx-foco ul{ margin:6px 0 0 18px; padding:0; } .rfx-foco li{ margin:3px 0; }
+  @media (max-width:560px){ .rfx-medidas{ grid-template-columns:repeat(2,1fr); } }
   .reporte-kpi{
     background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px;
     text-align:center; flex:1; min-width:110px;
@@ -6200,11 +6236,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 240;
+const APP_VERSION = 241;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-02';
+const APP_FECHA = '2026-12-03';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -29672,8 +29708,10 @@ async function abrirReporteAlumno(alumnoId){
     const ultimaEvaluacion = evaluaciones[0] || null; // ya viene ordenada fecha.desc
     const nombresCategorias = (alumno.alumno_categorias || []).map(ac => ac.categorias?.nombre).filter(Boolean);
 
-    REPORTE_ALUMNO_ACTUAL = { alumno, porMetrica, pctAsistencia, entrenamientosCompletados, ultimaEvaluacion, cantidadEvaluaciones: evaluaciones.length, nombresCategorias, carga };
+    const fx = await rfxCargar(alumnoId, alumno, evaluaciones, porMetrica);   // (v241) null si no es deportista o el Panel está apagado
+    REPORTE_ALUMNO_ACTUAL = { alumno, porMetrica, pctAsistencia, entrenamientosCompletados, ultimaEvaluacion, cantidadEvaluaciones: evaluaciones.length, nombresCategorias, carga, fx };
     document.getElementById('reporteAlumnoContainer').innerHTML = renderReporteTopbar() + renderReporteHoja(REPORTE_ALUMNO_ACTUAL);
+    if (fx) rfxFotosCargar();
   }catch(e){
     cont.innerHTML = renderReporteTopbar() + `<div class="reporte-hoja" style="padding:24px; color:#b91c1c;">Error cargando la ficha: ${e.message}</div>`;
   }
@@ -29696,6 +29734,399 @@ function cerrarReporteAlumno(){
   cont.style.display = 'none';
   cont.innerHTML = '';
   REPORTE_ALUMNO_ACTUAL = null;
+}
+
+// ---------- (v241) Reporte del alumno: Evaluación funcional + Perfil de fuerza ----------
+// Solo para deportistas y con el Panel prendido (panelOn()). Para cualquier otro alumno el reporte queda exactamente igual.
+// Datos: evaluaciones_funcionales (sentadilla de arranque, 6 puntos SÍ/NO, fotos con líneas), métricas de la ficha y SJ/CMJ → perfil (ppCalcPerfil).
+// Las fotos solo salen en el reporte si el set tiene "permiso de fotos".
+const RFX = { set: null };
+const RFX_COL = { FM: '#4f86d6', POT: '#34a96c', FR: '#8d6bd6', FP: '#e08a3c', MAN: '#c9a227' };
+const RFX_FOCO = {
+  FM:  { q: 'La fuerza base (SJ) está por debajo de lo esperado, pero la elasticidad se conserva.', r: 'Priorizar fuerza máxima y fuerza-velocidad (sentadilla, tirones, trabajo con carga) y sostener la pliometría.' },
+  POT: { q: 'La fuerza base (SJ) es adecuada, pero el CMJ todavía no llega al nivel alto.', r: 'Trabajo de fuerza-velocidad y potencia para llevar el CMJ al nivel alto, manteniendo la elasticidad.' },
+  FR:  { q: 'La fuerza base (SJ) está bien, pero el salto con contramovimiento no la aprovecha: poca elasticidad.', r: 'Priorizar pliometría y trabajo reactivo; técnica de contramovimiento y rigidez de tobillo/tendón, sosteniendo la fuerza base.' },
+  FP:  { q: 'La fuerza base (SJ) y la elasticidad están ambas por debajo de lo esperado.', r: 'Construir base de fuerza general y luego incorporar pliometría de forma progresiva.' },
+  MAN: { q: 'SJ y CMJ altos, con elasticidad adecuada.', r: 'Mantener la base de fuerza y progresar pliometría de alta intensidad y especificidad de la disciplina.' },
+};
+function rfxFch(x){ return x ? String(x).slice(0, 10).split('-').reverse().join('/') : ''; }
+function rfxN(v, d){ return v == null || !isFinite(v) ? '–' : Number(v).toFixed(d == null ? 1 : d).replace('.', ','); }
+function rfxDelta(v, d){ return (v > 0.0001 ? '+' : v < -0.0001 ? '−' : '') + rfxN(Math.abs(v), d); }
+
+// referencia del catálogo ("> 40cm (H) · >30cm (M)", "<4.5 seg", "<4:30 min") → { op, lim, txt } según el sexo
+function rfxRef(ref, sexo){
+  if (!ref) return null;
+  let parte = String(ref);
+  if (/\((H|M)\)/.test(parte)){
+    if (sexo !== 'H' && sexo !== 'M') return null;
+    const t = parte.split('·').map(s => s.trim()).find(s => s.includes('(' + sexo + ')'));
+    if (!t) return null; parte = t;
+  }
+  const m = parte.match(/([<>])\s*(\d+)(?:([:.,])(\d+))?/);
+  if (!m) return null;
+  let lim = Number(m[2]);
+  if (m[3]) lim = m[3] === ':' ? lim + Number(m[4]) / 60 : Number(m[2] + '.' + m[4]);
+  return { op: m[1], lim, txt: parte.replace(/\s*\((H|M)\)/, '').trim() };
+}
+function rfxPruebas(evals, pm, alumno){
+  const cat = {}; evals.forEach(e => e.metricas.forEach(m => { if (!cat[m.metrica]) cat[m.metrica] = m.categoria; }));
+  const ult = n => { const a = pm[n] || []; return { c: a[a.length - 1] || null, p: a[a.length - 2] || null }; };
+  const catalogo = CATALOGO_METRICAS['Capacidad Física'] || [], t5s = [T505_IZQ, T505_DER, T505_ASIM];
+  const cap = Object.keys(pm).filter(n => cat[n] === 'Capacidad Física' && !t5s.includes(n))
+    .sort((a, b) => { const ia = catalogo.findIndex(x => x.nombre === a), ib = catalogo.findIndex(x => x.nombre === b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); })
+    .map(n => { const u = ult(n), c = catalogo.find(x => x.nombre === n); return { n, u: u.c.unidad, c: u.c.valor, p: u.p ? u.p.valor : null, f: u.c.fecha, ref: rfxRef(c && c.referencia, alumno.sexo) }; });
+  const li = ult(T505_IZQ), ld = ult(T505_DER);
+  const t5 = li.c && ld.c ? { l: li.c.valor, r: ld.c.valor, pl: li.p ? li.p.valor : null, pr: ld.p ? ld.p.valor : null, f: li.c.fecha } : null;
+  if (t5){ t5.a = t505Asim(t5.l, t5.r); t5.pa = t5.pl > 0 && t5.pr > 0 ? t505Asim(t5.pl, t5.pr) : null; }
+  const fz = [];
+  Object.keys(pm).filter(n => cat[n] === 'Fuerza' && / - Peso$/i.test(n)).forEach(n => {
+    const ej = n.replace(/ - Peso$/i, ''), reps = ej + ' - Reps';
+    const valores = [];
+    evals.forEach(e => { const pe = e.metricas.find(m => m.metrica === n); if (!pe) return; const re = e.metricas.find(m => m.metrica === reps); valores.push({ peso: Number(pe.valor), reps: re ? Number(re.valor) : 0, f: e.fecha }); });
+    if (!valores.length) return;
+    const c = valores[0], p = valores[1] || null, rm = calcular1RM(c.peso, c.reps), pc = Number(alumno.peso_kg) > 0 ? rm / Number(alumno.peso_kg) : null;
+    fz.push({ n: ej, peso: c.peso, reps: c.reps, rm, rmPrev: p ? calcular1RM(p.peso, p.reps) : null, pc, nivel: pc ? nivelPorPesoCorporal(pc * 100) : null, f: c.f });
+  });
+  const movCat = CATALOGO_METRICAS['Movilidad (ROM)'] || [];
+  const mov = Object.keys(pm).filter(n => cat[n] === 'Movilidad (ROM)')
+    .sort((a, b) => { const ia = movCat.findIndex(x => x.nombre === a), ib = movCat.findIndex(x => x.nombre === b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); })
+    .map(n => { const u = ult(n); return { n, c: u.c.valor, p: u.p ? u.p.valor : null, f: u.c.fecha }; });
+  return { cap, t5, fz, mov };
+}
+async function rfxCargar(alumnoId, alumno, evaluaciones, porMetrica){
+  try{
+    if (typeof panelOn !== 'function' || !panelOn()) return null;
+    const dep = ((await sb(`alumnos?id=eq.${alumnoId}&select=es_deportista,nivel`)) || [])[0];
+    if (!dep || dep.es_deportista !== true) return null;
+    if (!PP.cortes && !PP.cortesOk){ try{ const g = await sb(`gimnasios?select=panel_cortes&id=eq.${PERFIL_ACTUAL.gimnasio_id}`); PP.cortes = (g && g[0] && g[0].panel_cortes) || null; PP.cortesOk = true; }catch(e){} }
+    let sets = null, cat = {};
+    try{ const r = await Promise.all([sb(`evaluaciones_funcionales?select=*&alumno_id=eq.${alumnoId}&order=fecha.desc,created_at.desc&limit=20`), ofdCatalogo()]); sets = r[0] || []; cat = r[1] || {}; }catch(e){ sets = null; }
+    const sjs = [];
+    evaluaciones.forEach(e => { const m = {}; e.metricas.forEach(x => { m[x.metrica] = Number(x.valor); }); if (m[PP_M_SJ] > 0 && m[PP_M_CMJ] > 0) sjs.push({ f: e.fecha, sj: m[PP_M_SJ], cmj: m[PP_M_CMJ] }); });
+    const cur = sjs[0] || null, pre = sjs[1] || null;
+    const pf = ppCalcPerfil(alumno.sexo, cur && cur.sj, cur && cur.cmj), pfPre = pre ? ppCalcPerfil(alumno.sexo, pre.sj, pre.cmj) : null;
+    return { sets, cat, cur, pre, pf, pfPre, nivel: dep.nivel || null, pruebas: rfxPruebas(evaluaciones, porMetrica, alumno) };
+  }catch(e){ console.warn('reporte funcional', e); return null; }
+}
+
+// ----- geometría del mapa de perfiles (compartida por pantalla y PDF) -----
+function rfxGeom(sexo, cur, pre){
+  const C = ppCortes(), c = C[sexo], ie = C.ieMin;
+  const rs = [cur.cmj / cur.sj].concat(pre ? [pre.cmj / pre.sj] : []), xs = [cur.sj].concat(pre ? [pre.sj] : []);
+  const xmin = Math.floor(Math.min(c.sjBajo - 4, Math.min.apply(null, xs) - 2)), xmax = Math.ceil(Math.max(c.sjAlto + 5, Math.max.apply(null, xs) + 2));
+  const ymin = Math.floor(Math.min(1.0, Math.min.apply(null, rs) - 0.02) * 20) / 20, ymax = Math.ceil(Math.max(ie + 0.15, Math.max.apply(null, rs) + 0.03) * 20) / 20;
+  const rect = (x1, y1, x2, y2) => [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+  const man = [[c.sjAlto, ymax]]; for (let i = 0; i <= 24; i++){ const x = c.sjAlto + (xmax - c.sjAlto) * i / 24; man.push([x, Math.max(ie, c.cmjAlto / x)]); } man.push([xmax, ymax]);
+  return { xmin, xmax, ymin, ymax, ie, c, zonas: {
+    FM: rect(xmin, ie, c.sjBajo, ymax), POT: rect(c.sjBajo, ie, xmax, ymax), MAN: man,
+    FP: rect(xmin, ymin, c.sjMedio, ie), FR: rect(c.sjMedio, ymin, xmax, ie) },
+    // posición de cada rótulo (coordenadas de datos, esquina superior izquierda de la zona)
+    rot: { FM: [xmin, ymax], POT: [c.sjBajo, ymax], MAN: [c.sjAlto, ymax], FP: [xmin, ie], FR: [c.sjMedio, ie] } };
+}
+function rfxMapaSvg(sexo, cur, pre, k){
+  const G = rfxGeom(sexo, cur, pre), L = 52, T = 16, W = 480, H = 250;
+  const X = x => L + (x - G.xmin) / (G.xmax - G.xmin) * W, Y = y => T + (G.ymax - y) / (G.ymax - G.ymin) * H;
+  const pts = z => z.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ');
+  let s = '';
+  ['FM', 'POT', 'FP', 'FR', 'MAN'].forEach(z => { const act = z === k; s += `<polygon points="${pts(G.zonas[z])}" fill="${RFX_COL[z]}" fill-opacity="${act ? .28 : .09}" ${act ? `stroke="${RFX_COL[z]}" stroke-width="2.5"` : ''}/>`; });
+  s += `<g stroke="#9ca3af" stroke-width="1" stroke-dasharray="4 3"><line x1="${L}" y1="${Y(G.ie)}" x2="${L + W}" y2="${Y(G.ie)}"/><line x1="${X(G.c.sjBajo)}" y1="${T}" x2="${X(G.c.sjBajo)}" y2="${Y(G.ie)}"/><line x1="${X(G.c.sjMedio)}" y1="${Y(G.ie)}" x2="${X(G.c.sjMedio)}" y2="${T + H}"/></g>`;
+  s += `<rect x="${L}" y="${T}" width="${W}" height="${H}" fill="none" stroke="#d1d5db"/>`;
+  for (let x = Math.ceil(G.xmin / 4) * 4; x <= G.xmax; x += 4) s += `<text x="${X(x).toFixed(1)}" y="${T + H + 16}" font-size="10.5" fill="#6b7280" text-anchor="middle">${x}</text>`;
+  for (let y = Math.ceil(G.ymin * 20) / 20; y <= G.ymax + 0.0001; y += 0.05) s += `<text x="${L - 6}" y="${(Y(y) + 4).toFixed(1)}" font-size="10.5" fill="#6b7280" text-anchor="end">${rfxN(y, 2)}</text>`;
+  s += `<text x="${L + W / 2}" y="${T + H + 34}" font-size="11.5" fill="#374151" font-weight="700" text-anchor="middle">SJ · salto sin contramovimiento (cm)</text><text transform="translate(12,${T + H / 2}) rotate(-90)" font-size="11.5" fill="#374151" font-weight="700" text-anchor="middle">Elasticidad (CMJ / SJ)</text>`;
+  Object.keys(RFX_COL).forEach(z => { const r = G.rot[z], yy = (z === 'FP' || z === 'FR') ? T + H - 8 : Y(r[1]) + 16; s += `<text x="${(X(r[0]) + 7).toFixed(1)}" y="${yy.toFixed(1)}" font-size="12" font-weight="800" fill="${RFX_COL[z]}">${PP_PERF[z].n}${z === k ? ' · acá está' : ''}</text>`; });
+  const px = X(cur.sj), py = Y(cur.cmj / cur.sj);
+  if (pre){
+    const qx = X(pre.sj), qy = Y(pre.cmj / pre.sj), d = Math.hypot(px - qx, py - qy) || 1, ex = px - (px - qx) / d * 12, ey = py - (py - qy) / d * 12;
+    s += `<defs><marker id="rfxFl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#374151"/></marker></defs><line x1="${qx.toFixed(1)}" y1="${qy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#374151" stroke-width="2" marker-end="url(#rfxFl)"/><circle cx="${qx.toFixed(1)}" cy="${qy.toFixed(1)}" r="6.5" fill="#fff" stroke="#374151" stroke-width="2.2"/><text x="${qx.toFixed(1)}" y="${(qy + 20).toFixed(1)}" font-size="10.5" fill="#374151" text-anchor="middle">${rfxFch(pre.f).slice(0, 5)}</text>`;
+  }
+  s += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="8.5" fill="${RFX_COL[k] || '#374151'}" stroke="#fff" stroke-width="2.5"/><text x="${px.toFixed(1)}" y="${(py - 13).toFixed(1)}" font-size="11" fill="#111827" text-anchor="middle" font-weight="800">${rfxFch(cur.f).slice(0, 5)}</text>`;
+  return `<svg viewBox="0 0 560 318" role="img" aria-label="Mapa de perfiles">${s}</svg>`;
+}
+// qué le falta para el cuadrante siguiente (a partir de los mismos cortes del perfil)
+function rfxFalta(sexo, cur, k){
+  const C = ppCortes(), c = C[sexo], ie = C.ieMin, r = cur.cmj / cur.sj, o = [];
+  if (k === 'MAN') return ['Mantener el nivel actual: SJ y CMJ altos con elasticidad adecuada.'];
+  if (r < ie) o.push(`Elasticidad (CMJ/SJ) ≥ ${rfxN(ie, 2)}: con el SJ actual, un CMJ de ${rfxN(ie * cur.sj)} cm o más (faltan ${rfxN(ie * cur.sj - cur.cmj)} cm).`);
+  if (k === 'FP') o.push(`SJ ≥ ${rfxN(c.sjMedio)} cm (hoy ${rfxN(cur.sj)}; faltan ${rfxN(c.sjMedio - cur.sj)} cm).`);
+  if (k === 'FM') o.push(`SJ ≥ ${rfxN(c.sjBajo)} cm (hoy ${rfxN(cur.sj)}; faltan ${rfxN(c.sjBajo - cur.sj)} cm).`);
+  if (k === 'POT'){
+    if (cur.sj < c.sjAlto) o.push(`Para llegar a Mantener: SJ ≥ ${rfxN(c.sjAlto)} cm (faltan ${rfxN(c.sjAlto - cur.sj)} cm).`);
+    if (cur.cmj < c.cmjAlto) o.push(`Para llegar a Mantener: CMJ ≥ ${rfxN(c.cmjAlto)} cm (faltan ${rfxN(c.cmjAlto - cur.cmj)} cm).`);
+  }
+  if (k === 'FR' || k === 'FP'){ if (cur.sj < c.sjAlto || cur.cmj < c.cmjAlto) o.push(`Para llegar a Mantener además: SJ ≥ ${rfxN(c.sjAlto)} cm y CMJ ≥ ${rfxN(c.cmjAlto)} cm.`); }
+  return o;
+}
+
+// ----- HTML en pantalla -----
+function rfxSN(v){ return v === true ? '<span class="rfx-chip rfx-ok">SÍ</span>' : v === false ? '<span class="rfx-chip rfx-bad">NO</span>' : '<span class="rfx-mut">–</span>'; }
+function rfxCambio(c, p, d, menorMejor){
+  if (p == null || c == null) return '<span class="rfx-mut">–</span>';
+  const x = c - p; if (Math.abs(x) < 0.0001) return '<span class="rfx-mut">= igual</span>';
+  const mejor = menorMejor === null ? null : (menorMejor ? x < 0 : x > 0);
+  return `<span class="${mejor === null ? 'rfx-mut' : mejor ? 'rfx-up' : 'rfx-dn'}">${x > 0 ? '▲' : '▼'} ${rfxDelta(x, d)}</span>`;
+}
+function rfxPruebasHtml(P){
+  if (!P || !(P.cap.length || P.t5 || P.fz.length || P.mov.length)) return '';
+  let h = '';
+  if (P.cap.length){
+    h += `<h3>Capacidad física</h3><div class="rfx-tw"><table class="rfx-t"><tr><th>Prueba</th><th class="n">Resultado</th><th class="n">Anterior</th><th class="n">Cambio</th><th>Referencia</th></tr>${P.cap.map(r => {
+      const menor = r.ref ? r.ref.op === '<' : /seg|min/i.test(r.u || '');
+      const ok = r.ref ? (r.ref.op === '<' ? r.c < r.ref.lim : r.c > r.ref.lim) : null;
+      return `<tr><td><b>${xe(r.n)}</b></td><td class="n"><b>${rfxN(r.c, 2).replace(/,00$/, '').replace(/(,\d)0$/, '$1')} ${xe(r.u || '')}</b></td><td class="n">${r.p == null ? '–' : rfxN(r.p, 2).replace(/,00$/, '').replace(/(,\d)0$/, '$1')}</td><td class="n">${rfxCambio(r.c, r.p, 2, menor)}</td><td>${ok === null ? '<span class="rfx-mut">–</span>' : `<span class="rfx-chip ${ok ? 'rfx-ok' : 'rfx-warn'}">${ok ? 'Cumple' : 'Por debajo'}</span> <span class="rfx-mut">${xe(r.ref.txt)}</span>`}</td></tr>`;
+    }).join('')}</table></div>`;
+  }
+  if (P.t5){
+    const e = t505Estado(P.t5.a);
+    h += `<h3>Cambio de dirección · 5-0-5</h3><div class="rfx-tw"><table class="rfx-t"><tr><th>Giro</th><th class="n">Resultado</th><th class="n">Anterior</th><th>Lectura</th></tr>
+      <tr><td><b>Izquierda</b></td><td class="n"><b>${rfxN(P.t5.l, 2)} s</b></td><td class="n">${P.t5.pl == null ? '–' : rfxN(P.t5.pl, 2) + ' s'}</td><td></td></tr>
+      <tr><td><b>Derecha</b></td><td class="n"><b>${rfxN(P.t5.r, 2)} s</b></td><td class="n">${P.t5.pr == null ? '–' : rfxN(P.t5.pr, 2) + ' s'}</td><td></td></tr>
+      <tr><td><b>Asimetría</b></td><td class="n"><b>${rfxN(P.t5.a)} %</b></td><td class="n">${P.t5.pa == null ? '–' : rfxN(P.t5.pa) + ' %'}</td><td>${e ? `<span class="rfx-chip ${P.t5.a >= PANEL_CORTES_DEF.asim.alta ? 'rfx-bad' : P.t5.a >= PANEL_CORTES_DEF.asim.mod ? 'rfx-warn' : 'rfx-ok'}">${e.txt.replace('Asimetría ', '')}</span>${P.t5.a >= 0.05 ? ` <span class="rfx-mut">más lento a la ${P.t5.l > P.t5.r ? 'izquierda' : 'derecha'}</span>` : ''}` : ''}</td></tr></table></div>`;
+  }
+  if (P.fz.length){
+    h += `<h3>Fuerza (1RM estimado)</h3><div class="rfx-tw"><table class="rfx-t"><tr><th>Ejercicio</th><th class="n">Carga × reps</th><th class="n">1RM est.</th><th class="n">× peso corporal</th><th>Nivel</th></tr>${P.fz.map(r => `<tr><td><b>${xe(r.n)}</b></td><td class="n">${rfxN(r.peso, 1).replace(/,0$/, '')} kg × ${r.reps}</td><td class="n"><b>${rfxN(r.rm)} kg</b> ${r.rmPrev != null ? `<div>${rfxCambio(r.rm, r.rmPrev, 1, false)}</div>` : ''}</td><td class="n">${r.pc ? rfxN(r.pc, 2) : '–'}</td><td>${r.nivel ? `<span class="rfx-chip rfx-neu">${r.nivel}</span>` : '<span class="rfx-mut">cargá el peso del alumno</span>'}</td></tr>`).join('')}</table></div>`;
+  }
+  if (P.mov.length){
+    h += `<h3>Movilidad (0–4)</h3><div class="rfx-tw"><table class="rfx-t"><tr><th>Articulación / test</th><th class="n">Puntaje</th><th class="n">Anterior</th></tr>${P.mov.map(r => `<tr><td><b>${xe(r.n)}</b></td><td class="n"><b>${rfxN(r.c, 0)}</b></td><td class="n">${r.p == null ? '–' : rfxN(r.p, 0)}</td></tr>`).join('')}</table></div>`;
+  }
+  return h + '<div class="rfx-nota">Muestra lo cargado en la última evaluación de cada prueba; las que no se hicieron no aparecen.</div>';
+}
+function rfxFuncionalHtml(fx){
+  const S = fx.sets && fx.sets[0] || null; RFX.set = S;
+  const pr = rfxPruebasHtml(fx.pruebas);
+  if (!S && !pr) return '<div class="rfx-sec"><h2>Evaluación funcional</h2><div class="rfx-nota">Todavía no hay evaluación funcional cargada.</div></div>';
+  let h = '<div class="rfx-sec"><h2>Evaluación funcional</h2>';
+  if (S){
+    const sinP = S.prueba_nula || S.corte_dolor, sets = fx.sets, prev = sets.slice(1).find(s => !s.prueba_nula && !s.corte_dolor) || null;
+    const flags = [S.prueba_nula ? '<span class="rfx-chip rfx-bad">Prueba nula</span>' : '', S.corte_dolor ? '<span class="rfx-chip rfx-bad">⚠ Corte por dolor</span>' : ''].filter(Boolean).join(' ');
+    h += `<div class="rfx-fecha">Sentadilla de arranque · Observación Funcional Dinámica · ${rfxFch(S.fecha)}</div>
+      <div class="rfx-score">${sinP ? 'Sin puntaje' : ofdTotSi(S) + ' de 6 puntos en SÍ'} ${flags}</div>`;
+    if (S.corte_dolor) h += '<div class="rfx-alerta">Se detuvo la prueba por dolor: se recomienda que lo revise un médico antes de continuar.</div>';
+    if (S.prueba_nula) h += '<div class="rfx-nota">Prueba nula: no cuenta para la evolución.</div>';
+    const hayFotos = !!(S.foto_frontal || S.foto_lateral);
+    if (hayFotos && S.permiso_fotos){
+      h += `<div class="rfx-fotos">${[['frontal', 'Frontal'], ['lateral', 'Lateral izquierda']].map(([k, t]) => S['foto_' + k] ? `<div><div class="rfx-cap">${t}</div><div class="rfx-foto" data-k="${k}" data-path="${xe(S['foto_' + k])}">Cargando foto…</div></div>` : '').join('')}</div><div class="rfx-nota">Líneas blancas: referencia estructural. Líneas rojas: desvíos respecto de la referencia.</div>`;
+    } else if (hayFotos){ h += '<div class="rfx-nota">Este set tiene fotos, pero no se incluyen en el reporte porque no hay permiso de fotos.</div>'; }
+    h += `<h3>Puntos observados</h3><div class="rfx-tw"><table class="rfx-t"><tr><th>Punto</th><th>Qué se observa (SÍ = satisfactorio)</th>${prev ? '<th>Anterior</th>' : ''}<th>Actual</th></tr>${OFD_PUNTOS.map(p => `<tr><td><b>${p.n}</b></td><td class="rfx-mut">${p.v}: ${p.q}</td>${prev ? `<td>${rfxSN(prev[p.k])}</td>` : ''}<td>${sinP ? '<span class="rfx-mut">–</span>' : rfxSN(S[p.k])}</td></tr>`).join('')}</table></div>`;
+    if (S.extras) h += `<h3>Observaciones adicionales</h3><div class="rfx-txt">${xe(S.extras)}</div>`;
+    if (S.notas) h += `<h3>Notas</h3><div class="rfx-txt">${xe(S.notas)}</div>`;
+    const cols = sets.slice(0, 8).reverse();
+    if (cols.length >= 2){
+      h += `<h3>Evolución</h3><div class="rfx-tw"><table class="rfx-t"><tr><th></th>${cols.map(s => `<th class="n">${rfxFch(s.fecha).slice(0, 5)}/${String(s.fecha).slice(2, 4)}</th>`).join('')}</tr>${OFD_PUNTOS.map(p => `<tr><td>${p.n}</td>${cols.map(s => `<td class="n">${(s.prueba_nula || s.corte_dolor) ? '<span class="rfx-mut">·</span>' : rfxSN(s[p.k])}</td>`).join('')}</tr>`).join('')}<tr><td><b>Total SÍ</b></td>${cols.map(s => `<td class="n"><b>${s.prueba_nula ? 'Nula' : s.corte_dolor ? 'Dolor' : ofdTotSi(s) + '/6'}</b></td>`).join('')}</tr></table></div>`;
+    }
+    h += '<h3>Qué trabajar</h3>';
+    const cat = fx.cat || {}, nos = OFD_PUNTOS.map((p, i) => ({ p, i })).filter(x => S[x.p.k] === false);
+    if (S.prueba_nula) h += '<div class="rfx-nota">Prueba nula: no hay puntos para trabajar.</div>';
+    else if (S.corte_dolor) h += '<div class="rfx-nota">Corte por dolor: que lo revise un médico antes de continuar.</div>';
+    else if (!nos.length) h += `<div class="rfx-nota">${xe((cat.ok && cat.ok.observacion) || 'Sin puntos en NO.')}</div>`;
+    else h += nos.map(({ p, i }) => { const c = cat[p.k]; if (!c) return ''; return `<div class="rfx-corr"><div><b class="rfx-dn">${i + 1}. NO</b> = <b>${xe(c.titulo)}</b></div><div class="rfx-mut" style="margin:3px 0 4px;">${xe(c.observacion || '')}</div>${(c.ejercicios || []).map(e => `<div style="margin-top:4px;"><b>${xe(e.nombre)}.</b> <span class="rfx-mut">${xe(e.descripcion)}</span></div>`).join('')}</div>`; }).join('');
+  }
+  h += pr + '</div>';
+  return h;
+}
+function rfxPerfilHtml(fx, a){
+  const pf = fx.pf, cur = fx.cur, pre = fx.pre, k = pf.k, P = k ? PP_PERF[k] : null, col = k ? RFX_COL[k] : '#cbd5e1';
+  const ie = r => r ? (r.cmj - r.sj) / r.sj * 100 : null;
+  let h = `<div class="rfx-sec"><h2>Perfil de fuerza</h2><div class="rfx-perfil" style="border-left-color:${col};"><div class="rfx-tag">Perfil actual</div>`;
+  h += `<div class="rfx-nom" style="color:${P ? col : '#475569'};">${P ? xe(P.n) : (a.sexo === 'Otro' ? 'Sin perfil automático' : 'Sin perfil todavía')}</div>`;
+  h += `<div class="rfx-why">${xe(pf.why)}</div>`;
+  if (k && fx.pfPre && fx.pfPre.k && fx.pfPre.k !== k) h += `<div class="rfx-why" style="margin-top:3px;">Antes (${rfxFch(pre.f)}): <b>${xe(PP_PERF[fx.pfPre.k].n)}</b> → cambió de cuadrante.</div>`;
+  if (cur){
+    const dl = (c, p, d, u) => p == null ? '' : `<div class="rfx-md">${rfxCambio(c, p, d, false)} <span class="rfx-mut">vs. anterior</span></div>`;
+    h += `<div class="rfx-medidas"><div class="rfx-medida"><div class="v">${rfxN(cur.sj)} cm</div><div class="e">SJ</div>${dl(cur.sj, pre && pre.sj, 1)}</div>
+      <div class="rfx-medida"><div class="v">${rfxN(cur.cmj)} cm</div><div class="e">CMJ</div>${dl(cur.cmj, pre && pre.cmj, 1)}</div>
+      <div class="rfx-medida"><div class="v">${rfxN(ie(cur))} %</div><div class="e">Elasticidad (CMJ − SJ) / SJ</div>${pre ? `<div class="rfx-md rfx-mut">antes ${rfxN(ie(pre))} %</div>` : ''}</div>
+      <div class="rfx-medida"><div class="v">${rfxN(cur.cmj / cur.sj, 2)}</div><div class="e">CMJ / SJ</div><div class="rfx-md rfx-mut">mínimo ${rfxN(ppCortes().ieMin, 2)}</div></div></div>
+      <div class="rfx-nota" style="margin:2px 0 0;">Medidas del ${rfxFch(cur.f)}.</div>`;
+  } else {
+    h += '<div class="rfx-medidas">' + ['SJ', 'CMJ', 'Elasticidad (CMJ − SJ) / SJ', 'CMJ / SJ'].map(t => `<div class="rfx-medida"><div class="v rfx-mut">—</div><div class="e">${t}</div></div>`).join('') + '</div>';
+  }
+  if (k && cur){
+    h += `<div class="rfx-mapa">${rfxMapaSvg(a.sexo, cur, pre, k)}<div class="rfx-ley"><span><i style="background:${col}"></i>Evaluación actual</span>${pre ? '<span><i style="background:#fff; border:2px solid #374151; width:9px; height:9px; border-radius:50%"></i>Evaluación anterior</span>' : ''}<span>Líneas punteadas = cortes del perfil (${a.sexo === 'M' ? 'mujeres' : 'hombres'})</span></div></div>
+      <div class="rfx-foco"><b>Foco en su cuadrante · ${xe(P.n)}</b><ul><li><b>Qué significa:</b> ${xe(RFX_FOCO[k].q)}</li>${rfxFalta(a.sexo, cur, k).map(t => `<li><b>Para avanzar:</b> ${xe(t)}</li>`).join('')}<li><b>Orientación para el profe:</b> ${xe(RFX_FOCO[k].r)}</li></ul></div>`;
+  } else if (!cur) {
+    h += '<div class="rfx-alerta"><b>Qué falta:</b> cargar el salto SJ y el salto CMJ en una evaluación (Capacidad física). Con eso el perfil se calcula solo.</div>';
+  } else if (a.sexo === 'Otro') {
+    h += '<div class="rfx-info"><b>Se muestran las medidas</b> para que el profe las interprete; la rutina se elige a mano. El mapa de cuadrantes no se dibuja porque los cortes no están definidos para este caso.</div>';
+  } else {
+    h += '<div class="rfx-alerta"><b>Qué falta:</b> completar el sexo del alumno (Hombre o Mujer) en sus datos personales. Las medidas ya están: el perfil aparece apenas se cargue.</div>';
+  }
+  return h + '</div><div class="rfx-nota">El perfil se calcula con el SJ, el CMJ y el sexo de la última evaluación. Los cortes los define el gimnasio.</div></div>';
+}
+function rfxHtml(d){ const fx = d && d.fx; if (!fx) return ''; try{ return rfxFuncionalHtml(fx) + rfxPerfilHtml(fx, d.alumno); }catch(e){ console.warn('reporte funcional', e); return ''; } }
+async function rfxFotosCargar(){
+  const S = RFX.set; if (!S) return; const L = S.lineas || {};
+  document.querySelectorAll('#reporteHoja .rfx-foto').forEach(async el => {
+    try{ const u = await ofdFotoUrl(el.dataset.path); el.innerHTML = `<div class="ofd-stage"><img src="${u}" alt="">${ofdSvg(L[el.dataset.k])}</div>`; }
+    catch(e){ el.textContent = 'No se pudo abrir la foto.'; }
+  });
+}
+
+// ----- PDF (se agrega al final del reporte del alumno) -----
+async function rfxPdf(doc, y0, ctx){
+  const { alumno, fx } = ctx, W = 210, M = 16, AN = W - M * 2, FIN = 282;
+  const Lx = t => String(t == null ? '' : t).replace(/[–—]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/…/g, '...').replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/→/g, '->').replace(/[▲]/g, '+').replace(/[▼]/g, '-').replace(/−/g, '-').replace(/×/g, 'x').replace(/⚠/g, '!').replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '').replace(/[ \t]+/g, ' ').trim();
+  let y = y0;
+  const salto = h => { if (y + h > FIN){ doc.addPage(); y = 16; } };
+  const txt = (t, x, yy, o) => doc.text(Lx(t), x, yy, o);
+  const par = (t, x, w, lh) => { doc.splitTextToSize(Lx(t), w).forEach(l => { salto(lh); txt(l, x, y); y += lh; }); };
+  const sec = t => { salto(14); doc.setFont(undefined, 'bold'); doc.setFontSize(13); doc.setTextColor(17, 24, 39); txt(t, M, y); y += 7; doc.setFont(undefined, 'normal'); };
+  const sub = t => { salto(10); doc.setFont(undefined, 'bold'); doc.setFontSize(9); doc.setTextColor(107, 114, 128); txt(String(t).toUpperCase(), M, y); y += 5; doc.setFont(undefined, 'normal'); };
+  const badge = (x, yy, t, c, w) => { w = w || 11; doc.setFillColor(c[0], c[1], c[2]); doc.roundedRect(x, yy - 4.2, w, 5.6, 1.5, 1.5, 'F'); doc.setTextColor(255, 255, 255); doc.setFont(undefined, 'bold'); doc.setFontSize(8.5); txt(t, x + w / 2, yy - 0.2, { align: 'center' }); doc.setFont(undefined, 'normal'); };
+  const VERDE = [22, 163, 74], ROJO = [220, 38, 38];
+  const sn = (x, yy, v) => v === true ? badge(x, yy, 'SÍ', VERDE) : v === false ? badge(x, yy, 'NO', ROJO) : (doc.setTextColor(150, 156, 166), doc.setFontSize(9), txt('-', x + 5.5, yy, { align: 'center' }));
+  const fila = (cols, bold) => { salto(7); doc.setFont(undefined, bold ? 'bold' : 'normal'); doc.setFontSize(9.5); cols.forEach(c => { doc.setTextColor.apply(doc, c.col || [17, 24, 39]); const t = Lx(c.t); if (c.al === 'r') txt(t, c.x, y, { align: 'right' }); else txt(t, c.x, y); }); y += 2; doc.setDrawColor(229, 231, 235); doc.setLineWidth(0.2); doc.line(M, y, M + AN, y); y += 4.8; doc.setFont(undefined, 'normal'); };
+
+  // ===== Evaluación funcional =====
+  const S = fx.sets && fx.sets[0] || null, P = fx.pruebas, hayPr = P && (P.cap.length || P.t5 || P.fz.length || P.mov.length);
+  salto(30); sec('Evaluación funcional');
+  if (!S && !hayPr){ doc.setFontSize(10); doc.setTextColor(107, 114, 128); txt('Todavía no hay evaluación funcional cargada.', M, y); y += 8; }
+  if (S){
+    const sinP = S.prueba_nula || S.corte_dolor, prev = fx.sets.slice(1).find(s => !s.prueba_nula && !s.corte_dolor) || null, cat = fx.cat || {};
+    doc.setFontSize(9); doc.setTextColor(107, 114, 128); txt('Sentadilla de arranque · Observación Funcional Dinámica · ' + rfxFch(S.fecha), M, y); y += 7;
+    doc.setFont(undefined, 'bold'); doc.setFontSize(17); doc.setTextColor(17, 24, 39);
+    const tt = sinP ? 'Sin puntaje' : ofdTotSi(S) + ' de 6 puntos en SÍ'; txt(tt, M, y);
+    let bx = M + doc.getTextWidth(Lx(tt)) + 4;
+    if (S.prueba_nula){ badge(bx, y - 1, 'PRUEBA NULA', ROJO, 28); bx += 31; }
+    if (S.corte_dolor){ badge(bx, y - 1, 'CORTE POR DOLOR', ROJO, 34); }
+    y += 7; doc.setFont(undefined, 'normal');
+    if (S.corte_dolor){ doc.setFontSize(9.5); doc.setTextColor(185, 28, 28); par('Se detuvo la prueba por dolor: se recomienda que lo revise un médico antes de continuar.', M, AN, 4.6); y += 1; }
+    const hayFotos = !!(S.foto_frontal || S.foto_lateral);
+    if (hayFotos && S.permiso_fotos){
+      sub('Fotos');
+      const bw = (AN - 6) / 2, bh = 100; salto(bh + 10); let max = 0;
+      const dibujar = async (path, lineas, x, yy) => {
+        try{
+          const im = await ofdImgData(path, 1000), k = Math.min(bw / im.w, bh / im.h), w = im.w * k, h = im.h * k, ox = x + (bw - w) / 2;
+          doc.addImage(im.d, 'JPEG', ox, yy, w, h);
+          const Lz = lineas || {}, X = f => ox + f * w, Y = f => yy + f * h;
+          const trazo = (x1, y1, x2, y2, c, lw) => { doc.setLineCap && doc.setLineCap('round'); doc.setDrawColor(0, 0, 0); doc.setLineWidth(lw + 0.5); doc.line(x1, y1, x2, y2); doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(lw); doc.line(x1, y1, x2, y2); };
+          if (Lz.b){ trazo(X(Lz.b.x), yy, X(Lz.b.x), yy + h, [255, 255, 255], 0.45); trazo(ox, Y(Lz.b.y), ox + w, Y(Lz.b.y), [255, 255, 255], 0.45); }
+          (Lz.r || []).forEach(r => trazo(X(r[0]), Y(r[1]), X(r[2]), Y(r[3]), [255, 59, 48], 0.7));
+          return h;
+        }catch(e){ doc.setFontSize(9); doc.setTextColor(150, 156, 166); txt('(foto no disponible)', x + 4, yy + 10); return 12; }
+      };
+      let i = 0;
+      for (const [k, tit] of [['frontal', 'Frontal'], ['lateral', 'Lateral izquierda']]){
+        if (!S['foto_' + k]){ i++; continue; }
+        const x = M + i * (bw + 6); doc.setFontSize(9); doc.setTextColor(75, 85, 99); txt(tit, x, y);
+        max = Math.max(max, await dibujar(S['foto_' + k], (S.lineas || {})[k], x, y + 2)); i++;
+      }
+      y += max + 7; doc.setFontSize(8); doc.setTextColor(120, 128, 140); txt('Líneas blancas: referencia estructural. Líneas rojas: desvíos respecto de la referencia.', M, y); y += 7;
+    } else if (hayFotos){ doc.setFontSize(9); doc.setTextColor(120, 128, 140); par('Este set tiene fotos, pero no se incluyen porque no hay permiso de fotos.', M, AN, 4.4); y += 2; }
+    sub('Puntos observados');
+    const cx = [M, M + 34, M + 128, M + 154];
+    fila([{ t: 'Punto', x: cx[0], col: [107, 114, 128] }, { t: 'Qué se observa (SÍ = satisfactorio)', x: cx[1], col: [107, 114, 128] }, { t: prev ? 'Anterior' : '', x: cx[2], col: [107, 114, 128] }, { t: 'Actual', x: cx[3], col: [107, 114, 128] }], true);
+    OFD_PUNTOS.forEach(p => {
+      salto(8); doc.setFont(undefined, 'bold'); doc.setFontSize(9.5); doc.setTextColor(17, 24, 39); txt(p.n, cx[0], y);
+      doc.setFont(undefined, 'normal'); doc.setFontSize(8); doc.setTextColor(75, 85, 99); txt(p.v + ': ' + p.q, cx[1], y);
+      if (prev) sn(cx[2], y, prev[p.k]); sn(cx[3], y, sinP ? null : S[p.k]);
+      y += 2; doc.setDrawColor(229, 231, 235); doc.line(M, y, M + AN, y); y += 4.8;
+    });
+    y += 2;
+    if (S.extras){ sub('Observaciones adicionales'); doc.setFontSize(10); doc.setTextColor(55, 65, 81); par(S.extras, M, AN, 4.8); y += 3; }
+    if (S.notas){ sub('Notas'); doc.setFontSize(10); doc.setTextColor(55, 65, 81); par(S.notas, M, AN, 4.8); y += 3; }
+    const cols = fx.sets.slice(0, 8).reverse();
+    if (cols.length >= 2){
+      sub('Evolución'); const x0 = M + 38, cw = Math.min(18, (AN - 38) / cols.length);
+      salto(7); doc.setFont(undefined, 'bold'); doc.setFontSize(8); doc.setTextColor(107, 114, 128);
+      cols.forEach((s, i) => txt(rfxFch(s.fecha).slice(0, 5) + '/' + String(s.fecha).slice(2, 4), x0 + i * cw + cw / 2, y, { align: 'center' })); y += 2; doc.line(M, y, M + AN, y); y += 5; doc.setFont(undefined, 'normal');
+      OFD_PUNTOS.forEach(p => { salto(8); doc.setFontSize(9.5); doc.setTextColor(17, 24, 39); txt(p.n, M, y); cols.forEach((s, i) => sn(x0 + i * cw + (cw - 11) / 2, y, (s.prueba_nula || s.corte_dolor) ? null : s[p.k])); y += 2; doc.line(M, y, M + AN, y); y += 4.8; });
+      salto(8); doc.setFont(undefined, 'bold'); doc.setFontSize(9.5); doc.setTextColor(17, 24, 39); txt('Total SÍ', M, y);
+      cols.forEach((s, i) => txt(s.prueba_nula ? 'Nula' : s.corte_dolor ? 'Dolor' : ofdTotSi(s) + '/6', x0 + i * cw + cw / 2, y, { align: 'center' })); y += 9; doc.setFont(undefined, 'normal');
+    }
+    sub('Qué trabajar');
+    const nos = OFD_PUNTOS.map((p, i) => ({ p, i })).filter(x => S[x.p.k] === false);
+    doc.setFontSize(9.5); doc.setTextColor(75, 85, 99);
+    if (S.prueba_nula) par('Prueba nula: no hay puntos para trabajar.', M, AN, 4.8);
+    else if (S.corte_dolor) par('Corte por dolor: que lo revise un médico antes de continuar.', M, AN, 4.8);
+    else if (!nos.length) par((cat.ok && cat.ok.observacion) || 'Sin puntos en NO.', M, AN, 4.8);
+    else for (const { p, i } of nos){
+      const c = cat[p.k]; if (!c) continue; salto(24);
+      doc.setFont(undefined, 'bold'); doc.setFontSize(10.5); doc.setTextColor(185, 28, 28); txt((i + 1) + '. NO', M, y); doc.setTextColor(17, 24, 39); txt('= ' + c.titulo, M + 14, y); y += 5.5;
+      doc.setFont(undefined, 'italic'); doc.setFontSize(9.5); doc.setTextColor(75, 85, 99); par(c.observacion || '', M, AN, 4.6); y += 1.5;
+      (c.ejercicios || []).forEach(e => { doc.setFont(undefined, 'bold'); doc.setFontSize(9.5); doc.setTextColor(17, 24, 39); salto(9); par(String(e.nombre) + '.', M, AN, 4.6); doc.setFont(undefined, 'normal'); doc.setTextColor(55, 65, 81); par(e.descripcion || '', M + 4, AN - 4, 4.6); y += 1.5; });
+      y += 3;
+    }
+  }
+  // ----- pruebas físicas
+  if (hayPr){
+    const N2 = v => rfxN(v, 2).replace(/,00$/, '').replace(/(,\d)0$/, '$1');
+    if (P.cap.length){
+      y += 3; sub('Capacidad física'); const cx = [M, M + 62, M + 92, M + 120];
+      fila([{ t: 'Prueba', x: cx[0] }, { t: 'Resultado', x: cx[1] }, { t: 'Anterior', x: cx[2] }, { t: 'Referencia', x: cx[3] }].map(c => Object.assign(c, { col: [107, 114, 128] })), true);
+      P.cap.forEach(r => { const ok = r.ref ? (r.ref.op === '<' ? r.c < r.ref.lim : r.c > r.ref.lim) : null;
+        fila([{ t: r.n, x: cx[0] }, { t: N2(r.c) + ' ' + (r.u || ''), x: cx[1] }, { t: r.p == null ? '-' : N2(r.p), x: cx[2] }, { t: ok === null ? '-' : (ok ? 'Cumple' : 'Por debajo') + ' (' + r.ref.txt + ')', x: cx[3], col: ok === null ? [107, 114, 128] : ok ? [22, 163, 74] : [180, 83, 9] }]); });
+    }
+    if (P.t5){
+      y += 3; sub('Cambio de dirección · 5-0-5'); const cx = [M, M + 62, M + 92, M + 120], e = t505Estado(P.t5.a);
+      fila([{ t: 'Giro', x: cx[0] }, { t: 'Resultado', x: cx[1] }, { t: 'Anterior', x: cx[2] }, { t: 'Lectura', x: cx[3] }].map(c => Object.assign(c, { col: [107, 114, 128] })), true);
+      fila([{ t: 'Izquierda', x: cx[0] }, { t: rfxN(P.t5.l, 2) + ' s', x: cx[1] }, { t: P.t5.pl == null ? '-' : rfxN(P.t5.pl, 2) + ' s', x: cx[2] }]);
+      fila([{ t: 'Derecha', x: cx[0] }, { t: rfxN(P.t5.r, 2) + ' s', x: cx[1] }, { t: P.t5.pr == null ? '-' : rfxN(P.t5.pr, 2) + ' s', x: cx[2] }]);
+      fila([{ t: 'Asimetría', x: cx[0] }, { t: rfxN(P.t5.a) + ' %', x: cx[1] }, { t: P.t5.pa == null ? '-' : rfxN(P.t5.pa) + ' %', x: cx[2] }, { t: e ? e.txt.replace('Asimetría ', '') + (P.t5.a >= 0.05 ? ' · mas lento a la ' + (P.t5.l > P.t5.r ? 'izquierda' : 'derecha') : '') : '', x: cx[3], col: P.t5.a >= PANEL_CORTES_DEF.asim.alta ? [185, 28, 28] : P.t5.a >= PANEL_CORTES_DEF.asim.mod ? [180, 83, 9] : [22, 163, 74] }]);
+    }
+    if (P.fz.length){
+      y += 3; sub('Fuerza (1RM estimado)'); const cx = [M, M + 62, M + 96, M + 130];
+      fila([{ t: 'Ejercicio', x: cx[0] }, { t: 'Carga x reps', x: cx[1] }, { t: '1RM est.', x: cx[2] }, { t: 'x peso corporal · nivel', x: cx[3] }].map(c => Object.assign(c, { col: [107, 114, 128] })), true);
+      P.fz.forEach(r => fila([{ t: r.n, x: cx[0] }, { t: rfxN(r.peso, 1).replace(/,0$/, '') + ' kg x ' + r.reps, x: cx[1] }, { t: rfxN(r.rm) + ' kg', x: cx[2] }, { t: r.pc ? rfxN(r.pc, 2) + ' · ' + r.nivel : '-', x: cx[3] }]));
+    }
+    if (P.mov.length){
+      y += 3; sub('Movilidad (0-4)'); const cx = [M, M + 92, M + 120];
+      fila([{ t: 'Articulación / test', x: cx[0] }, { t: 'Puntaje', x: cx[1] }, { t: 'Anterior', x: cx[2] }].map(c => Object.assign(c, { col: [107, 114, 128] })), true);
+      P.mov.forEach(r => fila([{ t: r.n, x: cx[0] }, { t: rfxN(r.c, 0), x: cx[1] }, { t: r.p == null ? '-' : rfxN(r.p, 0), x: cx[2] }]));
+    }
+  }
+
+  // ===== Perfil de fuerza (al final) =====
+  y += 6; salto(60); sec('Perfil de fuerza');
+  const pf = fx.pf, cur = fx.cur, pre = fx.pre, k = pf.k, PPn = k ? PP_PERF[k] : null;
+  const hx = RFX_COL[k] || '#94a3b8', rc = hexARgb(hx);
+  doc.setFont(undefined, 'bold'); doc.setFontSize(9); doc.setTextColor(107, 114, 128); txt('PERFIL ACTUAL', M, y); y += 6;
+  doc.setFontSize(18); doc.setTextColor(PPn ? rc.r : 71, PPn ? rc.g : 85, PPn ? rc.b : 105); txt(PPn ? PPn.n : (alumno.sexo === 'Otro' ? 'Sin perfil automático' : 'Sin perfil todavía'), M, y); y += 6;
+  doc.setFont(undefined, 'normal'); doc.setFontSize(10); doc.setTextColor(55, 65, 81); par(pf.why, M, AN, 4.8);
+  if (k && fx.pfPre && fx.pfPre.k && fx.pfPre.k !== k){ par('Antes (' + rfxFch(pre.f) + '): ' + PP_PERF[fx.pfPre.k].n + ' -> cambio de cuadrante.', M, AN, 4.8); }
+  y += 2;
+  const ie = r => r ? (r.cmj - r.sj) / r.sj * 100 : null;
+  if (cur){
+    salto(24); const bw = (AN - 9) / 4;
+    const cajas = [['SJ', rfxN(cur.sj) + ' cm', pre ? rfxDelta(cur.sj - pre.sj, 1) + ' vs. anterior' : ''], ['CMJ', rfxN(cur.cmj) + ' cm', pre ? rfxDelta(cur.cmj - pre.cmj, 1) + ' vs. anterior' : ''], ['Elasticidad (CMJ-SJ)/SJ', rfxN(ie(cur)) + ' %', pre ? 'antes ' + rfxN(ie(pre)) + ' %' : ''], ['CMJ / SJ', rfxN(cur.cmj / cur.sj, 2), 'mínimo ' + rfxN(ppCortes().ieMin, 2)]];
+    cajas.forEach((c, i) => { const x = M + i * (bw + 3); doc.setFillColor(249, 250, 251); doc.setDrawColor(229, 231, 235); doc.roundedRect(x, y, bw, 19, 2, 2, 'FD'); doc.setFont(undefined, 'bold'); doc.setFontSize(13); doc.setTextColor(17, 24, 39); txt(c[1], x + 3, y + 8); doc.setFont(undefined, 'normal'); doc.setFontSize(7.5); doc.setTextColor(107, 114, 128); txt(c[0], x + 3, y + 12.5); txt(c[2], x + 3, y + 16.2); });
+    y += 23; doc.setFontSize(8); doc.setTextColor(120, 128, 140); txt('Medidas del ' + rfxFch(cur.f) + '.', M, y); y += 6;
+  } else { doc.setFontSize(10); doc.setTextColor(180, 83, 9); par('Qué falta: cargar el salto SJ y el salto CMJ en una evaluación (Capacidad física). Con eso el perfil se calcula solo.', M, AN, 4.8); }
+  if (k && cur){
+    // mapa de cuadrantes (vectorial)
+    const G = rfxGeom(alumno.sexo, cur, pre), mw = AN - 14, mh = 62; salto(mh + 22);
+    const ox = M + 12, oy = y + 6, X = x => ox + (x - G.xmin) / (G.xmax - G.xmin) * mw, Y = yy => oy + (G.ymax - yy) / (G.ymax - G.ymin) * mh;
+    const mezcla = (c, a) => [Math.round(255 - (255 - c.r) * a), Math.round(255 - (255 - c.g) * a), Math.round(255 - (255 - c.b) * a)];
+    ['FM', 'POT', 'FP', 'FR', 'MAN'].forEach(z => {
+      const pts = G.zonas[z], c = hexARgb(RFX_COL[z]), f = mezcla(c, z === k ? 0.30 : 0.10); doc.setFillColor(f[0], f[1], f[2]);
+      const rel = []; for (let i = 1; i < pts.length; i++) rel.push([X(pts[i][0]) - X(pts[i - 1][0]), Y(pts[i][1]) - Y(pts[i - 1][1])]);
+      doc.lines(rel, X(pts[0][0]), Y(pts[0][1]), [1, 1], 'F', true);
+      if (z === k){ doc.setDrawColor(c.r, c.g, c.b); doc.setLineWidth(0.7); doc.lines(rel, X(pts[0][0]), Y(pts[0][1]), [1, 1], 'S', true); }
+    });
+    doc.setDrawColor(156, 163, 175); doc.setLineWidth(0.2); doc.setLineDashPattern && doc.setLineDashPattern([1.2, 1], 0);
+    doc.line(ox, Y(G.ie), ox + mw, Y(G.ie)); doc.line(X(G.c.sjBajo), oy, X(G.c.sjBajo), Y(G.ie)); doc.line(X(G.c.sjMedio), Y(G.ie), X(G.c.sjMedio), oy + mh);
+    doc.setLineDashPattern && doc.setLineDashPattern([], 0);
+    doc.setDrawColor(209, 213, 219); doc.rect(ox, oy, mw, mh);
+    doc.setFont(undefined, 'normal'); doc.setFontSize(7.5); doc.setTextColor(107, 114, 128);
+    for (let x = Math.ceil(G.xmin / 4) * 4; x <= G.xmax; x += 4) txt(String(x), X(x), oy + mh + 4, { align: 'center' });
+    for (let yy = Math.ceil(G.ymin * 20) / 20; yy <= G.ymax + 0.0001; yy += 0.05) txt(rfxN(yy, 2), ox - 1.5, Y(yy) + 1, { align: 'right' });
+    doc.setFontSize(8); doc.setTextColor(55, 65, 81); txt('SJ - salto sin contramovimiento (cm)', ox + mw / 2, oy + mh + 9, { align: 'center' }); txt('CMJ / SJ', M, oy - 3.5);
+    doc.setFont(undefined, 'bold'); doc.setFontSize(8.5);
+    Object.keys(RFX_COL).forEach(z => { const c = hexARgb(RFX_COL[z]), r = G.rot[z]; doc.setTextColor(c.r, c.g, c.b); txt(PP_PERF[z].n + (z === k ? ' (acá está)' : ''), X(r[0]) + 1.5, Y(r[1]) + 4.5); });
+    if (pre){ doc.setDrawColor(55, 65, 81); doc.setLineWidth(0.5); doc.line(X(pre.sj), Y(pre.cmj / pre.sj), X(cur.sj), Y(cur.cmj / cur.sj)); doc.setFillColor(255, 255, 255); doc.circle(X(pre.sj), Y(pre.cmj / pre.sj), 1.6, 'FD'); }
+    const cc = hexARgb(hx); doc.setFillColor(cc.r, cc.g, cc.b); doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.6); doc.circle(X(cur.sj), Y(cur.cmj / cur.sj), 2.1, 'FD');
+    y = oy + mh + 14; doc.setFont(undefined, 'normal'); doc.setFontSize(7.5); doc.setTextColor(120, 128, 140);
+    txt('Punto relleno: evaluación actual' + (pre ? ' · punto blanco: anterior' : '') + ' · líneas punteadas: cortes del perfil.', M, y); y += 7;
+    salto(40); doc.setFont(undefined, 'bold'); doc.setFontSize(10.5); doc.setTextColor(59, 42, 115); txt('Foco en su cuadrante · ' + PPn.n, M, y); y += 5.5;
+    doc.setFont(undefined, 'normal'); doc.setFontSize(9.5); doc.setTextColor(55, 65, 81);
+    par('Qué significa: ' + RFX_FOCO[k].q, M + 2, AN - 2, 4.6);
+    rfxFalta(alumno.sexo, cur, k).forEach(t => par('Para avanzar: ' + t, M + 2, AN - 2, 4.6));
+    par('Orientación para el profe: ' + RFX_FOCO[k].r, M + 2, AN - 2, 4.6); y += 2;
+  } else if (cur && alumno.sexo === 'Otro'){ doc.setFontSize(9.5); doc.setTextColor(30, 58, 138); par('Se muestran las medidas para que el profe las interprete; la rutina se elige a mano. El mapa de cuadrantes no se dibuja porque los cortes no están definidos para este caso.', M, AN, 4.6); }
+  else if (cur){ doc.setFontSize(9.5); doc.setTextColor(180, 83, 9); par('Qué falta: completar el sexo del alumno (Hombre o Mujer) en sus datos personales. Las medidas ya están: el perfil aparece apenas se cargue.', M, AN, 4.6); }
+  salto(8); doc.setFontSize(8); doc.setTextColor(120, 128, 140); txt('El perfil se calcula con el SJ, el CMJ y el sexo de la última evaluación. Los cortes los define el gimnasio.', M, y + 3);
+  return y + 8;
 }
 
 function renderReporteTopbar(){
@@ -29824,6 +30255,7 @@ function renderReporteHoja(datos){
         ${evolucionHtml}
         ${observacionesHtml}
       </div>
+      ${rfxHtml(datos)}
       <div style="padding:0 20px 18px; font-size:11px; color:#9ca3af; text-align:center;">
         ${GIMNASIO_ACTUAL?.nombre || ''} · Reporte generado el ${formatearFechaCorta(new Date().toISOString().slice(0,10))}
       </div>
@@ -29980,7 +30412,7 @@ function imagenAPngDataUrl(url, width, height){
 async function descargarReportePdf(){
   if (!REPORTE_ALUMNO_ACTUAL){ toast('Esperá a que termine de cargar la ficha.', true); return; }
   if (!window.jspdf){ toast('No se pudo cargar el generador de PDF (revisá tu conexión a internet y volvé a intentar).', true); return; }
-  const { alumno, porMetrica, pctAsistencia, entrenamientosCompletados, ultimaEvaluacion, nombresCategorias, carga } = REPORTE_ALUMNO_ACTUAL;
+  const { alumno, porMetrica, pctAsistencia, entrenamientosCompletados, ultimaEvaluacion, nombresCategorias, carga, fx } = REPORTE_ALUMNO_ACTUAL;
   toast('Generando PDF...');
   try{
     const { jsPDF } = window.jspdf;
@@ -30149,7 +30581,10 @@ async function descargarReportePdf(){
       doc.setFont(undefined,'normal'); doc.setFontSize(10); doc.setTextColor(55,65,81);
       const lineas = doc.splitTextToSize(ultimaEvaluacion.notas, pageW - marginX*2);
       doc.text(lineas, marginX, y);
+      y += lineas.length * 4.6 + 4;
     }
+
+    if (fx){ try{ await rfxPdf(doc, y + 8, { alumno, fx }); }catch(e){ console.warn('PDF evaluación funcional', e); toast('El PDF se generó, pero la parte de Evaluación funcional falló: ' + e.message, true); } }   // (v241)
 
     doc.save(`Reporte - ${alumno.nombre} - ${new Date().toISOString().slice(0,10)}.pdf`);
     toast('PDF descargado ✓');
