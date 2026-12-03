@@ -6200,7 +6200,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 239;
+const APP_VERSION = 240;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -21444,7 +21444,7 @@ async function cargarPlanesEnSelectAlumno(){
   const opts = '<option value="">-- sin plan por ahora --</option>' +
     planes.map(p => { const vc = (typeof CV !== 'undefined' && CV.precios) ? CV.precios[p.id] : null; return `<option value="${p.id}">${p.nombre}${Number(p.precio_transferencia) > 0 ? ' — $' + p.precio_transferencia : (vc != null ? ' · ' + cvMonto(vc) + ' por clase' : '')}</option>`; }).join('');   // (v163) un plan de cuota variable no tiene precio fijo: no mostrar $0
   const sel = document.getElementById('nuevoAlumnoPlan');
-  if (sel) sel.innerHTML = opts;
+  if (sel){ const prev = sel.value; sel.innerHTML = opts; if (prev && planes.some(p => p.id === prev)) sel.value = prev; }   // (v240) no pisar el plan ya elegido
 }
 
 // ----- (v167) Alta de alumno: plan, zona y días de entrenamiento en el mismo formulario (cuota variable) -----
@@ -21788,7 +21788,7 @@ function nuevoAlumnoPanelPintar(){   // (v199) campos del Panel Deportistas en e
   ['nuevoAlumnoSexo', 'nuevoAlumnoNivel'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
   const d = document.getElementById('nuevoAlumnoDeportista'); if (d) d.value = 'no';
 }
-function toggleFormNuevoAlumno(){ try{ nuevoAlumnoPanelPintar(); }catch(e){} try{ sucAltaAlumnoPintar(); }catch(e){} try{ naCvReset(); naCvPintar(); if (naCvVisible()) cargarPlanesEnSelectAlumno(); }catch(e){} xAbrirModal('modalNuevoAlumno'); setTimeout(() => document.getElementById('nuevoAlumnoNombre')?.focus(), 60); }
+function toggleFormNuevoAlumno(){ try{ nuevoAlumnoPanelPintar(); }catch(e){} try{ sucAltaAlumnoPintar(); }catch(e){} try{ naCvReset(); naCvPintar(); }catch(e){} try{ cargarPlanesEnSelectAlumno().catch(() => {}); }catch(e){}   /* (v240) siempre cargar los planes al abrir el alta (antes solo con cuota variable: desde el Panel el select quedaba vacío) */ xAbrirModal('modalNuevoAlumno'); setTimeout(() => document.getElementById('nuevoAlumnoNombre')?.focus(), 60); }
 function cerrarModalNuevoAlumno(){ xCerrarModal('modalNuevoAlumno'); }
 function toggleFormNuevoProfesor(){ xAbrirModal('modalNuevoProfesor'); setTimeout(() => document.getElementById('nuevoProfesorNombre')?.focus(), 60); }
 function cerrarModalNuevoProfesor(){ xCerrarModal('modalNuevoProfesor'); }
