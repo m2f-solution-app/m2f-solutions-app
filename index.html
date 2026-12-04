@@ -1215,6 +1215,23 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .pp-alz .pp-al:nth-child(-n+2){ border-top:0; }
   @media(min-width:901px) and (max-width:1100px){ .pp-cards{ grid-template-columns:repeat(3,minmax(0,1fr)); } }
   @media(max-width:900px){ .pp-cards{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .pp-alz{ grid-template-columns:1fr; } .pp-alz .pp-al:nth-child(2){ border-top:1px solid var(--border); } }
+  /* (v243) Evaluación funcional: imagen en cada ejercicio correctivo */
+  .ofd-ej{ display:flex; gap:10px; margin-top:10px; align-items:flex-start; }
+  .ofd-ejt{ min-width:0; flex:1; }
+  .ofd-ejb{ margin-top:6px; padding:4px 10px; font-size:12px; }
+  .ofd-ejm, .ofd-ejm img, .ofd-ejm video, .ofd-ejm iframe{ width:92px; height:92px; object-fit:cover; border-radius:10px; background:#000; border:0; }
+  .ofd-ejm{ flex:none; }
+  .ofd-ejm.media-wrap img{ width:100%; height:100%; }
+  .ofd-ejm-vacio{ display:grid; place-items:center; align-content:center; border:1px dashed var(--border) !important; background:transparent !important; color:var(--muted); font-size:12px; text-align:center; line-height:1.2; cursor:pointer; flex:none; }
+  .ofd-ejres{ display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:8px; max-height:46vh; overflow:auto; margin-top:6px; }
+  .ofd-ejr{ display:flex; flex-direction:column; gap:4px; align-items:center; background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:6px; color:inherit; font:inherit; font-size:11.5px; cursor:pointer; text-align:center; }
+  .ofd-ejr:hover{ border-color:var(--accent); }
+  .ofd-ejm2{ width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:8px; background:#000; display:grid; place-items:center; color:#fff; }
+  .rfx-ej{ display:flex; gap:10px; margin-top:6px; align-items:flex-start; }
+  .rfx-ejt{ min-width:0; flex:1; }
+  .rfx-ejm{ flex:none; width:72px; height:72px; border-radius:8px; overflow:hidden; background:#f3f4f6; }
+  .rfx-ejm img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .rfx-vid{ font-size:12px; color:#2563eb; }
   .reporte-kpi{
     background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px;
     text-align:center; flex:1; min-width:110px;
@@ -6255,7 +6272,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 242;
+const APP_VERSION = 243;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -23473,6 +23490,7 @@ async function ofdFichaCarga(a, tok){
   const vig = () => tok === FICHA_TOK && document.getElementById('fichaTabBody') === body;
   try{
     const [, sets] = await Promise.all([ofdCatalogo(), sb(`evaluaciones_funcionales?select=*&alumno_id=eq.${a.id}&order=fecha.desc,created_at.desc&limit=60`)]);
+    await ofdMediaCargar().catch(() => {});   // (v243)
     if (!vig()) return;
     if (OFD.alu !== a.id || !sets.some(s => s.id === OFD.sel)) OFD.sel = sets[0] ? sets[0].id : null;
     OFD.alu = a.id; OFD.aid = a.id; OFD.sets = sets;
@@ -23508,6 +23526,42 @@ function ofdPintar(vig){
   if (S) ofdDetalle(S, vig);
 }
 function ofdSel(id){ OFD.sel = id; ofdPintar(() => true); }
+// ---------- (v243) Imagen (GIF / video / foto) en cada ejercicio correctivo ----------
+// Por gimnasio: tabla ofd_ejercicio_media (punto + posición del ejercicio). Sin fila = el sugerido del catálogo (ejercicio_id).
+async function ofdMediaCargar(force){
+  if (OFD.mapa && !force) return OFD.mapa;
+  const cat = await ofdCatalogo();
+  let ov = [];
+  OFD.medOk = false;
+  try{ ov = (await sb('ofd_ejercicio_media?select=punto,idx,ejercicio_id,foto&limit=300')) || []; OFD.medOk = true; }catch(e){ ov = []; }
+  const mapa = {}, ids = new Set();
+  Object.keys(cat).forEach(pk => (cat[pk].ejercicios || []).forEach((e, i) => {
+    const o = ov.find(r => r.punto === pk && r.idx === i);
+    let m = null;
+    if (o) m = o.foto ? { k: 'foto', path: o.foto } : o.ejercicio_id ? { k: 'ej', id: o.ejercicio_id } : { k: 'none' };
+    else if (e && e.ejercicio_id) m = { k: 'ej', id: e.ejercicio_id, def: true };
+    if (m && m.k === 'ej') ids.add(m.id);
+    mapa[pk + '|' + i] = m;
+  }));
+  if (ids.size){
+    const ejs = {};
+    try{ ((await sb(`ejercicios?select=id,nombre,video_provider,provider_ref_id,video_url_propio&id=in.(${[...ids].join(',')})`)) || []).forEach(x => { ejs[x.id] = x; }); }catch(e){}
+    Object.keys(mapa).forEach(k => { const m = mapa[k]; if (m && m.k === 'ej') m.ej = ejs[m.id] || null; });
+  }
+  OFD.mapa = mapa; OFD.pdfm = {};
+  return mapa;
+}
+function ofdMediaDe(pk, j){ return (OFD.mapa || {})[pk + '|' + j] || null; }
+function ofdMediaHtml(pk, j){
+  const m = ofdMediaDe(pk, j);
+  if (m && m.k === 'ej' && m.ej) return mediaTagHtml(m.ej, 'ofd-ejm');
+  if (m && m.k === 'foto') return `<div class="ofd-ejm media-wrap" data-ofdfoto="${xe(m.path)}" data-media-tipo="imagen" data-media-url="" onclick="abrirModalMediaEjercicio(this)" title="Ver más grande"><img alt="" style="opacity:.25"><span class="media-overlay">🔍</span></div>`;
+  return OFD.medOk ? `<div class="ofd-ejm ofd-ejm-vacio" onclick="ofdMediaElegir('${pk}',${j})" title="Agregar una imagen">＋<br>imagen</div>` : '<div class="ofd-ejm ofd-ejm-vacio">🏋️</div>';
+}
+async function ofdMediaFotosRes(root){
+  const els = [...(root || document).querySelectorAll('[data-ofdfoto]')];
+  for (const el of els){ try{ const u = await ofdFotoUrl(el.dataset.ofdfoto); el.dataset.mediaUrl = u; const im = el.querySelector('img'); if (im){ im.src = u; im.style.opacity = 1; } }catch(e){} }
+}
 function ofdCorrectivosHtml(S){
   const cat = OFD.cat || {};
   if (S.prueba_nula) return '<div class="x-sub">Prueba nula: no hay puntos para trabajar.</div>';
@@ -23518,9 +23572,107 @@ function ofdCorrectivosHtml(S){
     const c = cat[p.k]; if (!c) return '';
     return `<div class="card" style="margin:0 0 10px;"><div style="font-weight:800;"><span style="color:var(--pp-bad);">${i + 1}. NO</span> = ${xe(c.titulo)}</div>
       <div class="x-sub" style="margin:4px 0 6px;">${xe(c.observacion || '')}</div>
-      ${(c.ejercicios || []).map(e => `<div style="margin-top:6px;"><b>${xe(e.nombre)}.</b> <span class="x-sub">${xe(e.descripcion)}</span></div>`).join('')}</div>`;
+      ${(c.ejercicios || []).map((e, j) => `<div class="ofd-ej">${ofdMediaHtml(p.k, j)}<div class="ofd-ejt"><b>${xe(e.nombre)}.</b> <span class="x-sub">${xe(e.descripcion)}</span>${OFD.medOk ? `<div><button type="button" class="ghost ofd-ejb" onclick="ofdMediaElegir('${p.k}',${j})">🖼 Cambiar imagen</button></div>` : ''}</div></div>`).join('')}</div>`;
   }).join('');
 }
+// miniatura liviana para la búsqueda (sin iframes)
+function ofdMediaMini(ej){
+  if (ej.video_provider !== 'own_video') return `<img class="ofd-ejm2" src="${xe(imgUrl(ej.provider_ref_id))}" alt="" loading="lazy" onerror="this.style.opacity=.2">`;
+  const t = tipoDeMediaUrl(ej.video_url_propio || '');
+  return t === 'imagen' && ej.video_url_propio ? `<img class="ofd-ejm2" src="${xe(ej.video_url_propio)}" alt="" loading="lazy" onerror="this.style.opacity=.2">` : '<div class="ofd-ejm2 ofd-ejm-vacio">▶</div>';
+}
+function ofdMediaElegir(pk, j){
+  const c = (OFD.cat || {})[pk], e = c && (c.ejercicios || [])[j]; if (!e) return;
+  OFD.pick = { pk, j };
+  const m = ofdMediaDe(pk, j), cambio = !!(m && !m.def) || (m && m.k === 'none');
+  ofdModal(`<div class="ofd">
+    <h3 style="margin:0 0 4px;">🖼 Imagen del ejercicio</h3>
+    <div class="x-sub" style="margin-bottom:10px;"><b>${xe(c.titulo)}</b> · ${xe(e.nombre)}</div>
+    <div class="x-btns" style="margin-bottom:12px;">
+      <button type="button" onclick="document.getElementById('ofdEjFile').click()">📷 Subir foto</button>
+      <input type="file" id="ofdEjFile" accept="image/*" style="display:none;" onchange="ofdMediaSubir(this.files[0])">
+      <button type="button" class="ghost" onclick="ofdMediaGuardar(null, null)">Sin imagen</button>
+      ${cambio ? '<button type="button" class="ghost" onclick="ofdMediaGuardar(null, null, true)">Volver al original</button>' : ''}</div>
+    <div class="x-sec">O elegí un ejercicio de tu biblioteca (GIF o video)</div>
+    <input id="ofdEjQ" type="search" placeholder="🔎 Buscar ejercicio… (ej: puente, plancha, estiramiento)" oninput="ofdMediaBuscar(this.value)" style="width:100%; margin:6px 0;">
+    <div id="ofdEjRes" class="ofd-ejres"><div class="x-sub">Escribí al menos 2 letras.</div></div>
+    <div class="x-btns" style="margin-top:12px;"><button type="button" class="ghost" onclick="ofdCerrar()">Cerrar</button></div></div>`);
+}
+let ofdMediaT = null;
+function ofdMediaBuscar(q){
+  clearTimeout(ofdMediaT);
+  ofdMediaT = setTimeout(async () => {
+    const el = document.getElementById('ofdEjRes'); if (!el) return;
+    q = String(q || '').replace(/[*,()%]/g, ' ').trim();
+    if (q.length < 2){ el.innerHTML = '<div class="x-sub">Escribí al menos 2 letras.</div>'; return; }
+    el.innerHTML = '<div class="muted">Buscando…</div>';
+    try{
+      const r = (await sb(`ejercicios?select=id,nombre,video_provider,provider_ref_id,video_url_propio&activo=eq.true&nombre=ilike.${encodeURIComponent('*' + q + '*')}&order=nombre.asc&limit=30`)) || [];
+      const cur = document.getElementById('ofdEjRes'); if (!cur) return;
+      cur.innerHTML = r.length ? r.map(x => `<button type="button" class="ofd-ejr" onclick="ofdMediaGuardar('${x.id}', null)">${ofdMediaMini(x)}<span>${xe(x.nombre)}</span></button>`).join('') : '<div class="x-sub">Sin resultados.</div>';
+    }catch(e){ const cur = document.getElementById('ofdEjRes'); if (cur) cur.innerHTML = `<div class="x-sub">No se pudo buscar: ${xe(extraerMensajeError(e))}</div>`; }
+  }, 300);
+}
+async function ofdMediaSubir(file){
+  if (!file) return;
+  const P = OFD.pick; if (!P) return;
+  try{
+    toast('Subiendo foto…');
+    const blob = await ofdPrepararFoto(file), path = `${PERFIL_ACTUAL.gimnasio_id}/ejercicios/${idAleatorio()}.jpg`;
+    await ofdSubirFoto(path, blob);
+    if (!(await ofdMediaGuardar(null, path))) await ofdBorrarFotos([path]);
+  }catch(e){ toast('No se pudo subir la foto: ' + extraerMensajeError(e), true); }
+}
+// ejId = ejercicio de la biblioteca · foto = ruta subida · volver = borra la elección y vuelve al sugerido · (null, null) = sin imagen
+async function ofdMediaGuardar(ejId, foto, volver){
+  const P = OFD.pick; if (!P) return;
+  const gim = PERFIL_ACTUAL.gimnasio_id, viejo = ofdMediaDe(P.pk, P.j), fotoVieja = viejo && viejo.k === 'foto' ? viejo.path : null;
+  try{
+    if (volver) await sb(`ofd_ejercicio_media?gimnasio_id=eq.${gim}&punto=eq.${encodeURIComponent(P.pk)}&idx=eq.${P.j}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    else await sb('ofd_ejercicio_media?on_conflict=gimnasio_id,punto,idx', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ gimnasio_id: gim, punto: P.pk, idx: P.j, ejercicio_id: ejId || null, foto: foto || null }]) });
+    if (fotoVieja && fotoVieja !== foto) await ofdBorrarFotos([fotoVieja]);
+    await ofdMediaCargar(true);
+    ofdCerrar(); OFD.pick = null;
+    if (FICHA_ALU && FICHA_ALU.tab === 'ofd') ofdPintar(() => true);
+    toast('Imagen actualizada ✓'); return true;
+  }catch(e){ toast('No se pudo guardar: ' + extraerMensajeError(e), true); return false; }
+}
+// ----- para los reportes (pantalla y PDF) -----
+// Devuelve { d, w, h } (imagen lista para el PDF), { link } (video) o null.
+async function ofdMediaPdf(pk, j){
+  OFD.pdfm = OFD.pdfm || {}; const key = pk + '|' + j;
+  if (key in OFD.pdfm) return OFD.pdfm[key];
+  let r = null;
+  try{
+    const m = ofdMediaDe(pk, j);
+    if (m && m.k === 'foto') r = await ofdImgData(m.path, 380);
+    else if (m && m.k === 'ej' && m.ej){
+      const ej = m.ej, own = ej.video_provider === 'own_video', url = own ? ej.video_url_propio : imgUrl(ej.provider_ref_id);
+      if (own && tipoDeMediaUrl(url) !== 'imagen') r = url ? { link: url } : null;
+      else if (url){
+        const img = await new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => rej(new Error('img')); i.src = url; });
+        const k = Math.min(1, 380 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+        r = { d: c.toDataURL('image/jpeg', 0.82), w: c.width, h: c.height };
+      }
+    }
+  }catch(e){ r = null; }
+  OFD.pdfm[key] = r; return r;
+}
+// versión HTML para la hoja del reporte: foto/GIF como imagen, video como enlace
+function ofdMediaReporteHtml(pk, j){
+  const m = ofdMediaDe(pk, j); if (!m) return { img: '', link: '' };
+  if (m.k === 'foto') return { img: `<div class="rfx-ejm" data-ofdfoto="${xe(m.path)}"><img alt=""></div>`, link: '' };
+  if (m.k === 'ej' && m.ej){
+    const ej = m.ej, own = ej.video_provider === 'own_video', url = own ? ej.video_url_propio : imgUrl(ej.provider_ref_id);
+    if (!url) return { img: '', link: '' };
+    if (own && tipoDeMediaUrl(url) !== 'imagen') return { img: '', link: `<a class="rfx-vid" href="${xe(url)}" target="_blank" rel="noopener">▶ Ver video del ejercicio</a>` };
+    return { img: `<div class="rfx-ejm"><img src="${xe(url)}" alt="" loading="lazy" onerror="this.parentNode.style.display='none'"></div>`, link: '' };
+  }
+  return { img: '', link: '' };
+}
+
 async function ofdDetalle(S, vig){
   const el = document.getElementById('ofdDet'); if (!el) return;
   const flags = [S.prueba_nula ? '<span class="pp-chip bad">Prueba nula</span>' : '', S.corte_dolor ? '<span class="pp-chip bad">⚠ Corte por dolor</span>' : '', S.permiso_fotos ? '<span class="pp-chip ok">Permiso de fotos</span>' : '<span class="pp-chip">Sin permiso de fotos</span>'].filter(Boolean).join(' ');
@@ -23532,6 +23684,7 @@ async function ofdDetalle(S, vig){
     ${S.notas ? `<div class="x-sec">Notas</div><div style="white-space:pre-wrap;">${xe(S.notas)}</div>` : ''}
     <div class="x-sec">Qué trabajar</div>${ofdCorrectivosHtml(S)}
     <div class="x-btns"><button onclick="ofdInforme('${S.id}')">📄 Informe PDF</button><button class="ghost" onclick="ofdEditar('${S.id}')">✏️ Editar</button><button class="ghost" onclick="ofdEliminar('${S.id}')">🗑 Eliminar set</button></div>`;
+  ofdMediaFotosRes(el);   // (v243) fotos de los ejercicios
   if (S.foto_frontal || S.foto_lateral){
     const L = S.lineas || {};
     const bloque = async (k, path, tit) => {
@@ -23950,13 +24103,21 @@ async function ofdInforme(id){
         doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(185, 28, 28); txt((i + 1) + '. NO', M, y);
         doc.setTextColor(17, 24, 39); txt('= ' + c.titulo, M + 14, y); y += 5.5;
         doc.setFont('helvetica', 'italic'); doc.setFontSize(9.5); doc.setTextColor(75, 85, 99); par(c.observacion || '', M, AN, 4.6); y += 1.5;
-        (c.ejercicios || []).forEach(e => {
-          const pref = L(e.nombre) + '. ';
-          salto(10);
+        let jj = -1;
+        for (const e of (c.ejercicios || [])){   // (v243) con la imagen del ejercicio a la izquierda
+          jj++;
+          const im = await ofdMediaPdf(p.k, jj), conImg = !!(im && im.d);
+          let iw = 0, ih = 0; if (conImg){ const kk = Math.min(24 / im.w, 24 / im.h); iw = im.w * kk; ih = im.h * kk; }
+          salto(conImg ? ih + 3 : 10);
+          const x0 = conImg ? M + 28 : M, w0 = conImg ? AN - 28 : AN, pg0 = doc.internal.getCurrentPageInfo().pageNumber, yi = y;
+          if (conImg) doc.addImage(im.d, 'JPEG', M, y, iw, ih);
           doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(17, 24, 39);
-          const nl = doc.splitTextToSize(pref, AN); nl.forEach(l => { salto(4.6); txt(l, M, y); y += 4.6; });
-          doc.setFont('helvetica', 'normal'); doc.setTextColor(55, 65, 81); par(e.descripcion || '', M + 4, AN - 4, 4.6); y += 1.5;
-        });
+          par(String(e.nombre) + '.', x0, w0, 4.6);
+          doc.setFont('helvetica', 'normal'); doc.setTextColor(55, 65, 81); par(e.descripcion || '', x0 + (conImg ? 0 : 4), w0 - (conImg ? 0 : 4), 4.6);
+          if (im && im.link){ salto(5); doc.setTextColor(37, 99, 235); doc.textWithLink('Ver video del ejercicio', x0 + (conImg ? 0 : 4), y, { url: im.link }); y += 4.6; }
+          if (conImg && doc.internal.getCurrentPageInfo().pageNumber === pg0) y = Math.max(y, yi + ih + 1);
+          y += 1.5;
+        }
         y += 4;
       }
     }
@@ -29836,7 +29997,7 @@ async function rfxCargar(alumnoId, alumno, evaluaciones, porMetrica){
     if (!dep || dep.es_deportista !== true) return null;
     if (!PP.cortes && !PP.cortesOk){ try{ const g = await sb(`gimnasios?select=panel_cortes&id=eq.${PERFIL_ACTUAL.gimnasio_id}`); PP.cortes = (g && g[0] && g[0].panel_cortes) || null; PP.cortesOk = true; }catch(e){} }
     let sets = null, cat = {};
-    try{ const r = await Promise.all([sb(`evaluaciones_funcionales?select=*&alumno_id=eq.${alumnoId}&order=fecha.desc,created_at.desc&limit=20`), ofdCatalogo()]); sets = r[0] || []; cat = r[1] || {}; }catch(e){ sets = null; }
+    try{ const r = await Promise.all([sb(`evaluaciones_funcionales?select=*&alumno_id=eq.${alumnoId}&order=fecha.desc,created_at.desc&limit=20`), ofdCatalogo()]); sets = r[0] || []; cat = r[1] || {}; await ofdMediaCargar().catch(() => {}); }catch(e){ sets = null; }
     const sjs = [];
     evaluaciones.forEach(e => { const m = {}; e.metricas.forEach(x => { m[x.metrica] = Number(x.valor); }); if (m[PP_M_SJ] > 0 && m[PP_M_CMJ] > 0) sjs.push({ f: e.fecha, sj: m[PP_M_SJ], cmj: m[PP_M_CMJ] }); });
     const cur = sjs[0] || null, pre = sjs[1] || null;
@@ -29955,7 +30116,7 @@ function rfxFuncionalHtml(fx){
     if (S.prueba_nula) h += '<div class="rfx-nota">Prueba nula: no hay puntos para trabajar.</div>';
     else if (S.corte_dolor) h += '<div class="rfx-nota">Corte por dolor: que lo revise un médico antes de continuar.</div>';
     else if (!nos.length) h += `<div class="rfx-nota">${xe((cat.ok && cat.ok.observacion) || 'Sin puntos en NO.')}</div>`;
-    else h += nos.map(({ p, i }) => { const c = cat[p.k]; if (!c) return ''; return `<div class="rfx-corr"><div><b class="rfx-dn">${i + 1}. NO</b> = <b>${xe(c.titulo)}</b></div><div class="rfx-mut" style="margin:3px 0 4px;">${xe(c.observacion || '')}</div>${(c.ejercicios || []).map(e => `<div style="margin-top:4px;"><b>${xe(e.nombre)}.</b> <span class="rfx-mut">${xe(e.descripcion)}</span></div>`).join('')}</div>`; }).join('');
+    else h += nos.map(({ p, i }) => { const c = cat[p.k]; if (!c) return ''; return `<div class="rfx-corr"><div><b class="rfx-dn">${i + 1}. NO</b> = <b>${xe(c.titulo)}</b></div><div class="rfx-mut" style="margin:3px 0 4px;">${xe(c.observacion || '')}</div>${(c.ejercicios || []).map((e, j) => { const mm = ofdMediaReporteHtml(p.k, j); return `<div class="rfx-ej">${mm.img}<div class="rfx-ejt"><b>${xe(e.nombre)}.</b> <span class="rfx-mut">${xe(e.descripcion)}</span>${mm.link ? '<div>' + mm.link + '</div>' : ''}</div></div>`; }).join('')}</div>`; }).join('');
   }
   h += pr + '</div>';
   return h;
@@ -29996,6 +30157,7 @@ async function rfxFotosCargar(){
     try{ const u = await ofdFotoUrl(el.dataset.path); el.innerHTML = `<div class="ofd-stage"><img src="${u}" alt="">${ofdSvg(L[el.dataset.k])}</div>`; }
     catch(e){ el.textContent = 'No se pudo abrir la foto.'; }
   });
+  ofdMediaFotosRes(document.getElementById('reporteHoja'));   // (v243) fotos de los ejercicios
 }
 
 // ----- PDF (se agrega al final del reporte del alumno) -----
@@ -30081,7 +30243,20 @@ async function rfxPdf(doc, y0, ctx){
       const c = cat[p.k]; if (!c) continue; salto(24);
       doc.setFont(undefined, 'bold'); doc.setFontSize(10.5); doc.setTextColor(185, 28, 28); txt((i + 1) + '. NO', M, y); doc.setTextColor(17, 24, 39); txt('= ' + c.titulo, M + 14, y); y += 5.5;
       doc.setFont(undefined, 'italic'); doc.setFontSize(9.5); doc.setTextColor(75, 85, 99); par(c.observacion || '', M, AN, 4.6); y += 1.5;
-      (c.ejercicios || []).forEach(e => { doc.setFont(undefined, 'bold'); doc.setFontSize(9.5); doc.setTextColor(17, 24, 39); salto(9); par(String(e.nombre) + '.', M, AN, 4.6); doc.setFont(undefined, 'normal'); doc.setTextColor(55, 65, 81); par(e.descripcion || '', M + 4, AN - 4, 4.6); y += 1.5; });
+      let jj = -1;
+      for (const e of (c.ejercicios || [])){   // (v243) con la imagen del ejercicio a la izquierda
+        jj++;
+        const im = await ofdMediaPdf(p.k, jj), conImg = !!(im && im.d);
+        let iw = 0, ih = 0; if (conImg){ const kk = Math.min(24 / im.w, 24 / im.h); iw = im.w * kk; ih = im.h * kk; }
+        salto(conImg ? ih + 3 : 9);
+        const x0 = conImg ? M + 28 : M, w0 = conImg ? AN - 28 : AN, pg0 = doc.internal.getCurrentPageInfo().pageNumber, yi = y;
+        if (conImg) doc.addImage(im.d, 'JPEG', M, y, iw, ih);
+        doc.setFont(undefined, 'bold'); doc.setFontSize(9.5); doc.setTextColor(17, 24, 39); par(String(e.nombre) + '.', x0, w0, 4.6);
+        doc.setFont(undefined, 'normal'); doc.setTextColor(55, 65, 81); par(e.descripcion || '', x0 + (conImg ? 0 : 4), w0 - (conImg ? 0 : 4), 4.6);
+        if (im && im.link){ salto(5); doc.setTextColor(37, 99, 235); doc.textWithLink('Ver video del ejercicio', x0 + (conImg ? 0 : 4), y, { url: im.link }); y += 4.6; }
+        if (conImg && doc.internal.getCurrentPageInfo().pageNumber === pg0) y = Math.max(y, yi + ih + 1);
+        y += 1.5;
+      }
       y += 3;
     }
   }
