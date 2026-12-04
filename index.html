@@ -1232,6 +1232,12 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .rfx-ejm{ flex:none; width:72px; height:72px; border-radius:8px; overflow:hidden; background:#f3f4f6; }
   .rfx-ejm img{ width:100%; height:100%; object-fit:cover; display:block; }
   .rfx-vid{ font-size:12px; color:#2563eb; }
+  /* (v244) Detector automático de líneas y puntos */
+  .ofd-sug{ font-size:12px; color:var(--muted); margin-top:3px; line-height:1.3; }
+  .ofd-sug.pend{ color:#d99a00; }
+  .ofd-sug.baja{ font-style:italic; }
+  .ofd-sn.pend{ outline:2px dashed #ffd23d; outline-offset:2px; }
+  .ofd-sn.pend button.on{ opacity:.75; }
   .reporte-kpi{
     background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px;
     text-align:center; flex:1; min-width:110px;
@@ -6272,7 +6278,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 243;
+const APP_VERSION = 245;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -23489,7 +23495,7 @@ async function ofdFichaCarga(a, tok){
   body.innerHTML = '<div class="muted">Cargando…</div>';
   const vig = () => tok === FICHA_TOK && document.getElementById('fichaTabBody') === body;
   try{
-    const [, sets] = await Promise.all([ofdCatalogo(), sb(`evaluaciones_funcionales?select=*&alumno_id=eq.${a.id}&order=fecha.desc,created_at.desc&limit=60`)]);
+    const [, sets] = await Promise.all([ofdCatalogo(), sb(`evaluaciones_funcionales?select=*&alumno_id=eq.${a.id}&order=fecha.desc,created_at.desc&limit=60`), ofdCompCargar()]);   // (v245)
     await ofdMediaCargar().catch(() => {});   // (v243)
     if (!vig()) return;
     if (OFD.alu !== a.id || !sets.some(s => s.id === OFD.sel)) OFD.sel = sets[0] ? sets[0].id : null;
@@ -23522,7 +23528,7 @@ function ofdPintar(vig){
     <div class="x-btns" style="margin:0 0 6px;"><button onclick="ofdEditar(null)">＋ Nuevo set</button></div>
     ${sets.length
       ? `<div class="x-sec" style="margin-top:8px;">Evolución</div>${ofdEvoHtml(sets)}<div class="x-sec">Set del</div>${lista}<div id="ofdDet"></div>`
-      : '<div class="empty">Todavía no hay evaluaciones funcionales de este deportista.<div class="x-sub" style="margin-top:4px;">Sentadilla de arranque con bastón: 2 fotos (frontal y lateral izquierda) y 6 puntos SÍ/NO. Un set cada ~15 días.</div></div>'}</div>`;
+      : '<div class="empty">Todavía no hay evaluaciones funcionales de este deportista.<div class="x-sub" style="margin-top:4px;">Sentadilla de arranque con bastón: 2 fotos (frontal y lateral izquierda) y 6 puntos SÍ/NO. Un set cada ~15 días.</div></div>'}${ofdCompHtml()}</div>`;
   if (S) ofdDetalle(S, vig);
 }
 function ofdSel(id){ OFD.sel = id; ofdPintar(() => true); }
@@ -23697,6 +23703,219 @@ async function ofdDetalle(S, vig){
   }
 }
 
+// ---------- (v244) Detector automático de líneas y puntos (MediaPipe Pose, corre en el dispositivo: la foto no sale del celular) ----------
+// Umbrales iniciales del libro (Gonzalez Guedes, JJOO 2018): SÍ = medida <= umbral. Con cada evaluación que el profe confirma o corrige,
+// la app guarda (en lineas.auto) la medida, la sugerencia y la decisión final, y ajusta sola estos umbrales con los datos del gimnasio.
+const OFD_UMB0 = { pies: 20, rodillas: 0.10, cadera_muslo: 10, torso: 0.25, brazos: 25, talones: 9 };
+const OFD_MARGEN = { pies: 5, rodillas: 0.03, cadera_muslo: 4, torso: 0.07, brazos: 7, talones: 3 };
+const OFD_VISTA = { pies: 'frontal', rodillas: 'frontal', cadera_muslo: 'lateral', torso: 'lateral', brazos: 'lateral', talones: 'lateral' };
+const OFD_MP_VER = '0.10.14';
+const OFD_MP_MODELO = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+
+// Geometría pura (sin DOM): recibe los 33 puntos de MediaPipe (x,y normalizados + visibility) y devuelve líneas y sugerencias.
+function ofdAnalizar(vista, lm, W, H, U){
+  U = U || OFD_UMB0;
+  const P = i => { const l = lm[i] || {}; return { x: (l.x || 0) * W, y: (l.y || 0) * H, v: l.visibility == null ? 1 : l.visibility }; };
+  const nz = p => [Math.max(0, Math.min(1, p.x / W)), Math.max(0, Math.min(1, p.y / H))];
+  const seg = (a, b, ext) => { const e = ext || 0, c = { x: b.x + (b.x - a.x) * e, y: b.y + (b.y - a.y) * e }; return nz(a).concat(nz(c)).map(v => Math.round(v * 10000) / 10000); };
+  const deg = r => r * 180 / Math.PI, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), vmin = (...a) => Math.min(...a.map(p => p.v));
+  const pts = {}, rojas = [];
+  const poner = (k, m, vis) => {
+    const t = U[k];
+    if (!isFinite(m) || vis < 0.5) pts[k] = { s: null, c: 'baja', m: null, t };
+    else pts[k] = { s: m <= t, c: Math.abs(m - t) <= OFD_MARGEN[k] ? 'media' : 'alta', m: Math.round(m * 1000) / 1000, t };
+  };
+  let b;
+  if (vista === 'frontal'){
+    const legs = [{ hip: P(23), kn: P(25), an: P(27), he: P(29), to: P(31) }, { hip: P(24), kn: P(26), an: P(28), he: P(30), to: P(32) }].sort((p, q) => p.an.x - q.an.x);
+    legs[0].sg = -1; legs[1].sg = 1;   // sg = hacia afuera (en la imagen: la pierna de la izquierda va hacia -x)
+    const hipW = Math.max(1, Math.abs(legs[0].hip.x - legs[1].hip.x));
+    const mx = (legs[0].hip.x + legs[1].hip.x) / 2, my = (legs[0].hip.y + legs[1].hip.y) / 2;
+    const thigh = (dist(legs[0].hip, legs[0].kn) + dist(legs[1].hip, legs[1].kn)) / 2;
+    b = nz({ x: mx, y: my + 0.15 * thigh });
+    // Pies: rotación del eje talón→punta respecto de la vertical
+    let mp = 0, okP = true;
+    legs.forEach(L => {
+      const dy = Math.abs(L.to.y - L.he.y);
+      if (dy < 0.006 * H || Math.min(L.he.v, L.to.v) < 0.5){ okP = false; return; }
+      L.th = deg(Math.atan2(L.sg * (L.to.x - L.he.x), dy)); mp = Math.max(mp, Math.abs(L.th));
+    });
+    poner('pies', okP ? mp : NaN, okP ? vmin(legs[0].he, legs[0].to, legs[1].he, legs[1].to) : 0);
+    // Rodillas: desvío de la rodilla respecto de la punta del pie, normalizado por el ancho de caderas (adentro o muy afuera)
+    let dev = -Infinity;
+    legs.forEach(L => { const ko = L.sg * (L.kn.x - L.to.x) / hipW; L.dk = Math.max(-ko, ko - 0.25); dev = Math.max(dev, L.dk); });
+    poner('rodillas', dev, vmin(legs[0].hip, legs[1].hip, legs[0].kn, legs[1].kn, legs[0].to, legs[1].to));
+    if (pts.pies.s === false) legs.forEach(L => { if (L.th != null && Math.abs(L.th) > U.pies) rojas.push(seg(L.he, L.to, 0.3)); });
+    if (pts.rodillas.s === false) legs.forEach(L => { if (L.dk > U.rodillas){ rojas.push(seg(L.hip, L.kn, 0)); rojas.push(seg(L.kn, L.an, 0)); } });
+  } else {
+    const L = [11, 13, 15, 23, 25, 27, 29, 31, 7], R = [12, 14, 16, 24, 26, 28, 30, 32, 8];
+    const mv = a => a.reduce((s, i) => s + P(i).v, 0) / a.length;
+    const lado = mv(L) >= mv(R) ? 0 : 1, id = (l, r) => lado === 0 ? l : r;
+    const sh = P(id(11, 12)), wr = P(id(15, 16)), hip = P(id(23, 24)), kn = P(id(25, 26)), an = P(id(27, 28)), he = P(id(29, 30)), to = P(id(31, 32));
+    const sg = Math.abs(to.x - he.x) > 0.004 * W ? (to.x >= he.x ? 1 : -1) : (P(0).x >= hip.x ? 1 : -1);
+    b = nz({ x: an.x, y: kn.y });
+    poner('cadera_muslo', deg(Math.atan2(kn.y - hip.y, Math.max(1, Math.abs(hip.x - kn.x)))), vmin(hip, kn));
+    poner('torso', sg * (sh.x - an.x) / Math.max(1, dist(sh, hip)), vmin(sh, hip, an));
+    poner('brazos', Math.abs(deg(Math.atan2(sg * (wr.x - sh.x), sh.y - wr.y))), vmin(sh, wr));
+    poner('talones', deg(Math.atan2(to.y - he.y, Math.max(1, Math.abs(to.x - he.x)))), vmin(he, to));
+    if (pts.cadera_muslo.s === false) rojas.push(seg(hip, kn, 0));
+    if (pts.torso.s === false) rojas.push(seg(hip, sh, 0));
+    if (pts.brazos.s === false) rojas.push(seg(sh, wr, 0));
+    if (pts.talones.s === false) rojas.push(seg(he, to, 0.2));
+  }
+  return { b: { x: Math.round(b[0] * 10000) / 10000, y: Math.round(b[1] * 10000) / 10000 }, r: rojas, pts };
+}
+function ofdMedTxt(k, m, t){
+  if (m == null) return '';
+  const f0 = v => Math.round(v), pc = v => Math.round(v * 100) + '%';
+  if (k === 'pies') return `pies rotados ${f0(m)}° (límite ${f0(t)}°)`;
+  if (k === 'rodillas') return `rodilla desviada ${pc(m)} del ancho de cadera (límite ${pc(t)})`;
+  if (k === 'cadera_muslo') return `muslo ${m >= 0 ? f0(m) + '° sobre' : f0(-m) + '° bajo'} la horizontal (límite ${f0(t)}° sobre)`;
+  if (k === 'torso') return m > 0 ? `hombros ${pc(m)} del tronco por delante del tobillo (límite ${pc(t)})` : 'hombros sobre o detrás del tobillo';
+  if (k === 'brazos') return `brazos ${f0(m)}° respecto de la vertical (límite ${f0(t)}°)`;
+  return `talón elevado ${f0(m)}° (límite ${f0(t)}°)`;
+}
+
+// ----- Aprendizaje: umbrales ajustados con lo que los profes confirman o corrigen en el gimnasio -----
+async function ofdCompCargar(forzar){   // (v245) ¿el gimnasio participa de la calibración compartida? (null = la columna todavía no existe)
+  if (OFD.compOn !== undefined && !forzar) return OFD.compOn;
+  try{ const g = await sb(`gimnasios?select=ofd_compartir&id=eq.${PERFIL_ACTUAL.gimnasio_id}`); OFD.compOn = (g && g[0] && typeof g[0].ofd_compartir === 'boolean') ? g[0].ofd_compartir : null; }
+  catch(e){ OFD.compOn = null; }
+  return OFD.compOn;
+}
+async function ofdHistCargar(forzar){
+  if (OFD.hist && !forzar) return OFD.hist;
+  const h = [];
+  try{
+    const rows = await sb('evaluaciones_funcionales?select=auto:lineas->auto&order=created_at.desc&limit=400');
+    (rows || []).forEach(r => { const p = r.auto && r.auto.p; if (!p) return; Object.keys(p).forEach(k => { const x = p[k]; if (OFD_VISTA[k] && x && x.f != null) h.push({ k, s: x.s, m: x.m, f: x.f }); }); });
+  }catch(e){ /* sin permiso o sin datos: se usan los umbrales del libro */ }
+  OFD.hist = h;
+  OFD.glob = null;   // (v245) datos anónimos de todos los gimnasios que participan (solo si este gimnasio participa)
+  if (await ofdCompCargar() === true){
+    try{ const g = await sb('rpc/ofd_calibracion_global', { method: 'POST', body: JSON.stringify({}) }); if (g && typeof g === 'object' && !Array.isArray(g)) OFD.glob = g; }catch(e){}
+  }
+  return h;
+}
+function ofdUmbrales(){
+  const U = Object.assign({}, OFD_UMB0), H = OFD.hist || [], G = OFD.glob || {};
+  OFD.umbInfo = { n: 0, ok: 0, ajustados: [], glob: 0 };
+  H.forEach(x => { if (x.s != null){ OFD.umbInfo.n++; if (x.s === x.f) OFD.umbInfo.ok++; } });
+  Object.keys(OFD_UMB0).forEach(k => {
+    const d = OFD_UMB0[k], gl = Array.isArray(G[k]) ? G[k] : [];
+    const wg = gl.length ? Math.min(1, 60 / gl.length) : 0, wp = gl.length ? 3 : 1;   // lo propio pesa 3 veces más que lo compartido (que en total no pasa de 60)
+    const v = H.filter(x => x.k === k && x.m != null).map(x => ({ m: x.m, no: x.f === false, w: wp })).concat(gl.map(a => ({ m: Number(a[0]), no: Number(a[1]) === 0, w: wg })));
+    const nNo = v.filter(x => x.no).length, nSi = v.length - nNo;
+    if (v.length < 8 || nNo < 3 || nSi < 3) return;
+    const ms = Array.from(new Set(v.map(x => x.m))).sort((a, b) => a - b); let best = null;
+    for (let i = 0; i < ms.length - 1; i++){
+      const t = (ms[i] + ms[i + 1]) / 2, ac = v.reduce((s, x) => s + (((x.m > t) === x.no) ? x.w : 0), 0);
+      if (!best || ac > best.ac + 1e-9 || (Math.abs(ac - best.ac) <= 1e-9 && Math.abs(t - d) < Math.abs(best.t - d))) best = { t, ac };
+    }
+    if (!best) return;
+    const nEf = v.reduce((s, x) => s + x.w, 0), w = Math.min(0.8, nEf / 40), t = Math.max(d * 0.5, Math.min(d * 2, d + w * (best.t - d)));
+    U[k] = Math.round(t * 1000) / 1000; OFD.umbInfo.ajustados.push(k); OFD.umbInfo.glob += gl.length;
+  });
+  return U;
+}
+function ofdDetInfo(){
+  const i = OFD.umbInfo, sh = OFD.compOn === true;
+  if (!i || (!i.n && !i.glob)) return sh ? 'Sugiere con los umbrales del libro. Calibración compartida activa: aprende de lo que confirmás o corregís y de otros gimnasios.' : 'Sugiere con los umbrales del libro. Aprende de lo que confirmás o corregís.';
+  return `Aprendiendo de ${i.n} puntos corregidos por profes · acierto ${i.n ? Math.round(100 * i.ok / i.n) : 0}%${i.ajustados.length ? ' · umbrales ajustados: ' + i.ajustados.length + ' de 6' : ''}${sh ? ' · calibración compartida activa' : ''}`;
+}
+// (v245) Aporte anónimo: solo medida + SÍ/NO final por punto (sin fotos, nombres ni datos del alumno o del gimnasio). Solo si el admin prendió la participación.
+async function ofdAportar(id, lineas){
+  try{
+    if (OFD.compOn !== true) return;
+    const p = lineas && lineas.auto && lineas.auto.p; if (!p) return;
+    const items = Object.keys(p).filter(k => OFD_VISTA[k] && p[k].m != null && p[k].f != null && !p[k].g).map(k => ({ k, m: p[k].m, f: p[k].f }));
+    if (!items.length) return;
+    const n = await sb('rpc/ofd_aportar', { method: 'POST', body: JSON.stringify({ p_items: items }) });
+    if (!(Number(n) > 0)) return;
+    items.forEach(i => { p[i.k].g = true; });
+    await sb(`evaluaciones_funcionales?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ lineas }) });
+  }catch(e){ /* si falla, se reintenta en el próximo guardado */ }
+}
+function ofdCompHtml(){
+  if (!panelOn() || PERFIL_ACTUAL?.rol !== 'admin' || OFD.compOn == null) return '';
+  const on = OFD.compOn === true;
+  return `<div class="card" style="margin:14px 0 0;"><label style="display:flex; gap:8px; align-items:center; font-weight:700; text-transform:none; letter-spacing:0; font-size:14px;"><input type="checkbox" ${on ? 'checked' : ''} onchange="ofdCompToggle(this.checked)"> 🤝 Calibración compartida del detector</label>
+    <div class="x-sub" style="margin-top:6px;">${on ? 'Activa: tu gimnasio aporta números anónimos y recibe los umbrales mejorados con los datos de todos los gimnasios que participan.' : 'Apagada: el detector aprende solo con los datos de tu gimnasio.'} Lo que se comparte son solo la medida y el SÍ/NO final de cada punto: nunca fotos, nombres, ni datos del alumno ni del gimnasio.</div></div>`;
+}
+async function ofdCompToggle(v){
+  if (v && !confirm('¿Participar de la calibración compartida?\n\nTu gimnasio aportará solo números anónimos (la medida y el SÍ/NO final de cada punto, sin fotos, nombres ni datos del alumno o del gimnasio) y recibirá umbrales mejorados con los datos de todos los gimnasios que participan.\n\nPodés apagarlo cuando quieras (lo ya aportado queda anónimo).')){ ofdPintar(() => true); return; }
+  try{
+    const r = await sb(`gimnasios?id=eq.${PERFIL_ACTUAL.gimnasio_id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ofd_compartir: !!v }) });
+    if (!r || !r.length) throw new Error('No tenés permiso para cambiar esto.');
+    OFD.compOn = !!v; OFD.hist = null; OFD.glob = null;
+    toast(v ? 'Calibración compartida activada ✓' : 'Calibración compartida apagada ✓');
+  }catch(e){ toast('No se pudo cambiar: ' + extraerMensajeError(e), true); }
+  ofdPintar(() => true);
+}
+
+// ----- Detector -----
+async function ofdPoseCargar(){
+  if (OFD.pose) return OFD.pose;
+  if (OFD.poseP) return OFD.poseP;
+  OFD.poseP = (async () => {
+    const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + OFD_MP_VER;
+    const mod = await import(base + '/vision_bundle.mjs');
+    const fs = await mod.FilesetResolver.forVisionTasks(base + '/wasm');
+    const op = d => ({ baseOptions: { modelAssetPath: OFD_MP_MODELO, delegate: d }, runningMode: 'IMAGE', numPoses: 1 });
+    let pl; try{ pl = await mod.PoseLandmarker.createFromOptions(fs, op('GPU')); }catch(e){ pl = await mod.PoseLandmarker.createFromOptions(fs, op('CPU')); }
+    OFD.pose = pl; return pl;
+  })().catch(e => { OFD.poseP = null; throw e; });
+  return OFD.poseP;
+}
+async function ofdDetectar(k){
+  const E = OFD.ed; if (!E || !panelOn() || E.det) return;
+  const F = E.fotos[k]; if (!F || !F.url) return;
+  const msg = t => { const el = document.getElementById('ofdDetMsg'); if (el) el.textContent = t; };
+  E.det = true; const bt = document.getElementById('ofdDetBtn'); if (bt) bt.disabled = true;
+  try{
+    msg(OFD.pose ? 'Analizando la foto…' : 'Cargando el detector (la primera vez baja unos 10 MB)…');
+    const pl = await ofdPoseCargar();
+    msg('Analizando la foto…');
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('No se pudo leer la foto.')); i.src = F.url; });
+    const r = pl.detect(img), lm = r && r.landmarks && r.landmarks[0];
+    if (OFD.ed !== E) return;
+    if (!lm){ toast('No se detectó una persona de cuerpo entero en la foto. Podés marcar a mano.', true); return; }
+    await ofdHistCargar().catch(() => {});
+    const an = ofdAnalizar(k, lm, img.naturalWidth, img.naturalHeight, ofdUmbrales());
+    if (OFD.ed !== E) return;
+    E.lin[k] = { b: an.b, r: an.r }; E.sel[k] = null;
+    OFD_PUNTOS.filter(p => OFD_VISTA[p.k] === k).forEach(p => {
+      const prev = E.auto[p.k]; if (prev && prev.pend) E[p.k] = null;   // volver a detectar reemplaza lo que el profe todavía no confirmó
+      const x = an.pts[p.k]; x.pend = false; E.auto[p.k] = x;
+      if (x.s != null && E[p.k] == null){ E[p.k] = x.s; x.pend = true; }
+    });
+  }catch(e){
+    toast('No se pudo cargar el detector (revisá la conexión a internet). Podés marcar a mano.', true);
+  }finally{
+    E.det = false;
+    if (OFD.ed === E){ ofdEdSync(); ofdEdPintar(); }
+  }
+}
+function ofdSugHtml(k){
+  const E = OFD.ed, au = E && E.auto[k]; if (!au) return `<div class="ofd-sug" id="ofdSug_${k}"></div>`;
+  if (au.s == null) return `<div class="ofd-sug baja" id="ofdSug_${k}">🤖 No pude medirlo con esta foto: calificalo vos.</div>`;
+  return `<div class="ofd-sug ${au.pend ? 'pend' : ''}" id="ofdSug_${k}">🤖 Sugiere <b>${au.s ? 'SÍ' : 'NO'}</b> · confianza ${au.c} · ${ofdMedTxt(k, au.m, au.t)}${au.pend ? ' · <b>confirmalo</b>' : ''}</div>`;
+}
+function ofdPendN(){ const E = OFD.ed; return E ? OFD_PUNTOS.filter(p => E.auto[p.k] && E.auto[p.k].pend).length : 0; }
+function ofdConfirmarTodas(){
+  const E = OFD.ed; if (!E) return;
+  OFD_PUNTOS.forEach(p => { if (E.auto[p.k]) E.auto[p.k].pend = false; });
+  ofdEdSync(); ofdEdPintar();
+}
+function ofdAutoReset(k){   // cambió la foto de esa vista: lo detectado ya no corresponde
+  const E = OFD.ed; if (!E) return;
+  OFD_PUNTOS.filter(p => OFD_VISTA[p.k] === k).forEach(p => {
+    const x = E.auto[p.k]; if (x && x.pend) E[p.k] = null;
+    delete E.auto[p.k]; if (E.autoPrev && E.autoPrev.p) delete E.autoPrev.p[p.k];
+  });
+}
+
+
 // ----- Editor -----
 function ofdModal(html){
   let ov = document.getElementById('modalOfd');
@@ -23714,13 +23933,14 @@ async function ofdEditar(id){
   const E = { id: S ? S.id : idAleatorio(), nuevo: !S, fecha: S ? String(S.fecha).slice(0, 10) : dateAIso(new Date()), extras: (S && S.extras) || '', notas: (S && S.notas) || '',
     nula: !!(S && S.prueba_nula), dolor: !!(S && S.corte_dolor), permiso: !!(S && S.permiso_fotos), tab: 'frontal', sel: { frontal: null, lateral: null },
     fotos: { frontal: { path: (S && S.foto_frontal) || null, blob: null, url: null, viejo: null }, lateral: { path: (S && S.foto_lateral) || null, blob: null, url: null, viejo: null } },
-    lin: { frontal: null, lateral: null } };
+    lin: { frontal: null, lateral: null }, auto: {}, autoPrev: (S && S.lineas && S.lineas.auto) ? JSON.parse(JSON.stringify(S.lineas.auto)) : null, det: false };
   OFD_PUNTOS.forEach(p => { E[p.k] = S ? S[p.k] : null; });
   const L = (S && S.lineas) || {};
   ['frontal', 'lateral'].forEach(k => { if (E.fotos[k].path) E.lin[k] = L[k] && L[k].b ? JSON.parse(JSON.stringify(L[k])) : ofdLinDef(k); });
   OFD.ed = E;
   for (const k of ['frontal', 'lateral']){ const F = E.fotos[k]; if (F.path){ try{ F.url = await ofdFotoUrl(F.path); }catch(e){ F.url = null; } } }
   ofdEdPintar();
+  if (panelOn()) ofdHistCargar().then(() => { ofdUmbrales(); const el = document.getElementById('ofdDetMsg'); if (el && OFD.ed === E && !E.det) el.textContent = ofdDetInfo(); }).catch(() => {});   // (v244)
 }
 function ofdEdSync(){
   const E = OFD.ed; if (!E) return; const g = id => document.getElementById(id);
@@ -23747,8 +23967,8 @@ function ofdEdPintar(){
   const guia = k === 'frontal'
     ? 'De frente y de cuerpo entero, con la cámara a la altura de la cintura. El pubis tiene que verse. Foto en la posición más baja de la 3.ª flexión.'
     : 'Desde el lado izquierdo, sin que el deportista se mueva ni se acomode. No debe verse la mano derecha. Foto en la posición más baja de la 3.ª flexión.';
-  const sn = p => `<div class="x-item" style="align-items:center;"><div><div style="font-weight:700;">${p.n}</div><div class="x-sub">${p.v} · SÍ = ${p.q.charAt(0).toLowerCase() + p.q.slice(1)}</div></div>
-    <div class="ofd-sn" data-k="${p.k}"><button type="button" class="si ${E[p.k] === true ? 'on' : ''}" onclick="ofdSN('${p.k}',true)">SÍ</button><button type="button" class="no ${E[p.k] === false ? 'on' : ''}" onclick="ofdSN('${p.k}',false)">NO</button></div></div>`;
+  const sn = p => `<div class="x-item" style="align-items:center;"><div><div style="font-weight:700;">${p.n}</div><div class="x-sub">${p.v} · SÍ = ${p.q.charAt(0).toLowerCase() + p.q.slice(1)}</div>${ofdSugHtml(p.k)}</div>
+    <div class="ofd-sn${E.auto[p.k] && E.auto[p.k].pend ? ' pend' : ''}" data-k="${p.k}"><button type="button" class="si ${E[p.k] === true ? 'on' : ''}" onclick="ofdSN('${p.k}',true)">SÍ</button><button type="button" class="no ${E[p.k] === false ? 'on' : ''}" onclick="ofdSN('${p.k}',false)">NO</button></div></div>`;
   let area;
   if (!F.url){
     area = `<div class="card" style="text-align:center; margin:0 0 10px;">${E.permiso
@@ -23756,8 +23976,8 @@ function ofdEdPintar(){
       : '<div class="x-sub">Marcá <b>Permiso de fotos</b> para poder cargar fotos.</div>'}<div class="x-sub" style="margin-top:8px;">${guia}</div></div>`;
   } else {
     area = `<div class="ofd-stage" id="ofdStage"><img src="${F.url}" alt="">${ofdSvg(E.lin[k])}${ofdHandlesHtml(E, k)}</div>
-      <div class="x-btns" style="justify-content:center;"><button type="button" class="ghost" onclick="ofdRojaAdd()">＋ Línea roja</button><button type="button" class="ghost" onclick="ofdRojaDel()">🗑 Quitar línea roja</button><button type="button" class="ghost" onclick="ofdFotoQuitar()">Cambiar foto</button></div>
-      <div class="x-sub" style="text-align:center; margin-bottom:10px;">${k === 'frontal' ? 'Blancas: vertical y horizontal por el pubis.' : 'Blancas: vertical por el tobillo (maléolo) y horizontal por la rodilla.'} Rojas: desvíos. Arrastrá los puntos.</div>`;
+      ${panelOn() ? `<div class="x-btns" style="justify-content:center; margin-bottom:6px;"><button type="button" id="ofdDetBtn" style="width:100%; border-radius:14px;" onclick="ofdDetectar('${k}')" ${E.det ? 'disabled' : ''}>✨ Detectar líneas y puntos</button></div>` : ''}<div class="x-btns" style="justify-content:center;"><button type="button" class="ghost" onclick="ofdRojaAdd()">＋ Línea roja</button><button type="button" class="ghost" onclick="ofdRojaDel()">🗑 Quitar línea roja</button><button type="button" class="ghost" onclick="ofdFotoQuitar()">Cambiar foto</button></div>
+      <div class="x-sub" style="text-align:center; margin-bottom:10px;">${k === 'frontal' ? 'Blancas: vertical y horizontal por el pubis.' : 'Blancas: vertical por el tobillo (maléolo) y horizontal por la rodilla.'} Rojas: desvíos. Arrastrá los puntos.</div>${panelOn() ? `<div class="x-sub" id="ofdDetMsg" style="text-align:center; margin-bottom:10px;">${ofdDetInfo()}</div>` : ''}`;
   }
   const box = ofdModal(`<div class="ofd">
     <h3 style="margin:0 0 10px;">🦵 Evaluación funcional · ${xe(al.nombre || '')}</h3>
@@ -23771,6 +23991,7 @@ function ofdEdPintar(){
     <div style="display:flex; gap:6px; margin:10px 0;"><button type="button" class="x-chip ${k === 'frontal' ? 'on' : ''}" onclick="ofdTab('frontal')">Foto frontal${E.fotos.frontal.url ? ' ✓' : ''}</button><button type="button" class="x-chip ${k === 'lateral' ? 'on' : ''}" onclick="ofdTab('lateral')">Foto lateral izq.${E.fotos.lateral.url ? ' ✓' : ''}</button></div>
     ${area}
     <div class="x-sec">Puntos · SÍ = satisfactorio · NO = insatisfactorio <span id="ofdTot" style="text-transform:none; letter-spacing:0;"></span></div>
+    ${ofdPendN() ? `<div class="x-btns" id="ofdConfAll" style="margin:4px 0 8px;"><button type="button" onclick="ofdConfirmarTodas()">✔ Confirmar las sugerencias del detector</button></div>` : ''}
     ${OFD_PUNTOS.map(sn).join('')}
     <div class="field" style="margin-top:12px;"><label>Observaciones adicionales (inclinación lateral del tronco, giro de caderas, rodillas que pasan la punta de los pies…)</label><textarea id="ofdExt" rows="2">${xe(E.extras)}</textarea></div>
     <div class="field"><label>Notas</label><textarea id="ofdNot" rows="2">${xe(E.notas)}</textarea></div>
@@ -23782,9 +24003,13 @@ function ofdTot(){
   el.textContent = '· ' + OFD_PUNTOS.filter(p => E[p.k] === true).length + '/6 SÍ';
 }
 function ofdSN(k, v){
-  const E = OFD.ed; E[k] = (E[k] === v) ? null : v;
+  const E = OFD.ed, au = E.auto[k];
+  if (au && au.pend){ au.pend = false; E[k] = v; }   // (v244) tocar SÍ/NO confirma la sugerencia (o la cambia)
+  else E[k] = (E[k] === v) ? null : v;
   const w = document.querySelector(`.ofd-sn[data-k="${k}"]`);
-  if (w){ w.querySelector('.si').classList.toggle('on', E[k] === true); w.querySelector('.no').classList.toggle('on', E[k] === false); }
+  if (w){ w.classList.remove('pend'); w.querySelector('.si').classList.toggle('on', E[k] === true); w.querySelector('.no').classList.toggle('on', E[k] === false); }
+  const sg = document.getElementById('ofdSug_' + k); if (sg) sg.outerHTML = ofdSugHtml(k);
+  const ca = document.getElementById('ofdConfAll'); if (ca && !ofdPendN()) ca.remove();
   ofdTot();
 }
 async function ofdFoto(k, file){
@@ -23795,15 +24020,16 @@ async function ofdFoto(k, file){
     if (F.blob && F.url) URL.revokeObjectURL(F.url);
     if (F.path && !F.viejo) F.viejo = F.path;
     F.blob = blob; F.url = URL.createObjectURL(blob); F.path = null;
-    E.lin[k] = ofdLinDef(k); E.sel[k] = null;
+    E.lin[k] = ofdLinDef(k); E.sel[k] = null; ofdAutoReset(k);
     ofdEdSync(); ofdEdPintar();
+    if (panelOn()) ofdDetectar(k);   // (v244) líneas y sugerencias automáticas apenas se sube la foto
   }catch(e){ toast('No se pudo cargar la foto: ' + extraerMensajeError(e), true); }
 }
 function ofdFotoQuitar(){
   const E = OFD.ed, k = E.tab, F = E.fotos[k];
   if (F.blob && F.url) URL.revokeObjectURL(F.url);
   if (F.path && !F.viejo) F.viejo = F.path;
-  F.blob = null; F.url = null; F.path = null; E.lin[k] = null; E.sel[k] = null;
+  F.blob = null; F.url = null; F.path = null; E.lin[k] = null; E.sel[k] = null; ofdAutoReset(k);
   ofdEdSync(); ofdEdPintar();
 }
 function ofdRojaAdd(){
@@ -23849,6 +24075,7 @@ async function ofdGuardar(){
   const hayFoto = ['frontal', 'lateral'].some(k => E.fotos[k].path || E.fotos[k].blob);
   if (hayFoto && !E.permiso){ toast('Hay fotos cargadas: marcá el Permiso de fotos o quitalas.', true); return; }
   if (!E.nula && !E.dolor && OFD_PUNTOS.some(p => E[p.k] == null)){ toast('Calificá los 6 puntos (SÍ/NO) o marcá prueba nula / corte por dolor.', true); return; }
+  if (ofdPendN()){ toast('Confirmá las sugerencias del detector: tocá SÍ/NO en cada punto o “Confirmar las sugerencias”.', true); return; }   // (v244)
   const btn = document.getElementById('ofdGuardar'); if (btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
   const gim = PERFIL_ACTUAL.gimnasio_id, aid = OFD.aid, subidas = [];
   try{
@@ -23859,6 +24086,15 @@ async function ofdGuardar(){
       else rutas[k] = F.path || null;
       if (rutas[k] && E.lin[k]) lineas[k] = { b: { x: r4(E.lin[k].b.x), y: r4(E.lin[k].b.y) }, r: E.lin[k].r.map(r => r.map(r4)) };
     }
+    {   // (v244) registro de lo que sugirió el detector y lo que decidió el profe (sirve para ajustar los umbrales)
+      const prev = (E.autoPrev && E.autoPrev.p) || {}, pa = {};
+      OFD_PUNTOS.forEach(p => {
+        const x = E.auto[p.k], f = E[p.k];
+        if (x) pa[p.k] = { s: x.s, c: x.c, m: x.m, t: x.t, f: f == null ? null : f };
+        else if (prev[p.k]) pa[p.k] = Object.assign({}, prev[p.k], { f: f == null ? prev[p.k].f : f });
+      });
+      if (Object.keys(pa).length) lineas.auto = { v: 1, p: pa };
+    }
     const pid = (document.getElementById('profActual') || {}).value || null;
     const fila = { fecha: E.fecha, extras: E.extras.trim() || null, notas: E.notas.trim() || null, prueba_nula: E.nula, corte_dolor: E.dolor, permiso_fotos: E.permiso,
       foto_frontal: rutas.frontal, foto_lateral: rutas.lateral, lineas };
@@ -23867,8 +24103,9 @@ async function ofdGuardar(){
     if (E.nuevo) r = await sb('evaluaciones_funcionales', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(Object.assign({ id: E.id, gimnasio_id: gim, alumno_id: aid, profesor_id: pid }, fila)) });
     else r = await sb(`evaluaciones_funcionales?id=eq.${E.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(fila) });
     if (!r || !r.length) throw new Error('No tenés permiso para guardar esta evaluación.');
+    await ofdAportar(E.id, (E.nula || E.dolor) ? null : lineas);   // (v245) aporte anónimo (solo si el admin prendió la calibración compartida)
     await ofdBorrarFotos([E.fotos.frontal.viejo, E.fotos.lateral.viejo]);
-    OFD.sel = E.id; ofdCerrar(); toast('Evaluación funcional guardada ✓');
+    OFD.hist = null; OFD.sel = E.id; ofdCerrar(); toast('Evaluación funcional guardada ✓');
     if (FICHA_ALU && FICHA_ALU.tab === 'ofd') ofdFichaCarga(FICHA_ALU.a, FICHA_TOK);
   }catch(e){
     await ofdBorrarFotos(subidas);
