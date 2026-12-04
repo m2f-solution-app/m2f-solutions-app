@@ -1196,6 +1196,25 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .rfx-foco{ margin-top:14px; background:#f5f2fc; border:1px solid #ddd3f4; border-radius:12px; padding:12px 14px; font-size:13px; color:#2e2250; }
   .rfx-foco ul{ margin:6px 0 0 18px; padding:0; } .rfx-foco li{ margin:3px 0; }
   @media (max-width:560px){ .rfx-medidas{ grid-template-columns:repeat(2,1fr); } }
+  /* (v242) Panel: indicadores/perfiles clickeables, lista en tarjetas cuadradas, Próximos turnos arriba y Alertas abajo */
+  .pp-kpi[role=button]{ transition:.15s; } .pp-kpi[role=button]:hover{ transform:translateY(-2px); border-color:var(--c); box-shadow:0 8px 22px color-mix(in srgb,var(--c) 22%,transparent); }
+  .pp-cards{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
+  .pp-cards > .pp-empty{ grid-column:1/-1; }
+  .pp-card{ aspect-ratio:1/1; background:var(--panel); border:1px solid var(--border); border-top:4px solid var(--c); border-radius:16px; padding:14px 10px 12px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; text-align:center; cursor:pointer; position:relative; transition:.15s; min-width:0; }
+  .pp-card:hover{ transform:translateY(-3px); border-color:var(--c); box-shadow:0 10px 24px color-mix(in srgb,var(--c) 20%,transparent); }
+  .pp-cph{ width:38%; max-width:110px; aspect-ratio:1/1; border-radius:50%; border:3px solid var(--c); background:var(--panel2); display:grid; place-items:center; font-weight:800; font-size:clamp(16px,2.4vw,26px); overflow:hidden; flex:none; }
+  .pp-cph img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .pp-card .nm{ font-weight:700; font-size:15px; line-height:1.15; max-width:100%; overflow-wrap:anywhere; }
+  .pp-card .pc{ font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:99px; background:color-mix(in srgb,var(--c) 20%,var(--panel)); color:color-mix(in srgb,var(--c) 78%,var(--text)); }
+  .pp-card .sb{ font-size:11.5px; color:var(--muted); }
+  .pp-card .al2{ position:absolute; right:9px; top:9px; color:var(--pp-bad); font-weight:800; font-size:13px; }
+  .pp-card .sr{ position:absolute; left:9px; top:9px; color:var(--muted); font-size:11px; border:1px solid var(--border); border-radius:99px; padding:1px 7px; }
+  .pp-card .bt{ font-size:11.5px; border:1px solid var(--border); color:var(--text); background:var(--inset); border-radius:99px; padding:3px 10px; cursor:pointer; font-family:inherit; }
+  .pp-card .bt.w{ border-color:#6b5a1c; color:#ffd23d; background:#2a2412; }
+  .pp-alz{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
+  .pp-alz .pp-al:nth-child(-n+2){ border-top:0; }
+  @media(min-width:901px) and (max-width:1100px){ .pp-cards{ grid-template-columns:repeat(3,minmax(0,1fr)); } }
+  @media(max-width:900px){ .pp-cards{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .pp-alz{ grid-template-columns:1fr; } .pp-alz .pp-al:nth-child(2){ border-top:1px solid var(--border); } }
   .reporte-kpi{
     background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px;
     text-align:center; flex:1; min-width:110px;
@@ -6236,11 +6255,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 241;
+const APP_VERSION = 242;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-03';
+const APP_FECHA = '2026-12-04';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -22884,7 +22903,7 @@ async function ppCarga(silencioso){
       const e = ev[a.id] || null, c = ppCalcPerfil(a.sexo, e && e.sj, e && e.cmj);
       const r = rut[a.id] || null; let sem = null, antig = null;
       if (r && r.fecha_inicio){ sem = Math.max(1, Math.floor((new Date(hoy + 'T00:00:00') - new Date(String(r.fecha_inicio).slice(0, 10) + 'T00:00:00')) / 604800000) + 1); antig = sem; if (r.duracion_semanas) sem = Math.min(sem, r.duracion_semanas); }
-      return { id: a.id, nombre: a.nombre, sexo: a.sexo, nivel: a.nivel, deporte: a.deporte_disciplina, edad: edadDesdeFecha(a.fecha_nacimiento), readapt: ppEsReadapt(tipoNombre[a.tipo_alumno_id]),
+      return { id: a.id, nombre: a.nombre, foto: a.foto_url || null, sexo: a.sexo, nivel: a.nivel, deporte: a.deporte_disciplina, edad: edadDesdeFecha(a.fecha_nacimiento), readapt: ppEsReadapt(tipoNombre[a.tipo_alumno_id]),
         ev: e, t5: t5[a.id] || null, perfil: c.k, why: c.why, rut: r ? { nombre: r.nombre, sem, tot: r.duracion_semanas || null, antig } : null };
     });
     PP.turnos = turnos || [];
@@ -23036,10 +23055,10 @@ function ppHtmlAcc(){
 function ppKpi(ic, c, v, l, go){ return `<div class="pp-kpi" style="--c:${c}${go ? '; cursor:pointer' : ''}" ${go ? `onclick="${go}" role="button" title="Ver quiénes"` : ''}><span class="ic">${ic}</span><div><div class="v">${v}</div><div class="l">${l}${go ? ' ›' : ''}</div></div></div>`; }   // (v236) go = al tocar
 function ppHtmlKpis(){
   const C = ppCortes(), D = PP.deps;
-  return `<div class="pp-kpis">${ppKpi(PP_SVG.users, '#4f86d6', D.length, 'Deportistas activos')}
-    ${ppKpi(PP_SVG.clip, '#e08a3c', D.filter(d => !d.perfil).length, 'Sin evaluación', D.some(d => !d.perfil) ? 'ppAbrirPerfil(null)' : '')}   <!-- (v236) lleva a la lista de los que faltan -->
-    ${ppKpi(`<span style="width:26px;height:26px;display:block;">${PP_ICON.FM}</span>`, '#34a96c', D.filter(ppRutVigente).length, `Con rutina vigente (≤ ${C.rutSem} sem.)`)}
-    ${ppKpi(PP_SVG.sync, '#c9a227', D.filter(ppReeval).length, `Para reevaluación (> ${C.reevDias} días)`)}</div>`;
+  return `<div class="pp-kpis">${ppKpi(PP_SVG.users, '#4f86d6', D.length, 'Deportistas activos', D.length ? "ppAbrirPerfil('ALL')" : '')}
+    ${ppKpi(PP_SVG.clip, '#e08a3c', D.filter(d => !d.perfil).length, 'Sin evaluación', D.some(d => !d.perfil) ? "ppAbrirPerfil('SIN')" : '')}   <!-- (v236) lleva a la lista de los que faltan -->
+    ${ppKpi(`<span style="width:26px;height:26px;display:block;">${PP_ICON.FM}</span>`, '#34a96c', D.filter(ppRutVigente).length, `Con rutina vigente (≤ ${C.rutSem} sem.)`, D.some(ppRutVigente) ? "ppAbrirPerfil('RUT')" : '')}
+    ${ppKpi(PP_SVG.sync, '#c9a227', D.filter(ppReeval).length, `Para reevaluación (> ${C.reevDias} días)`, D.some(ppReeval) ? "ppAbrirPerfil('REEV')" : '')}</div>`;
 }
 // Lista de alertas (se vuelve a pintar sola cuando termina de calcularse la carga de cada deportista)
 function ppAlertasHtml(){
@@ -23049,9 +23068,9 @@ function ppAlertasHtml(){
     .sort((a, b) => Math.max(...b.m.map(z => z.w)) - Math.max(...a.m.map(z => z.w)) || a.d.nombre.localeCompare(b.d.nombre));
   const ver = PP.alertasTodas ? L : L.slice(0, 6);
   let h = '';
-  if (sinEv) h += `<button class="pp-chip warn" style="margin-bottom:8px;" onclick="ppAbrirPerfil(null)">⚠ ${sinEv} sin evaluación · ver quiénes</button>`;
-  h += ver.map(x => `<div class="pp-al" onclick="ppFicha('${x.d.id}')"><span class="pp-dot" style="--c:${x.d.perfil ? PP_PERF[x.d.perfil].c : 'var(--border)'}"></span> <b>${xe(x.d.nombre)}</b>
-      <div style="margin-top:4px; display:flex; gap:4px; flex-wrap:wrap;">${x.m.map(z => `<span class="pp-chip ${z.cl}">${xe(z.t)}</span>`).join('')}</div></div>`).join('');
+  if (sinEv) h += `<button class="pp-chip warn" style="margin-bottom:8px;" onclick="ppAbrirPerfil('SIN')">⚠ ${sinEv} sin evaluación · ver quiénes</button>`;
+  h += '<div class="pp-alz">' + ver.map(x => `<div class="pp-al" onclick="ppFicha('${x.d.id}')"><span class="pp-dot" style="--c:${x.d.perfil ? PP_PERF[x.d.perfil].c : 'var(--border)'}"></span> <b>${xe(x.d.nombre)}</b>
+      <div style="margin-top:4px; display:flex; gap:4px; flex-wrap:wrap;">${x.m.map(z => `<span class="pp-chip ${z.cl}">${xe(z.t)}</span>`).join('')}</div></div>`).join('') + '</div>';
   if (L.length > 6) h += `<button class="pp-chip" style="margin-top:8px;" onclick="PP.alertasTodas=!PP.alertasTodas; ppAlertasRender()">${PP.alertasTodas ? '▾ Ver menos' : '▸ Ver las ' + L.length + ' alertas'}</button>`;
   if (!L.length && !sinEv) h = '<div class="pp-empty">Sin alertas por ahora ✓</div>';
   else if (!L.length) h += '<div class="pp-small pp-muted">Sin otras alertas.</div>';
@@ -23084,10 +23103,10 @@ function ppHtmlPanel(){
       <div class="pp-grid">${ppTarjeta('FM')}${ppTarjeta('POT')}${ppTarjeta('MAN', true)}${ppTarjeta('FR')}${ppTarjeta('FP')}</div>
       <button class="pp-rb" style="--c:${PP_PERF.READ.c}" onclick="ppAbrirPerfil('READ')"><span style="display:flex; align-items:center; gap:10px;"><span style="width:20px;height:20px;display:block;">${PP_ICON.READ}</span>Readaptación deportiva <span class="pp-small" style="font-weight:500; opacity:.8">· se cuenta aparte del perfil</span></span><b>${ppPorPerfil('READ').length}</b></button>
     </section>
-    <section class="pp-box"><h2 style="display:flex; align-items:center; gap:8px;"><span style="width:20px;height:20px;display:block;">${PP_SVG.bell}</span>Alertas</h2><div id="ppAlertasBox">${ppAlertasHtml()}</div></section>
+    <section class="pp-box"><h2>⏱ Próximos turnos <span class="pp-small pp-muted" style="font-weight:500;">en curso + 2 horas</span></h2>${ppVistaTurnos()}</section>
   </div>
   <div style="margin-top:14px;">${ppBannerSinEval()}</div>
-  <section class="pp-box"><h2>⏱ Turnos en curso y próximas 2 horas</h2>${ppVistaTurnos()}</section>`;
+  <section class="pp-box" style="margin-top:14px;"><h2 style="display:flex; align-items:center; gap:8px;"><span style="width:20px;height:20px;display:block;">${PP_SVG.bell}</span>Alertas</h2><div id="ppAlertasBox">${ppAlertasHtml()}</div></section>`;
 }
 function ppHtmlInformes(){
   const q = (PP.f.q || '').toLowerCase();
@@ -23105,8 +23124,27 @@ function ppFilasInformes(q){
     <div class="pp-who"><div class="pp-av">${xe(ppIni(d.nombre))}</div><div><div class="pp-big">${xe(d.nombre)}</div><div class="pp-muted pp-small">${d.perfil ? xe(PP_PERF[d.perfil].n) : 'Sin perfil todavía'}${d.nivel ? ' · ' + xe(d.nivel) : ''}</div></div></div>
     <button class="pp-tg" onclick="abrirReporteAlumno('${d.id}')">📄 Reporte</button></div>`).join('');
 }
+const PP_LISTAS = {
+  ALL:  { n: 'Deportistas activos',  c: '#4f86d6', d: 'Todos los deportistas activos del gimnasio.' },
+  SIN:  { n: 'Sin evaluación',       c: '#e08a3c', d: 'Les falta SJ y CMJ (o el sexo): el perfil se calcula solo cuando los tienen.' },
+  RUT:  { n: 'Con rutina vigente',   c: '#34a96c', d: 'Tienen una rutina activa dentro de los cortes del gimnasio.' },
+  REEV: { n: 'Para reevaluación',    c: '#c9a227', d: 'Pasaron más días que el corte desde su última evaluación.' },
+};
+function ppListaMeta(k){ return PP_PERF[k] ? { n: PP_PERF[k].n, c: PP_PERF[k].c, d: PP_PERF[k].d } : (PP_LISTAS[k] || PP_LISTAS.ALL); }
+function ppListaIcono(k){
+  if (PP_ICON[k]) return `<span style="width:22px; height:22px; display:block;">${PP_ICON[k]}</span>`;
+  if (k === 'RUT') return `<span style="width:22px; height:22px; display:block;">${PP_ICON.FM}</span>`;
+  return `<span style="width:22px; height:22px; display:block;">${k === 'ALL' ? PP_SVG.users : k === 'REEV' ? PP_SVG.sync : PP_SVG.clip}</span>`;
+}
+function ppDeLista(k){
+  if (k === 'ALL') return PP.deps.slice();
+  if (k === 'SIN') return PP.deps.filter(d => !d.perfil);
+  if (k === 'RUT') return PP.deps.filter(ppRutVigente);
+  if (k === 'REEV') return PP.deps.filter(ppReeval);
+  return ppPorPerfil(k);
+}
 function ppListaFiltrada(){
-  let L = PP.k ? ppPorPerfil(PP.k) : PP.deps.filter(d => !d.perfil);
+  let L = ppDeLista(PP.k || 'SIN');
   const f = PP.f;
   if (f.q) L = L.filter(d => d.nombre.toLowerCase().includes(f.q.toLowerCase()));
   if (f.nivel) L = L.filter(d => d.nivel === f.nivel);
@@ -23115,37 +23153,35 @@ function ppListaFiltrada(){
   return L;
 }
 function ppHtmlLista(){
-  const P = PP.k ? PP_PERF[PP.k] : null, total = (PP.k ? ppPorPerfil(PP.k) : PP.deps.filter(d => !d.perfil)).length;
+  const k = PP.k || 'SIN', M = ppListaMeta(k), total = ppDeLista(k).length;
   return `<button class="pp-back" onclick="ppVolver()">← Panel Deportistas</button>
-  <div style="display:flex; align-items:center; gap:10px; font-size:20px; font-weight:800;">${P ? `<span style="width:34px; height:34px; border-radius:10px; display:grid; place-items:center; color:${P.c}; background:color-mix(in srgb,${P.c} 20%,transparent);"><span style="width:22px; height:22px; display:block;">${PP_ICON[PP.k]}</span></span>` : ''}${P ? P.n : 'Deportistas sin evaluar'}</div>
-  <div class="pp-sub">${P ? P.d : 'Les falta SJ y CMJ (o el sexo): el perfil se calcula solo cuando los tienen.'} · ${total} deportistas</div>
+  <div style="display:flex; align-items:center; gap:10px; font-size:20px; font-weight:800;"><span style="width:34px; height:34px; border-radius:10px; display:grid; place-items:center; color:${M.c}; background:color-mix(in srgb,${M.c} 20%,transparent);">${ppListaIcono(k)}</span>${xe(M.n)}</div>
+  <div class="pp-sub">${xe(M.d)} · ${total} ${total === 1 ? 'deportista' : 'deportistas'}</div>
   <div class="pp-tools">
     <input placeholder="🔎 Buscar…" value="${xe(PP.f.q)}" oninput="PP.f.q=this.value; ppRenderLista()">
     <select onchange="PP.f.nivel=this.value; ppRenderLista()"><option value="">Todos los niveles</option>${PANEL_NIVELES.map(n => `<option ${PP.f.nivel === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <button class="pp-tg ${PP.f.alert ? 'on' : ''}" onclick="PP.f.alert=!PP.f.alert; ppRender()">⚠ Solo con alertas</button>
     <button class="pp-tg ${PP.f.sinrut ? 'on' : ''}" onclick="PP.f.sinrut=!PP.f.sinrut; ppRender()">∅ Sin rutina</button>
-  </div><div id="ppLista">${ppFilas(ppListaFiltrada())}</div>`;
+  </div><div id="ppLista" class="pp-cards">${ppFilas(ppListaFiltrada())}</div>`;
 }
 function ppRenderLista(){ const e = document.getElementById('ppLista'); if (e) e.innerHTML = ppFilas(ppListaFiltrada()); }
+// (v242) tarjetas cuadradas: foto (o iniciales), nombre y perfil
 function ppFilas(L){
   if (!L.length) return '<div class="pp-empty">Nadie coincide con los filtros.</div>';
   return L.map(d => {
-    const col = d.perfil ? PP_PERF[d.perfil].c : 'var(--border)', ie = d.ev ? (d.ev.cmj - d.ev.sj) / d.ev.sj * 100 : null, a = ppAsim(d.t5);
-    const as = a == null ? null : (a >= PANEL_CORTES_DEF.asim.alta ? 'bad' : a >= PANEL_CORTES_DEF.asim.mod ? 'warn' : 'ok');
-    const f = x => x ? String(x).split('-').reverse().join('/') : '';
-    return `<div class="pp-alu" style="--c:${col}" onclick="ppFicha('${d.id}')">
-      <div class="pp-who"><div class="pp-av">${xe(ppIni(d.nombre))}</div><div><div class="pp-big">${xe(d.nombre)}</div>
-        <div class="pp-muted pp-small">${d.edad != null ? d.edad + ' años' : 'edad s/d'}${d.deporte ? ' · ' + xe(d.deporte) : ''}</div>
-        <span class="pp-chip" style="margin-top:4px">${d.nivel ? xe(d.nivel) : 'Sin nivel'}</span>${d.readapt ? ' <span class="pp-chip bad" style="margin-top:4px">Readaptación</span>' : ''}</div></div>
-      <div><div class="pp-lab">Última evaluación</div>${d.ev ? `<div class="pp-big">SJ ${ppFx(d.ev.sj)} · CMJ ${ppFx(d.ev.cmj)} cm</div><div class="pp-muted pp-small">IE ${ppFx(ie)} % · ${f(d.ev.f)}</div>` : '<div class="pp-empty pp-small">Sin SJ / CMJ</div>'}
-        ${d.t5 ? `<div class="pp-small" style="margin-top:3px">5-0-5: ${ppFx(d.t5.l, 2)} / ${ppFx(d.t5.r, 2)} s <span class="pp-chip ${as}">${ppFx(a)} %</span></div>` : ''}
-        ${!d.perfil && d.ev ? `<div class="pp-small" style="margin-top:3px; color:var(--pp-warn);">${xe(d.why)}</div>` : ''}
-        ${!d.perfil ? `<div style="margin-top:6px;"><button class="pp-tg" onclick="event.stopPropagation(); ppCargaRapida('${d.id}')">⚡ Cargar SJ / CMJ</button></div>` : ''}</div>
-      <div><div class="pp-lab">Rutina</div>${d.rut ? `<div class="pp-big pp-small">${xe(d.rut.nombre)}</div>${d.rut.sem ? `<div class="pp-muted pp-small">Semana ${d.rut.sem}${d.rut.tot ? ' de ' + d.rut.tot : ''}</div>` : ''}<div style="margin-top:6px;"><button class="pp-tg" onclick="event.stopPropagation(); ppAsignarRutina('${d.id}')">↻ Cambiar rutina</button></div>` : '<span class="pp-chip warn">∅ Sin rutina asignada</span><div style="margin-top:6px;"><button class="pp-tg" onclick="event.stopPropagation(); ppAsignarRutina(\'' + d.id + '\')">＋ Asignar rutina</button></div>'}</div>
+    const col = d.perfil ? PP_PERF[d.perfil].c : '#ffd23d', al = ppAlertas(d), ini = xe(ppIni(d.nombre));
+    const foto = d.foto ? `<img src="${xe(d.foto)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${ini}'))">` : ini;
+    return `<div class="pp-card" style="--c:${col}" onclick="ppFicha('${d.id}')" title="${xe(d.nombre)}">
+      ${al ? '<span class="al2" title="Tiene alertas">⚠</span>' : ''}${d.rut ? '' : '<span class="sr">∅ sin rutina</span>'}
+      <div class="pp-cph">${foto}</div>
+      <div class="nm">${xe(d.nombre)}</div>
+      ${d.perfil ? `<span class="pc">${xe(PP_PERF[d.perfil].n)}</span>` : `<button class="bt w" title="${xe(d.why || '')}" onclick="event.stopPropagation(); ppCargaRapida('${d.id}')">⚡ Cargar SJ / CMJ</button>`}
+      <div class="sb">${d.nivel ? xe(d.nivel) : 'Sin nivel'}${d.readapt ? ' · Readaptación' : ''}</div>
+      ${d.rut ? '' : `<button class="bt" onclick="event.stopPropagation(); ppAsignarRutina('${d.id}')">＋ Asignar rutina</button>`}
     </div>`;
   }).join('');
 }
-function ppAbrirPerfil(k){ PP.vista = 'lista'; PP.k = k; PP.f = { q: '', nivel: '', alert: false, sinrut: false }; ppRender(); }
+function ppAbrirPerfil(k){ PP.vista = 'lista'; PP.k = k || 'SIN'; PP.f = { q: '', nivel: '', alert: false, sinrut: false }; ppRender(); }
 function ppVolver(){ PP.vista = 'panel'; PP.k = null; ppRender(); }
 function ppFicha(id){ try{ abrirFichaAlumno(id, 'dep'); }catch(e){ toast('No se pudo abrir la ficha.', true); } }
 
