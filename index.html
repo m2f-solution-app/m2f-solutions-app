@@ -6278,7 +6278,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 245;
+const APP_VERSION = 246;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -24069,6 +24069,25 @@ function ofdStageInit(){
   };
   st.onpointerup = st.onpointercancel = () => { drag = null; };
 }
+// (v246) Sets ya cargados: al guardar, el detector mide EN SILENCIO las fotos y registra su sugerencia al lado de lo que el profe ya calificó.
+// No cambia nada de lo que ve o carga el profe: ni SÍ/NO, ni líneas, ni pide confirmar. Si el detector no puede cargar, se guarda igual.
+async function ofdRegistroSilencioso(E){
+  try{
+    const pend = ['frontal', 'lateral'].filter(k => E.fotos[k].url && OFD_PUNTOS.some(p => OFD_VISTA[p.k] === k && !E.auto[p.k]
+      && !(E.autoPrev && E.autoPrev.p && E.autoPrev.p[p.k] && E.autoPrev.p[p.k].m != null) && E[p.k] != null));
+    if (!pend.length) return;
+    const lim = new Promise((res, rej) => setTimeout(() => rej(new Error('tiempo')), 25000));
+    await Promise.race([(async () => {
+      const pl = await ofdPoseCargar(); await ofdHistCargar().catch(() => {}); const U = ofdUmbrales();
+      for (const k of pend){
+        const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('foto')); i.src = E.fotos[k].url; });
+        const r = pl.detect(img), lm = r && r.landmarks && r.landmarks[0]; if (!lm) continue;
+        const an = ofdAnalizar(k, lm, img.naturalWidth, img.naturalHeight, U);
+        OFD_PUNTOS.filter(p => OFD_VISTA[p.k] === k).forEach(p => { const x = an.pts[p.k]; if (x && x.m != null && E[p.k] != null && !E.auto[p.k]){ x.pend = false; E.auto[p.k] = x; } });
+      }
+    })(), lim]);
+  }catch(e){ /* sin detector o sin internet: se guarda igual, sin registro */ }
+}
 async function ofdGuardar(){
   const E = OFD.ed; if (!E) return; ofdEdSync();
   if (!E.fecha){ toast('Poné la fecha.', true); return; }
@@ -24077,6 +24096,7 @@ async function ofdGuardar(){
   if (!E.nula && !E.dolor && OFD_PUNTOS.some(p => E[p.k] == null)){ toast('Calificá los 6 puntos (SÍ/NO) o marcá prueba nula / corte por dolor.', true); return; }
   if (ofdPendN()){ toast('Confirmá las sugerencias del detector: tocá SÍ/NO en cada punto o “Confirmar las sugerencias”.', true); return; }   // (v244)
   const btn = document.getElementById('ofdGuardar'); if (btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
+  if (!E.nuevo && panelOn() && !E.nula && !E.dolor) await ofdRegistroSilencioso(E);   // (v246)
   const gim = PERFIL_ACTUAL.gimnasio_id, aid = OFD.aid, subidas = [];
   try{
     const rutas = {}, lineas = {}, r4 = v => Math.round(v * 10000) / 10000;
