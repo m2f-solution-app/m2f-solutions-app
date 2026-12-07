@@ -557,6 +557,24 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   button.tf-h small{ font-size:11.5px; font-weight:500; opacity:.75; }
   button.tf-h.on{ border-color:var(--accent); background:rgba(255,122,48,.16); box-shadow:0 0 0 1px var(--accent) inset; }
   button.tf-h:disabled{ opacity:.4; cursor:not-allowed; }
+  /* (v248) Calendario del mes del alumno */
+  .cmm-nav{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 0; }
+  .cmm-nav b{ font-size:15px; text-transform:capitalize; }
+  button.cmm-n{ background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:10px; padding:6px 14px; width:auto; font-size:15px; }
+  .cmm-row{ display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:var(--panel2); margin-top:6px; }
+  .cmm-row.op{ cursor:pointer; }
+  .cmm-row.sel{ border-color:var(--accent); }
+  .cmm-row.pasado{ opacity:.6; }
+  .cmm-f{ min-width:78px; font-weight:800; font-size:14px; }
+  .cmm-m{ flex:1; min-width:0; font-size:13.5px; }
+  .cmm-m small{ display:block; color:var(--muted); font-size:12px; }
+  .cmm-b{ font-size:12px; font-weight:700; padding:3px 9px; border-radius:999px; border:1px solid var(--border); white-space:nowrap; }
+  .cmm-b.ok{ border-color:var(--accent2); color:var(--accent2-text); }
+  .cmm-b.mal{ border-color:var(--danger); color:var(--danger-text); }
+  .cmm-b.av{ border-color:var(--warn); color:var(--warn-text); }
+  .cmm-b.mov{ border-color:var(--accent); color:var(--accent-text); }
+  .cmm-acc{ border:1px solid var(--accent); border-radius:12px; padding:12px; margin-top:4px; background:var(--panel); }
+  .cmm-dias-chips{ display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; }
   .srv-pros{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:6px; margin-top:4px; }
   .field .srv-pro{ display:flex; align-items:center; gap:8px; font-size:14px; padding:6px 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel2); cursor:pointer; color:var(--text); text-transform:none; letter-spacing:0; font-weight:500; }
   .srv-pro input{ width:auto; margin:0; }
@@ -6303,7 +6321,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 247;
+const APP_VERSION = 248;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -16620,8 +16638,8 @@ function cmTurnosBloque(a){
 // (v247) Pestaña propia "📌 Turnos fijos" en la ficha del alumno (antes iba dentro de Datos)
 function cmTurnosTab(a){
   if (!cmOn()) return '<div class="muted">Esta función no está activa en tu gimnasio.</div>';
-  setTimeout(() => { try{ cmTurnosCargar(a.id, a.plan_id); cmSaldoCargar(a.id); }catch(e){} }, 30);
-  return `<div id="cmTurnosBox${a.id}" class="muted">Cargando…</div><div id="cmSaldoBox${a.id}"></div>`;
+  setTimeout(() => { try{ cmTurnosCargar(a.id, a.plan_id); cmMesCargar(a.id); cmSaldoCargar(a.id); }catch(e){} }, 30);
+  return `<div id="cmTurnosBox${a.id}" class="muted">Cargando…</div><div id="cmMesBox${a.id}"></div><div id="cmSaldoBox${a.id}"></div>`;   // (v248) calendario del mes
 }
 async function cmTurnosCargar(id, planId){
   const box = document.getElementById('cmTurnosBox' + id); if (!box) return;
@@ -16698,6 +16716,7 @@ async function cmTurnosGuardar(forzar){
     if (r && r.ok === false){ E.conf = r.conflictos || []; cmTurnosEditorPintar(); CM.busy = false; return; }
     toast('Turnos guardados ✓ · ' + cmResumenTxt(r && r.resumen) + (r && r.forzado ? ' (con sobrecupo)' : ''));
     const id = E.id, pid = E.planId; CM.edit = null; CM.busy = false;
+    try{ cmMesCargar(id); }catch(e){}   // (v248)
     await cmTurnosCargar(id, pid);
   }catch(e){ toast('Error: ' + extraerMensajeError(e), true); CM.busy = false; }
 }
@@ -16872,6 +16891,104 @@ async function cmRepElegir(alumnoId, claseId, fecha, hostId, forzar){
     cmPendCargar(); cmSaldoRefrescar();
   }catch(e){ CM.busy = false; toast('No se pudo reprogramar: ' + extraerMensajeError(e), true); }
 }
+// ---------- (v248) Calendario del mes: ver las fechas del alumno, mover una fecha puntual o cancelarla ----------
+// SQL: v248-cm-mover.sql (cm_mes, cm_mover, cm_cancelar_fecha). Sin ese SQL el bloque no aparece. Mover = libera el lugar y reserva el nuevo
+// en un solo paso, cuenta como la misma clase del mes (no descuenta ni deja crédito). Solo dentro del mismo mes.
+CM.mes = CM.mes || {};
+function cmMesDesplaza(ini, n){ const d = new Date(ini + 'T12:00:00'); d.setDate(1); d.setMonth(d.getMonth() + n); return fechaLocalISO(d); }
+async function cmMesCargar(id, mes){
+  const box = document.getElementById('cmMesBox' + id); if (!box) return;
+  const S = CM.mes[id] = Object.assign(CM.mes[id] || {}, { mes: mes || (CM.mes[id] && CM.mes[id].mes) || cmMesIni(0), acc: null });
+  try{
+    const r = await sb('rpc/cm_mes', { method: 'POST', body: JSON.stringify({ p_alumno_id: id, p_mes: S.mes }) });
+    if (!document.getElementById('cmMesBox' + id)) return;
+    S.items = (r && r.items) || []; S.hoy = (r && r.hoy) || cmHoy();
+    cmMesPintar(id);
+  }catch(e){
+    const b = document.getElementById('cmMesBox' + id); if (!b) return;
+    b.innerHTML = rcFaltaSql(e) ? '' : '<div class="x-sec" style="margin-top:14px;">📅 Calendario del mes</div><div class="muted">No se pudo cargar el calendario: ' + xe(extraerMensajeError(e)) + '</div>';
+  }
+}
+function cmMesPintar(id){
+  const box = document.getElementById('cmMesBox' + id), S = CM.mes[id]; if (!box || !S) return;
+  const op = cmPuedeOperar(), its = S.items || [];
+  const ST = { reservada: ['Reservada', 'ok'], asistio: ['✔ Asistió', 'ok'], ausente: ['✗ Ausente', 'mal'], cancelada: ['Cancelada', 'av'], movida: ['↔ Movida', 'mov'], feriado: ['Feriado', 'av'], suspendida: ['Clase suspendida', 'av'], sin_cupo: ['Sin cupo', 'mal'] };
+  const n = k => its.filter(x => x.estado === k).length;
+  const resumen = [n('reservada') + ' reservadas', n('asistio') ? n('asistio') + ' asistió' : '', n('ausente') ? n('ausente') + ' ausente' : '', n('movida') ? n('movida') + ' movidas' : '', n('cancelada') ? n('cancelada') + ' canceladas' : ''].filter(Boolean).join(' · ');
+  const rows = its.map((x, i) => {
+    const st = ST[x.estado] || [x.estado, ''], pasado = x.fecha < S.hoy, puede = op && x.puede === true;
+    const sub = x.estado === 'movida' ? '→ ' + xe(cmDiaTxt(x.a)) + (x.a_inicio ? ' ' + xe(x.a_inicio) : '') + (x.a_clase ? ' · ' + xe(x.a_clase) : '')
+      : x.desde ? (x.desde_origen === 'cancelacion' ? 'Movida desde ' : 'Recuperada de ') + xe(cmDiaTxt(x.desde))
+      : x.fija ? 'Turno fijo' : 'Clase suelta';
+    const acc = S.acc === i ? `<div class="cmm-acc"><div class="x-btns" style="margin-top:0;"><button type="button" onclick="cmMesMoverAbrir('${id}', ${i})">↔️ Mover a otro día u horario</button><button type="button" class="ghost" style="color:var(--danger-text);" onclick="cmMesCancelar('${id}', ${i})">🗑️ Cancelar esta fecha</button><button type="button" class="ghost" onclick="cmMesAcc('${id}', ${i})">Cerrar</button></div><div id="cmMesMov${id}"></div></div>` : '';
+    return `<div class="cmm-row ${puede ? 'op' : ''} ${S.acc === i ? 'sel' : ''} ${pasado ? 'pasado' : ''}" ${puede ? `onclick="cmMesAcc('${id}', ${i})"` : ''}><div class="cmm-f">${xe(cmDiaTxt(x.fecha))}</div><div class="cmm-m"><b>${xe(x.inicio)}–${xe(x.fin)}</b> · ${xe(x.clase)}<small>${sub}</small></div><span class="cmm-b ${st[1]}">${xe(st[0])}</span></div>${acc}`;
+  }).join('');
+  box.innerHTML = `<div class="x-sec" style="margin-top:14px;">📅 Calendario del mes</div>
+    <div class="cmm-nav"><button type="button" class="cmm-n" aria-label="Mes anterior" onclick="cmMesNav('${id}', -1)">‹</button><b>${xe(cmMesNombre(S.mes))}</b><button type="button" class="cmm-n" aria-label="Mes siguiente" onclick="cmMesNav('${id}', 1)">›</button></div>
+    <div class="x-sub">${xe(resumen)}${op ? ' · Tocá una fecha para moverla o cancelarla.' : ''}</div>${rows || '<div class="muted" style="margin-top:8px;">No hay clases reservadas en este mes.</div>'}`;
+}
+function cmMesNav(id, n){ const S = CM.mes[id]; if (!S) return; cmMesCargar(id, cmMesDesplaza(S.mes, n)); }
+function cmMesAcc(id, i){ const S = CM.mes[id]; if (!S) return; S.acc = (S.acc === i) ? null : i; cmMesPintar(id); }
+async function cmMesMoverAbrir(id, i){
+  const S = CM.mes[id], x = S && S.items[i], h = document.getElementById('cmMesMov' + id); if (!x || !h) return;
+  if (h.dataset.open === '1'){ h.dataset.open = ''; h.innerHTML = ''; return; }
+  h.dataset.open = '1'; h.innerHTML = '<div class="muted" style="padding:8px 0;">Buscando horarios con lugar…</div>';
+  try{
+    const fin = cmFinMes(S.mes), desde = S.mes > S.hoy ? S.mes : S.hoy;
+    const D = await cmRepDatos(id, desde, fin);
+    S.cl = D.cl; S.D = D; S.dias = [];
+    for (let d = desde; d <= fin; d = cmSumaDias(d, 1)){
+      if (D.nofer.has(d)) continue;
+      const dow = (new Date(d + 'T12:00:00').getDay() + 6) % 7;
+      if (D.cl.some(c => c.cupo != null && (c.dias || []).includes(dow))) S.dias.push(d);
+    }
+    S.movDia = S.dias.includes(x.fecha) ? x.fecha : (S.dias[0] || null);
+    cmMesMovPintar(id, i);
+  }catch(e){ h.dataset.open = ''; h.innerHTML = '<div class="muted">No se pudieron cargar los horarios: ' + xe(extraerMensajeError(e)) + '</div>'; }
+}
+function cmMesMovDia(id, i, d){ const S = CM.mes[id]; if (!S) return; S.movDia = d; cmMesMovPintar(id, i); }
+function cmMesMovPintar(id, i){
+  const S = CM.mes[id], x = S && S.items[i], h = document.getElementById('cmMesMov' + id), D = S && S.D; if (!x || !h || !D) return;
+  if (!S.dias.length){ h.innerHTML = '<div class="muted" style="margin-top:8px;">No hay horarios en lo que queda del mes.</div>'; return; }
+  const d = S.movDia, dow = (new Date(d + 'T12:00:00').getDay() + 6) % 7;
+  const ops = D.cl.filter(c => c.cupo != null && (c.dias || []).includes(dow)).sort((p, q) => cmHora(p.hora_inicio).localeCompare(cmHora(q.hora_inicio)));
+  const chips = S.dias.map(f => `<button type="button" class="srv-chip ${f === d ? 'on' : ''}" onclick="cmMesMovDia('${id}', ${i}, '${f}')">${xe(cmDiaTxt(f).replace(/\/\d\d$/, ''))}</button>`).join('');
+  const btns = ops.map(c => {
+    const o = D.ocu[c.id + '|' + d] || {}, nn = Number(o.anotados || 0), lib = c.cupo - nn;
+    const yaEsta = !!(o.mi_estado && o.mi_estado !== 'cancelado'), esOrigen = (c.id === x.clase_id && d === x.fecha);
+    return `<button type="button" class="tf-h" ${yaEsta || esOrigen ? 'disabled' : ''} onclick="cmMesMover('${id}', ${i}, '${c.id}', '${d}')"><span>${xe(cmHora(c.hora_inicio))}–${xe(cmHora(c.hora_fin))}</span><small>${xe(c.nombre)}</small><small>${esOrigen ? 'horario actual' : yaEsta ? 'ya anotado' : lib <= 0 ? 'Lleno ' + nn + '/' + c.cupo : lib + ' libre' + (lib === 1 ? '' : 's')}</small></button>`;
+  }).join('');
+  h.innerHTML = `<div class="x-sub" style="margin-top:10px;"><b>Elegí el nuevo día y horario</b> (hasta fin de mes). Se libera el actual y cuenta como la misma clase.</div>
+    <div class="srv-chips cmm-dias-chips" style="margin-top:8px;">${chips}</div><div class="tf-horas" style="margin-top:10px;">${btns}</div>`;
+}
+function cmMesRefrescarTodo(id){ cmMesCargar(id); cmSaldoRefrescar(); try{ cmTurnosCargar(id); }catch(e){} }
+async function cmMesMover(id, i, claseD, fechaD, forzar){
+  const S = CM.mes[id], x = S && S.items[i]; if (!x || CM.busy) return;
+  const c = (S.cl || []).find(q => q.id === claseD);
+  if (!forzar && !confirm(`¿Mover ${cmDiaTxt(x.fecha)} ${x.inicio} (${x.clase}) a ${cmDiaTxt(fechaD)}${c ? ' ' + cmHora(c.hora_inicio) + ' (' + c.nombre + ')' : ''}?`)) return;
+  CM.busy = true;
+  try{
+    const r = await sb('rpc/cm_mover', { method: 'POST', body: JSON.stringify({ p_alumno_id: id, p_clase_origen: x.clase_id, p_fecha_origen: x.fecha, p_clase_destino: claseD, p_fecha_destino: fechaD, p_forzar: !!forzar }) });
+    CM.busy = false;
+    if (r && r.ok === false && r.sin_cupo){
+      if (confirm(`Esa clase está llena (${r.anotados}/${r.cupo}). ¿Moverlo igual como sobrecupo?`)) return cmMesMover(id, i, claseD, fechaD, true);
+      return;
+    }
+    toast('Turno movido ✓' + (r && r.forzado ? ' (con sobrecupo)' : ''));
+    cmMesRefrescarTodo(id);
+  }catch(e){ CM.busy = false; toast('No se pudo mover: ' + extraerMensajeError(e), true); }
+}
+async function cmMesCancelar(id, i){
+  const S = CM.mes[id], x = S && S.items[i]; if (!x || CM.busy) return;
+  if (!confirm(`¿Cancelar ${cmDiaTxt(x.fecha)} ${x.inicio} (${x.clase})? ${x.fija ? 'Queda una clase para recuperar hasta fin de mes.' : ''}`)) return;
+  CM.busy = true;
+  try{
+    const r = await sb('rpc/cm_cancelar_fecha', { method: 'POST', body: JSON.stringify({ p_alumno_id: id, p_clase_id: x.clase_id, p_fecha: x.fecha }) });
+    CM.busy = false;
+    toast('Fecha cancelada ✓' + (r && r.credito ? ' · queda una clase para recuperar' : ''));
+    cmMesRefrescarTodo(id);
+  }catch(e){ CM.busy = false; toast('No se pudo cancelar: ' + extraerMensajeError(e), true); }
+}
 // ----- Saldo del mes en la ficha del alumno -----
 async function cmSaldoCargar(id){
   const box = document.getElementById('cmSaldoBox' + id); if (!box) return;
@@ -16939,8 +17056,8 @@ async function cmRepDatos(alumnoId, desde, hasta){
 function rcCmBloque(f){
   if (!cmOn() || !cmPuedeOperar() || !f || !f.alumno_id) return '';
   const id = f.alumno_id;
-  setTimeout(() => { try{ cmTurnosCargar(id, null); cmSaldoCargar(id); }catch(e){} }, 30);
-  return `<h2 style="margin:18px 0 4px;">📌 Cuota mensual</h2><div id="cmTurnosBox${id}" class="muted">Cargando…</div><div id="cmSaldoBox${id}"></div>
+  setTimeout(() => { try{ cmTurnosCargar(id, null); cmMesCargar(id); cmSaldoCargar(id); }catch(e){} }, 30);
+  return `<h2 style="margin:18px 0 4px;">📌 Cuota mensual</h2><div id="cmTurnosBox${id}" class="muted">Cargando…</div><div id="cmMesBox${id}"></div><div id="cmSaldoBox${id}"></div>
     ${cmPuedeCobrar() ? `<button class="secondary rc-wide" style="margin-top:10px;" onclick="rcCmCobroAbrir('${id}')">💰 Cobrar cuota</button><div id="rcCmCobro${id}"></div>` : ''}`;
 }
 function rcCmPendHtml(){
