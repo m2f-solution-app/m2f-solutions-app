@@ -532,6 +532,31 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   button.srv-chip{ background:var(--panel2); border:1px solid var(--border); color:var(--muted); border-radius:999px; padding:8px 14px; font-size:13.5px; white-space:nowrap; width:auto; }
   button.srv-chip small{ opacity:.75; margin-left:4px; }
   button.srv-chip.on{ border-color:var(--accent); color:var(--text); font-weight:700; background:rgba(255,122,48,.12); }
+  /* (v247) Turnos fijos: un desplegable por día con botones de hora */
+  .tf-top{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:4px 0 6px; }
+  .tf-cont{ font-weight:800; font-size:13.5px; padding:4px 12px; border-radius:999px; border:1px solid var(--border); background:var(--panel2); }
+  .tf-cont.ok{ border-color:var(--accent2); color:var(--accent2-text); }
+  .tf-cont.mal{ border-color:var(--danger); color:var(--danger-text); }
+  .tf-res{ display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 4px; }
+  button.tf-x{ background:rgba(255,122,48,.12); border:1px solid var(--accent); color:var(--text); border-radius:999px; padding:6px 12px; font-size:13px; font-weight:700; width:auto; white-space:nowrap; }
+  button.tf-x span{ opacity:.7; margin-left:6px; }
+  .tf-dia{ border:1px solid var(--border); border-radius:14px; background:var(--panel2); margin-top:8px; overflow:hidden; }
+  .tf-dh{ display:flex; align-items:center; gap:10px; padding:13px 14px; cursor:pointer; user-select:none; }
+  .tf-dh b{ font-size:15px; min-width:86px; }
+  .tf-sel{ flex:1; display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; font-size:12.5px; }
+  .tf-sel .muted{ font-size:12.5px; }
+  .tf-badge{ background:rgba(255,122,48,.15); border:1px solid var(--accent); border-radius:999px; padding:2px 10px; font-weight:700; }
+  .tf-fl{ color:var(--muted); transition:transform .15s; }
+  .tf-dia.open .tf-fl{ transform:rotate(180deg); }
+  .tf-dia.tiene{ border-color:var(--accent); }
+  .tf-db{ display:none; padding:2px 14px 14px; border-top:1px solid var(--border); }
+  .tf-dia.open .tf-db{ display:block; }
+  .tf-act{ font-size:12px; text-transform:uppercase; letter-spacing:.3px; color:var(--muted); margin:12px 0 6px; font-weight:800; }
+  .tf-horas{ display:grid; grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:8px; }
+  button.tf-h{ background:var(--panel); border:1px solid var(--border); color:var(--text); border-radius:12px; padding:9px 6px; width:auto; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:14px; font-weight:700; }
+  button.tf-h small{ font-size:11.5px; font-weight:500; opacity:.75; }
+  button.tf-h.on{ border-color:var(--accent); background:rgba(255,122,48,.16); box-shadow:0 0 0 1px var(--accent) inset; }
+  button.tf-h:disabled{ opacity:.4; cursor:not-allowed; }
   .srv-pros{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:6px; margin-top:4px; }
   .field .srv-pro{ display:flex; align-items:center; gap:8px; font-size:14px; padding:6px 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel2); cursor:pointer; color:var(--text); text-transform:none; letter-spacing:0; font-weight:500; }
   .srv-pro input{ width:auto; margin:0; }
@@ -6278,7 +6303,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 246;
+const APP_VERSION = 247;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -16592,6 +16617,12 @@ function cmTurnosBloque(a){
   setTimeout(() => { try{ cmTurnosCargar(a.id, a.plan_id); cmSaldoCargar(a.id); }catch(e){} }, 30);
   return `<div class="x-sec">📌 Turnos fijos</div><div id="cmTurnosBox${a.id}" class="muted">Cargando…</div><div id="cmSaldoBox${a.id}"></div>`;
 }
+// (v247) Pestaña propia "📌 Turnos fijos" en la ficha del alumno (antes iba dentro de Datos)
+function cmTurnosTab(a){
+  if (!cmOn()) return '<div class="muted">Esta función no está activa en tu gimnasio.</div>';
+  setTimeout(() => { try{ cmTurnosCargar(a.id, a.plan_id); cmSaldoCargar(a.id); }catch(e){} }, 30);
+  return `<div id="cmTurnosBox${a.id}" class="muted">Cargando…</div><div id="cmSaldoBox${a.id}"></div>`;
+}
 async function cmTurnosCargar(id, planId){
   const box = document.getElementById('cmTurnosBox' + id); if (!box) return;
   try{
@@ -16599,7 +16630,7 @@ async function cmTurnosCargar(id, planId){
     const t = (L.t || []).slice().sort((p, q) => p.dia - q.dia || cmHora(p.clases && p.clases.hora_inicio).localeCompare(cmHora(q.clases && q.clases.hora_inicio)));
     const cnt = L.cnt || {};
     box.className = '';
-    box.innerHTML = (t.length ? `<div class="srv-chips" style="margin-bottom:8px;">${t.map(x => `<span class="srv-chip">${xe(CM_DIAS[x.dia].slice(0, 3))} ${xe(cmHora(x.clases && x.clases.hora_inicio))} · ${xe((x.clases && x.clases.nombre) || 'Clase')}</span>`).join('')}</div>
+    box.innerHTML = (t.length ? `<div class="srv-chips" style="margin-bottom:8px;">${t.map(x => `<span class="srv-chip">${xe(CM_DIAS[x.dia].slice(0, 3))} ${xe(cmHora(x.clases && x.clases.hora_inicio))}${x.clases && x.clases.hora_fin ? '–' + xe(cmHora(x.clases.hora_fin)) : ''} · ${xe((x.clases && x.clases.nombre) || 'Clase')}</span>`).join('')}</div>
       <div class="x-sub">Desde hoy: ${cnt.anotado || 0} reservadas${cnt.feriado ? ' · ' + cnt.feriado + ' en feriado' : ''}${cnt.suspendida ? ' · ' + cnt.suspendida + ' con clase suspendida' : ''}${cnt.sin_cupo ? ' · <b style="color:var(--danger-text);">' + cnt.sin_cupo + ' sin cupo</b>' : ''}.${pl && pl.dias_por_semana ? ' Plan: ' + pl.dias_por_semana + ' por semana.' : ''}</div>`
       : `<div class="muted" style="margin-bottom:8px;">Todavía no tiene turnos fijos.${L.puede ? ' Al definirlos se reserva solo su lugar todo el mes.' : ''}</div>`)
       + (L.puede ? `<div class="x-btns" style="margin-top:8px;"><button class="ghost" onclick="cmTurnosEditar('${id}', '${planId || ''}')">✏️ ${t.length ? 'Cambiar turnos fijos' : 'Definir turnos fijos'}</button>${t.length ? `<button class="ghost" onclick="cmLiberar('${id}')">🗑️ Liberar lugares</button>` : ''}</div>` : '');
@@ -16612,27 +16643,45 @@ async function cmTurnosEditar(id, planId){
     const [cl, L] = await Promise.all([cmClasesLista(), cmTurnosLeer(id, planId)]);
     const pl = L.pl;
     CM.edit = { id, planId: L.planId || planId, clases: cl || [], sel: new Set((L.t || []).map(x => x.clase_id + '|' + x.dia)), max: pl && pl.dias_por_semana ? pl.dias_por_semana : null, conf: null };
+    CM.edit.ab = new Set(Array.from(CM.edit.sel).map(k => parseInt(k.split('|')[1], 10)));   // (v247) abre los días que ya tienen turno
+    if (!CM.edit.ab.size){ const p = [0, 1, 2, 3, 4, 5, 6].find(d => CM.edit.clases.some(c => (c.dias || []).includes(d))); if (p != null) CM.edit.ab.add(p); }
     cmTurnosEditorPintar();
   }catch(e){ box.textContent = 'No se pudieron cargar las clases.'; }
 }
 function cmTurnosEditorPintar(){
   const E = CM.edit; if (!E) return;
   const box = document.getElementById('cmTurnosBox' + E.id); if (!box) return;
+  E.ab = E.ab || new Set();
+  const porId = {}; E.clases.forEach(c => { porId[c.id] = c; });
+  const hh = c => cmHora(c.hora_inicio) + '–' + cmHora(c.hora_fin);
   const dias = [0, 1, 2, 3, 4, 5, 6].map(d => {
     const cs = E.clases.filter(c => (c.dias || []).includes(d)).sort((p, q) => cmHora(p.hora_inicio).localeCompare(cmHora(q.hora_inicio)));
     if (!cs.length) return '';
-    return `<div style="margin-top:8px;"><b>${CM_DIAS[d]}</b>${cs.map(c => {
-      const k = c.id + '|' + d, sinCupo = c.cupo == null;
-      return `<label class="promo-opt"><input type="checkbox" ${E.sel.has(k) ? 'checked' : ''} ${sinCupo ? 'disabled' : ''} onchange="cmTurnoTilde('${c.id}', ${d}, this.checked)"><span><b>${xe(cmHora(c.hora_inicio))}–${xe(cmHora(c.hora_fin))} · ${xe(c.nombre)}</b><small>${sinCupo ? 'Sin cupo cargado: no admite reservas' : 'Cupo ' + c.cupo}</small></span></label>`;
-    }).join('')}</div>`;
+    const elegidas = cs.filter(c => E.sel.has(c.id + '|' + d));
+    const grupos = []; cs.forEach(c => { let g = grupos.find(x => x.n === c.nombre); if (!g){ g = { n: c.nombre, l: [] }; grupos.push(g); } g.l.push(c); });
+    const cab = elegidas.length ? elegidas.map(c => `<span class="tf-badge">${xe(cmHora(c.hora_inicio))}–${xe(cmHora(c.hora_fin))}${grupos.length > 1 ? ' · ' + xe(c.nombre) : ''}</span>`).join('') : '<span class="muted">Sin turno</span>';
+    const cuerpo = grupos.map(g => `${grupos.length > 1 || g.n ? `<div class="tf-act">${xe(g.n || 'Clase')}</div>` : ''}<div class="tf-horas">${g.l.map(c => {
+      const sinCupo = c.cupo == null, on = E.sel.has(c.id + '|' + d);
+      return `<button type="button" class="tf-h ${on ? 'on' : ''}" ${sinCupo ? 'disabled' : ''} aria-pressed="${on}" onclick="cmTurnoTilde('${c.id}', ${d}, ${!on})"><span>${on ? '✓ ' : ''}${xe(hh(c))}</span><small>${sinCupo ? 'Sin cupo cargado' : 'Cupo ' + xe(c.cupo)}</small></button>`;
+    }).join('')}</div>`).join('');
+    return `<div class="tf-dia ${E.ab.has(d) ? 'open' : ''} ${elegidas.length ? 'tiene' : ''}" id="tfDia${d}"><div class="tf-dh" onclick="cmTfDia(${d})"><b>${CM_DIAS[d]}</b><span class="tf-sel">${cab}</span><span class="tf-fl">▾</span></div><div class="tf-db">${cuerpo}</div></div>`;
   }).join('') || '<div class="muted">No hay clases cargadas. Creá las clases primero (menú Clases).</div>';
-  const n = E.sel.size, pasa = E.max && n > E.max;
+  const n = E.sel.size, pasa = !!(E.max && n > E.max), completo = !!(E.max && n === E.max);
+  const resumen = Array.from(E.sel).map(k => { const p = k.split('|'), c = porId[p[0]]; return c ? { c, d: parseInt(p[1], 10) } : null; }).filter(Boolean)
+    .sort((a, b) => a.d - b.d || cmHora(a.c.hora_inicio).localeCompare(cmHora(b.c.hora_inicio)));
+  const chips = resumen.length ? `<div class="tf-res">${resumen.map(r => `<button type="button" class="tf-x" title="Quitar" onclick="cmTurnoTilde('${r.c.id}', ${r.d}, false)">${xe(CM_DIAS[r.d].slice(0, 3))} ${xe(hh(r.c))} · ${xe(r.c.nombre)}<span>✕</span></button>`).join('')}</div>` : '';
   const conf = E.conf ? `<div class="cuo-vig" style="border-color:var(--danger-text);"><b>Hay fechas sin cupo</b> y no se cambió nada:
     ${E.conf.map(c => `<div class="x-sub">• ${xe(c.clase)} · ${xe(cmDiaTxt(c.fecha))} · ${c.anotados}/${c.cupo} lugares</div>`).join('')}
     <div class="x-btns" style="margin-top:8px;"><button onclick="cmTurnosGuardar(true)">Forzar sobrecupo y guardar</button><button class="ghost" onclick="CM.edit.conf=null;cmTurnosEditorPintar()">Cambiar turnos</button></div></div>` : '';
-  box.innerHTML = `<div class="x-sub">Tildá los días y horarios fijos. Al guardar se reservan solas todas las fechas que quedan del mes (sin feriados).</div>${dias}
-    <div class="x-sub" style="margin-top:10px;${pasa ? 'color:var(--danger-text);font-weight:700;' : ''}">Elegidos: ${n}${E.max ? ' de ' + E.max + ' por semana que permite su plan' : ''}</div>${conf}
-    <div class="x-btns" style="margin-top:8px;"><button onclick="cmTurnosGuardar(false)">Guardar turnos</button><button class="ghost" onclick="cmTurnosCargar('${E.id}', '${E.planId || ''}')">Cancelar</button></div>`;
+  box.innerHTML = `<div class="x-sub">Abrí cada día y tocá el horario. Al guardar se reservan solas todas las fechas que quedan del mes (sin feriados).</div>
+    <div class="tf-top"><span class="tf-cont ${pasa ? 'mal' : (completo ? 'ok' : '')}">${completo && !pasa ? '✓ ' : ''}${n}${E.max ? ' de ' + E.max + ' por semana' : ' elegidos'}</span>${pasa ? `<span class="x-sub" style="color:var(--danger-text);font-weight:700;margin:0;">Tu plan permite ${E.max}: sacá ${n - E.max}</span>` : (E.max && !completo ? `<span class="x-sub" style="margin:0;">Faltan ${E.max - n}</span>` : '')}</div>${chips}${dias}${conf}
+    <div class="x-btns" style="margin-top:12px;"><button onclick="cmTurnosGuardar(false)" ${pasa ? 'disabled title="Elegiste más turnos de los que permite el plan"' : ''}>Guardar turnos</button><button class="ghost" onclick="cmTurnosCargar('${E.id}', '${E.planId || ''}')">Cancelar</button></div>`;
+}
+function cmTfDia(d){
+  const E = CM.edit; if (!E) return; E.ab = E.ab || new Set();
+  const el = document.getElementById('tfDia' + d); if (!el) return;
+  if (E.ab.has(d)){ E.ab.delete(d); el.classList.remove('open'); }
+  else { E.ab.forEach(x => { const o = document.getElementById('tfDia' + x); if (o) o.classList.remove('open'); }); E.ab.clear(); E.ab.add(d); el.classList.add('open'); }   // un día abierto a la vez: los elegidos se ven en la cabecera
 }
 function cmTurnoTilde(cid, d, on){
   const E = CM.edit; if (!E) return; const k = cid + '|' + d;
@@ -20474,6 +20523,7 @@ function cvTabsVis(){
   if (cvOn() && CV.ok === true && cvStaff()){ t = t.slice(); const i = t.findIndex(x => x[0] === 'pag'); t.splice(i < 0 ? t.length : i + 1, 0, ['cuo', 'Plan']); }
   if (typeof osOn === 'function' && osOn() && osRolOk()){ t = t.slice(); let j = t.findIndex(x => x[0] === 'cuo'); if (j < 0) j = t.findIndex(x => x[0] === 'pag'); t.splice(j < 0 ? t.length : j + 1, 0, ['cob', 'Cobertura']); }   // (v194)
   if (typeof ppFichaTabOk === 'function' && ppFichaTabOk(FICHA_ALU && FICHA_ALU.a)){ t = t.slice(); t.splice(1, 0, ['dep', '🏅 Deportista'], ['ofd', '🦵 Eval. funcional']); }   // (v205, v211)
+  if (cmOn()){ t = t.slice(); const k = t.findIndex(x => x[0] === 'dat'); t.splice(k < 0 ? t.length : k + 1, 0, ['tfi', '📌 Turnos fijos']); }   // (v247)
   return t;
 }
 function cvFichaIr(id){ cerrarFicha(); abrirFichaAlumno(id, 'cuo'); }
@@ -21915,6 +21965,7 @@ function fichaRecibo(i){ const p = FICHA_PAGOS[i]; if (!p || !FICHA_ALU?.a) retu
 function pintarFichaAlumno(){
   const F = FICHA_ALU; if (!F || !F.a) return;
   if ((F.tab === 'dep' || F.tab === 'ofd') && !ppFichaTabOk(F.a)) F.tab = 'res';   // (v205, v211)
+  if (F.tab === 'tfi' && !cmOn()) F.tab = 'res';   // (v247)
   const a = F.a, tipo = xTipoNombre(a), plan = xPlanNombre(a);
   const pills = `<span class="pill ${a.activo === false ? '' : 'ok'}">${a.activo === false ? 'Inactivo' : 'Activo'}</span> ${tipo ? `<span class="pill">${xe(tipo)}</span>` : ''} <span class="pill" id="fichaPlanPill">${plan ? 'Plan ' + xe(plan) : 'Sin plan'}</span> ${a.equipos?.nombre ? `<span class="pill">⚽ ${xe(a.equipos.nombre)}</span>` : ''}`;
   const box = document.getElementById('fichaBox');
@@ -21927,6 +21978,7 @@ function pintarFichaAlumno(){
   const tok = ++FICHA_TOK;
   if (F.tab === 'res'){ body.innerHTML = xFichaRes(a); xFichaResCarga(a, tok); xFichaResCarga2(a, tok); rotFichaResumen(a.id, tok); }
   else if (F.tab === 'dat') body.innerHTML = xFichaDat(a);
+  else if (F.tab === 'tfi') body.innerHTML = cmTurnosTab(a);   // (v247)
   else if (F.tab === 'rut'){ body.innerHTML = xFichaRut(a); cargarRutinaAsignadaAlumno(a.id, 'fichaRutAsignada'); }
   else if (F.tab === 'pag'){ body.innerHTML = '<div class="muted">Cargando…</div>'; xFichaPagos(a, tok); }
   else if (F.tab === 'asi'){ body.innerHTML = '<div class="muted">Cargando…</div>'; xFichaAsistencia(a, tok); }
@@ -22029,7 +22081,6 @@ function xFichaDat(a){
       <div class="field"><label>Plan</label><select onchange="cambiarPlanAlumno('${a.id}', this.value)"><option value="">-- sin plan --</option>${PLANES_CACHE.map(p => `<option value="${p.id}" ${a.plan_id === p.id ? 'selected' : ''}>${xe(p.nombre)}</option>`).join('')}</select></div>
     </div>
     ${(typeof osOn === 'function' && osOn() && osRolOk()) ? (setTimeout(() => osDatosCargar(a.id), 0), '<div id="osDatosBloque"></div>') : ''}
-    ${cmTurnosBloque(a)}
     ${sucMulti() ? `<div class="x-sec">📍 Sede</div><div class="x-fi-two"><div class="field"><label>Sede base</label><select onchange="sucCambiarSedeAlumno('${a.id}', this.value)"><option value="">-- sin sede --</option>${sucOptsExacto(a.sucursal_id || '')}</select></div></div><div class="x-sub">Puede reservar turnos en cualquier sede; esta es la que ve primero.</div>` : ''}
     <div class="x-sec">Acceso a la app y estado</div>
     <div class="x-btns" style="margin-top:0; align-items:center;">${acceso} ${btnEstado}</div>
