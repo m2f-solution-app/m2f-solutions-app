@@ -4768,6 +4768,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
     <div id="ajusteRotLinea"></div>
     <div id="modalAsistenciaWellness"></div>
     <div id="modalAsistenciaAjuste"></div>
+    <div id="modalAsistenciaEval"></div>
     <div class="row" style="gap:8px;">
       <button id="btnMarcarPresente" class="btn-confirmar" style="flex:1;" onclick="marcarAsistenciaDesdeModal(true)">✅ Presente</button>
       <button id="btnMarcarAusente" class="btn-cancelar" style="flex:1;" onclick="marcarAsistenciaDesdeModal(false)">❌ Ausente</button>
@@ -6321,11 +6322,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 248;
+const APP_VERSION = 250;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-04';
+const APP_FECHA = '2026-12-11';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -10643,7 +10644,7 @@ async function pubRpc(fn, body){
 }
 function pubGuardado(){ try{ const v = JSON.parse(sessionStorage.getItem('m2f_pub_' + PUB.slug) || 'null'); return v && /^\d{6,9}$/.test(v.dni || '') ? v : null; }catch(e){ return null; } }
 function pubGuardar(){ try{ sessionStorage.setItem('m2f_pub_' + PUB.slug, JSON.stringify({ dni: PUB.dni, nombre: PUB.nombre })); }catch(e){} }
-function pubOlvidar(){ try{ sessionStorage.removeItem('m2f_pub_' + PUB.slug); }catch(e){} PUB.dni = ''; PUB.nombre = ''; PUB.mi = null; PUB.prueba = false; PUB.f.dni = ''; PUB.dat = null; }
+function pubOlvidar(){ try{ sessionStorage.removeItem('m2f_pub_' + PUB.slug); }catch(e){} PUB.dni = ''; PUB.nombre = ''; PUB.mi = null; PUB.prueba = false; PUB.f.dni = ''; PUB.dat = null; if (PUB.w) PUB.w.ev = undefined; }
 function pubWa(tel, msg){
   const t = String(tel || '').replace(/\D/g, ''); if (!t) return null;
   return 'https://wa.me/' + (t.length === 10 ? '549' + t : t) + (msg ? '?text=' + encodeURIComponent(msg) : '');
@@ -11024,6 +11025,16 @@ function pubWzServiciosSede(){
   return ss.filter(s => (s.profesores || []).some(p => !(p.sedes || []).length || (p.sedes || []).includes(w.sede)));
 }
 function pubWzServ(){ return ((PUB.cat && PUB.cat.servicios) || []).find(s => s.id === (PUB.w && PUB.w.serv)) || null; }
+function pubEvN(){ const sv = pubWzServ(), n = sv ? parseInt(sv.eval_turnos, 10) : 0; return n >= 2 ? n : 0; }   // (v250) cantidad de turnos de la evaluación (0 = el servicio no la tiene)
+function pubEvPrimera(){ const w = PUB.w; return !!(w && w.ev && w.ev.primera && pubEvN()); }
+function pubEvTurnos(ts){ return pubEvPrimera() ? evFiltrar(ts || [], pubEvN()) : (ts || []); }
+async function pubWzCargarEv(){
+  const w = PUB.w; if (!w) return;
+  w.evCarg = true; PUB.pant = 'wz'; pubRender(true);
+  try{ w.ev = (await pubRpc('publico_servicio_eval', { p_slug: PUB.slug, p_dni: PUB.dni, p_servicio_id: w.serv })) || null; }
+  catch(e){ w.ev = null; }   // si falla, se muestran todos los horarios y el servidor valida al confirmar
+  w.evCarg = false; pubWzAvanzar();
+}
 function pubWzProfes(){
   const w = PUB.w, sv = pubWzServ(); if (!sv) return [];
   return (sv.profesores || []).filter(p => !pubWzMulti() || !w.sede || !(p.sedes || []).length || (p.sedes || []).includes(w.sede));
@@ -11046,6 +11057,7 @@ function pubWzCalc(){
     const ps = pubWzProfes();
     if (ps.length === 1){ w.prof = ps[0].id; w.auto.prof = true; } else if (!ps.length) return 'vacio'; else return 'prof';
   }
+  if (!w.sel && pubEvN() && !PUB.dni) return w.sub === 'registro' ? 'registro' : 'dni';   // (v250) con evaluación, el DNI se pide ANTES de los horarios
   if (!w.sel) return 'hora';
   if (w.res) return 'listo';
   if (!PUB.dni) return w.sub === 'registro' ? 'registro' : 'dni';
@@ -11066,12 +11078,14 @@ function pubWzAvanzar(){
   const w = PUB.w; if (!w) return;
   const p = pubWzCalc();
   if (p === 'clase'){ PUB.modo = 'reservar'; PUB.w = null; if (PUB.dni) pubVerClases(); else pubIr('dni'); return; }
+  if (p === 'hora' && pubEvN() && PUB.dni && w.ev === undefined && !w.evCarg){ pubWzCargarEv(); return; }   // (v250)
   if (p === 'hora' && !w.dias && !w.cargando){ pubWzCargarHoras(false); return; }
   PUB.pant = 'wz'; pubRender(); const r = document.getElementById('pubReservas'); if (r) r.scrollTop = 0;
 }
 function pubWzElegir(k, v){
   const w = PUB.w; if (!w) return;
   w[k] = v; w.auto[k] = false; pubLimpiaMsg();
+  if (k === 'sede' || k === 'tipo' || k === 'serv') w.ev = undefined;   // (v250)
   if (k === 'sede') { w.serv = null; w.prof = null; w.sel = null; w.dias = null; w.dia = null; w.auto.serv = false; w.auto.prof = false; w.auto.tipo = false; }
   if (k === 'tipo') { w.serv = null; w.prof = null; w.sel = null; w.dias = null; w.dia = null; }
   if (k === 'serv') { w.prof = null; w.sel = null; w.dias = null; w.dia = null; w.auto.prof = false; }
@@ -11083,6 +11097,7 @@ function pubWzReset(k){
   const w = PUB.w; if (!w) return;
   const i = PUB_WZ_ORDEN.indexOf(k); if (i < 0) return;
   PUB_WZ_ORDEN.slice(i).forEach(f => { w[f] = null; w.auto[f] = false; });
+  if (i <= 2) w.ev = undefined;   // (v250)
   if (i <= 3){ w.dias = null; w.dia = null; }
   if (i <= 4){ w.res = null; w.sub = null; }
   pubLimpiaMsg(); pubWzAvanzar();
@@ -11155,7 +11170,7 @@ async function pubWzCargarHoras(mas){
     const r = await pubRpc('publico_servicio_turnos', { p_slug: PUB.slug, p_servicio_id: w.serv, p_profesor_id: w.prof === '*' ? null : w.prof,
       p_sucursal_id: pubWzMulti() ? w.sede : null, p_desde: ult ? pubWzSumar(ult, 1) : null, p_dias: 14 });
     w.dias = (mas ? (w.dias || []) : []).concat((r && r.dias) || []); w.hasta = r && r.hasta;
-    if (!w.dia || !w.dias.some(d => d.fecha === w.dia && (d.turnos || []).length)) w.dia = (w.dias.find(d => (d.turnos || []).length) || {}).fecha || null;
+    if (!w.dia || !w.dias.some(d => d.fecha === w.dia && pubEvTurnos(d.turnos).length)) w.dia = (w.dias.find(d => pubEvTurnos(d.turnos).length) || {}).fecha || null;
   }catch(e){ w.errH = e.message; if (!mas) w.dias = []; }
   w.cargando = false; pubRender(true);
 }
@@ -11164,7 +11179,7 @@ function pubWzHora(h){
   const w = PUB.w; if (!w) return;
   const d = (w.dias || []).find(x => x.fecha === w.dia); if (!d) return;
   const t = (d.turnos || []).find(x => x.hora === h); if (!t) return;
-  w.sel = { fecha: d.fecha, hora: t.hora, hora_fin: t.hora_fin, profesor_id: t.profesor_id, profesor: t.profesor, sucursal_id: t.sucursal_id };
+  w.sel = { fecha: d.fecha, hora: t.hora, hora_fin: pubEvPrimera() ? evSuma(t.hora, w.ev.eval_min) : t.hora_fin, profesor_id: t.profesor_id, profesor: t.profesor, sucursal_id: t.sucursal_id };
   pubLimpiaMsg(); pubWzAvanzar();
 }
 async function pubWzConfirmar(){
@@ -11375,19 +11390,19 @@ function pubWzPasoProf(){
 }
 function pubWzPasoHora(){
   const w = PUB.w, sv = pubWzServ();
-  let h = `<div class="pb-h">¿Qué día y horario?</div>${sv ? `<p class="pb-p">${ejEsc(sv.nombre)} · dura ${ejEsc(pubWzDur(sv.duracion_min))}</p>` : ''}`;
-  if (w.cargando && !(w.dias || []).length) return h + '<div class="pb-cargando">Buscando horarios…</div>';
+  let h = `<div class="pb-h">¿Qué día y horario?</div>${sv ? `<p class="pb-p">${ejEsc(sv.nombre)} · dura ${ejEsc(pubWzDur(pubEvPrimera() ? w.ev.eval_min : sv.duracion_min))}</p>` : ''}${pubEvPrimera() ? `<div class="pb-info">🩺 Es tu primera vez: la primera consulta es una evaluación y dura más (${pubEvN()} turnos seguidos). Por eso ves solo los horarios en los que entra.</div>` : ''}`;
+  if (w.evCarg || (w.cargando && !(w.dias || []).length)) return h + '<div class="pb-cargando">Buscando horarios…</div>';
   if (w.errH) h += `<div class="pb-err" role="alert">${ejEsc(w.errH)}</div>`;
   h += pubErr();
   const dias = w.dias || [];
-  if (!dias.some(d => (d.turnos || []).length) && !(w.hasta && dias.length && dias[dias.length - 1].fecha < w.hasta))
+  if (!dias.some(d => pubEvTurnos(d.turnos).length) && !(w.hasta && dias.length && dias[dias.length - 1].fecha < w.hasta))
     return h + `<div class="pb-vacio">No hay horarios libres en los próximos días.<br>Probá con otro profesional o escribinos por WhatsApp.</div>${pubWaBtn('Consultar por WhatsApp')}`;
   const pills = dias.map(d => {
-    const [y, m, dd] = d.fecha.split('-').map(Number), k = (new Date(y, m - 1, dd, 12).getDay() + 6) % 7, n = (d.turnos || []).length;
+    const [y, m, dd] = d.fecha.split('-').map(Number), k = (new Date(y, m - 1, dd, 12).getDay() + 6) % 7, n = pubEvTurnos(d.turnos).length;
     return `<button type="button" class="pb-d ${d.fecha === w.dia ? 'on' : ''} ${n ? '' : 'off'}" ${n ? '' : 'disabled'} onclick="pubWzDia('${ejEsc(d.fecha)}')">${PUB_DIAS[k]}<b>${dd}</b><small>${n ? n + (n === 1 ? ' hora' : ' horas') : 'sin turnos'}</small></button>`;
   }).join('');
   const dsel = dias.find(d => d.fecha === w.dia);
-  const horas = []; const vistos = new Set(); ((dsel && dsel.turnos) || []).forEach(t => { if (!vistos.has(t.hora)){ vistos.add(t.hora); horas.push(t); } });
+  const horas = []; const vistos = new Set(); pubEvTurnos((dsel && dsel.turnos) || []).forEach(t => { if (!vistos.has(t.hora)){ vistos.add(t.hora); horas.push(t); } });
   const mas = w.hasta && dias.length && dias[dias.length - 1].fecha < w.hasta;
   h += `<div class="pb-days">${pills}</div>`;
   if (mas) h += `<button type="button" class="pb-mas" onclick="pubWzCargarHoras(true)" ${w.cargando ? 'disabled' : ''}>${w.cargando ? 'Buscando…' : 'Ver más días ›'}</button>`;
@@ -11398,7 +11413,8 @@ function pubWzPasoHora(){
   return h;
 }
 function pubWzPasoDni(){
-  return `<div class="pb-h">Para confirmar, tu DNI</div><p class="pb-p">Si ya te atendiste antes, entrás directo. Si es tu primera vez, te pedimos unos datos.</p>
+  const pre = !!(PUB.w && !PUB.w.sel && pubEvN());   // (v250) con evaluación, el DNI va antes de los horarios
+  return `<div class="pb-h">${pre ? 'Primero, tu DNI' : 'Para confirmar, tu DNI'}</div><p class="pb-p">${pre ? 'Este servicio empieza con una evaluación inicial más larga. Con tu DNI vemos si es tu primera vez y te mostramos los horarios en los que entra.' : 'Si ya te atendiste antes, entrás directo. Si es tu primera vez, te pedimos unos datos.'}</p>
     <div class="pb-f"><label for="pbDni">Tu DNI (solo números)</label><input id="pbDni" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Ej: 30123456" value="${ejEsc(PUB.f.dni)}" oninput="pubCampo('dni',this.value); this.value=PUB.f.dni;" onkeydown="if(event.key==='Enter')pubContinuarDni()"></div>
     ${pubErr()}<div class="pb-acc" style="margin-top:16px;"><button type="button" onclick="pubContinuarDni()" ${PUB.busy ? 'disabled' : ''}>${PUB.busy ? 'Buscando…' : 'Continuar'}</button></div>`;
 }
@@ -11416,7 +11432,7 @@ function pubWzPasoResumen(){
   const cmb = sv0.cambio_modo === 'directo' ? ' o cambiarlo de horario' : sv0.cambio_modo === 'autorizacion' ? ' o pedir un cambio de horario (lo confirma el lugar)' : '';
   const cancel = (m <= 0 ? 'Podés cancelarlo' + cmb + ' hasta que empiece' : 'Podés cancelarlo' + cmb + ' ' + (m % 60 === 0 ? 'hasta ' + (m / 60) + (m === 60 ? ' hora' : ' horas') : 'hasta ' + m + ' minutos') + ' antes') + ', desde “Ver mi semana”.';
   return `<div class="pb-h">${PUB.nombre ? 'Revisá tu turno, ' + ejEsc(PUB.nombre) : 'Revisá tu turno'}</div>${pubWzTarjeta(null, w.sel)}
-    ${(pubWzServ() || {}).confirmacion === 'manual' ? '<div class="pb-info" style="margin-top:10px;">🕒 Este turno lo confirma el profesional. Te avisamos por WhatsApp.</div>' : ''}
+    ${pubEvPrimera() ? '<div class="pb-info" style="margin-top:10px;">🩺 Primera consulta: evaluación de ' + ejEsc(pubWzDur(w.ev.eval_min)) + '.</div>' : ''}${(pubWzServ() || {}).confirmacion === 'manual' ? '<div class="pb-info" style="margin-top:10px;">🕒 Este turno lo confirma el profesional. Te avisamos por WhatsApp.</div>' : ''}
     <p class="pb-p" style="margin-top:10px;">${ejEsc(cancel)}</p>${pubErr()}
     <div class="pb-acc"><button type="button" onclick="pubWzConfirmar()" ${PUB.busy ? 'disabled' : ''}>${PUB.busy ? 'Enviando…' : ((pubWzServ() || {}).confirmacion === 'manual' ? 'Pedir turno' : 'Confirmar turno')}</button><button type="button" class="secondary" onclick="pubWzReset('sel')">Cambiar horario</button></div>`;
 }
@@ -11927,7 +11943,7 @@ function srvOn(){ return !!(MOD_MAP && MOD_MAP.servicios === true); }
 function srvActivos(){ return (SRV.lista || []).filter(s => s.activo); }
 function srvPorId(id){ return (SRV.lista || []).find(s => s.id === id) || null; }
 function srvUsa(){ return srvOn() && SRV.ok === true && srvActivos().length > 0 && !salaHorario(); }   // hay servicios para reservar
-function srvCols(){ return (srvOn() && SRV.ok === true) ? ',servicio_id,duracion_min' + (confOk() ? ',confirmacion,confirmacion_vence' : '') : ''; }   // columnas extra de turnos (solo con el módulo prendido)
+function srvCols(){ return (srvOn() && SRV.ok === true) ? ',servicio_id,duracion_min' + (confOk() ? ',confirmacion,confirmacion_vence' : '') + (evalOk() ? ',es_evaluacion' : '') : ''; }   // columnas extra de turnos (solo con el módulo prendido)
 function srvDur(m){ m = +m || 0; if (m < 60) return m + ' min'; const h = Math.floor(m / 60), r = m % 60; return r ? `${h} h ${r} min` : `${h} h`; }
 function srvEtq(s){ return s ? ((s.icono ? s.icono + ' ' : '') + s.nombre) : ''; }
 function srvProfes(sid){   // profesionales activos que dan el servicio
@@ -12840,7 +12856,7 @@ function srvPintar(forzar){
   const tarjetas = lista.map(s => {
     const nombres = srvProfes(s.id).map(p => xe(p.nombre));
     return `<div class="suc-card ${s.activo ? '' : 'off'}">
-      <div class="suc-card-h"><b>${xe(srvEtq(s))}</b><span class="pill">${srvDur(s.duracion_min)}</span>${s.activo ? '' : '<span class="pill warn">Desactivado</span>'}${s.recordar === true ? '<span class="pill" title="Se avisa el día anterior">🔔 Avisa</span>' : ''}${s.confirmacion === 'manual' ? '<span class="pill" title="El profesional acepta o rechaza cada turno">🕒 Confirma a mano</span>' : ''}
+      <div class="suc-card-h"><b>${xe(srvEtq(s))}</b><span class="pill">${srvDur(s.duracion_min)}</span>${s.activo ? '' : '<span class="pill warn">Desactivado</span>'}${s.recordar === true ? '<span class="pill" title="Se avisa el día anterior">🔔 Avisa</span>' : ''}${s.confirmacion === 'manual' ? '<span class="pill" title="El profesional acepta o rechaza cada turno">🕒 Confirma a mano</span>' : ''}${evN(s) ? `<span class="pill" title="El primer turno dura más">🩺 1ª vez: ${srvDur(evN(s) * s.duracion_min)}</span>` : ''}
         <span style="flex:1"></span>
         <button type="button" class="ghost" onclick="srvEditar('${s.id}')">Editar</button>
         <button type="button" class="ghost" onclick="srvActivoToggle('${s.id}', ${s.activo ? 'false' : 'true'})">${s.activo ? 'Desactivar' : 'Activar'}</button></div>
@@ -12860,6 +12876,7 @@ function srvPintar(forzar){
         <div class="srv-chips" style="margin:4px 0 6px;">${chips}</div>
         <input id="srvF_dur" type="number" inputmode="numeric" min="5" max="240" step="5" value="${xe(e.duracion_min || '')}" style="max-width:140px;" oninput="srvDurInput()">
         ${e.id ? '<div class="muted" style="font-size:12px;margin-top:4px;">Si cambiás la duración, los turnos ya dados no se mueven: solo cambian los nuevos.</div>' : '<div class="muted" style="font-size:12px;margin-top:4px;">Múltiplo de 5. Los turnos salen cada esa cantidad de minutos desde el inicio del horario del profesional.</div>'}</div>
+      ${evalOk() ? evFormHtml(e) : ''}
       <div class="field" style="margin-top:8px;"><label>Descripción (opcional)</label><input id="srvF_desc" maxlength="200" value="${xe(e.descripcion || '')}" placeholder="Se muestra al elegir el servicio"></div>
       ${srvRecOk() ? `<label class="srv-pro" style="margin-top:12px;display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="srvF_rec" ${e.recordar !== false ? 'checked' : ''} onchange="srvProfSet0(this.checked)" style="margin-top:3px;"> <span><b>🔔 Avisar el día anterior</b><br><small class="muted">Aparece en “📣 Avisar hoy” (Agenda y Recepción) para mandarle el WhatsApp, y a quien tiene la app le llega un aviso solo a las 10:00. Apagalo para turnos que se repiten todas las semanas (ej. entrenamiento).</small></span></label>` : ''}
       ${confOk() ? `<div class="field" style="margin-top:12px;"><label>¿Cómo se confirma el turno?</label>
@@ -12902,13 +12919,64 @@ function srvFormLeer(){
   const cm = document.getElementById('srvF_cmin'); if (cm) e.cancelar_horas = cm.value === '' ? null : parseInt(cm.value, 10);   // (v195)
   const cd = document.getElementById('srvF_cmod'); if (cd) e.cambio_modo = cd.value;
   const rc = document.getElementById('srvF_rec'); if (rc) e.recordar = rc.checked;   // (v152)
+  const ev = document.getElementById('srvF_ev'); if (ev){ const sn = document.getElementById('srvF_evn'); e.eval_turnos = ev.checked ? (sn ? parseInt(sn.value, 10) : (evN(e) || 2)) : null; }   // (v250)
 }
 function camOk(){ return !!(SRV.lista && SRV.lista.length && ('cambio_modo' in SRV.lista[0])); }   // (v195) SQL v195 corrido
+
+// ---------- (v250) Turno de evaluación: el primer turno de un servicio dura varios turnos seguidos ----------
+// SQL: v250-turno-evaluacion.sql. Es opcional por servicio (🩺 en Mi gimnasio → Servicios). Sin ese SQL evalOk() es false y no se ve nada de esto.
+function evalOk(){ return !!(SRV.lista && SRV.lista.length && ('eval_turnos' in SRV.lista[0])); }
+function evN(s){ const n = s ? parseInt(s.eval_turnos, 10) : 0; return n >= 2 ? n : 0; }
+function evSuma(hhmm, min){ const p = String(hhmm || '00:00').split(':'); const t = (+p[0]) * 60 + (+p[1]) + (+min || 0); return String(Math.floor(t / 60) % 24).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }
+// Deja solo los horarios que tienen, a continuación, los (n-1) turnos libres que hacen falta (mismo profesional y sede).
+// Recibe filas con { profesor_id, sucursal_id, hora, hora_fin } que son SOLO horarios libres.
+function evFiltrar(turnos, n){
+  if (!(n >= 2)) return turnos;
+  const base = t => (t.profesor_id || '') + '|' + (t.sucursal_id || '') + '|';
+  const m = new Map(turnos.map(t => [base(t) + String(t.hora).slice(0, 5), t]));
+  return turnos.filter(t => {
+    let cur = t;
+    for (let i = 1; i < n; i++){ cur = m.get(base(t) + String(cur.hora_fin).slice(0, 5)); if (!cur) return false; }
+    return true;
+  });
+}
+function evFormHtml(e){
+  const n = evN(e), dur = parseInt(e.duracion_min, 10) || 0;
+  return `<div class="field" style="margin-top:12px;"><label class="srv-pro" style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="srvF_ev" ${n ? 'checked' : ''} onchange="srvEvCambio()" style="margin-top:3px;"> <span><b>🩺 El primer turno es de evaluación (dura más)</b><br><small class="muted">La primera vez que alguien saca este servicio, el turno sale más largo y ocupa varios turnos seguidos. Después los turnos son normales. Recepción puede marcar cualquier otro turno como evaluación (por ejemplo, cada tantas sesiones).</small></span></label>
+    ${n ? `<div style="margin-top:8px;font-size:13.5px;">Ocupa <select id="srvF_evn" onchange="srvEvCambio()" style="width:auto;display:inline-block;">${[2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}" ${n === k ? 'selected' : ''}>${k} turnos seguidos</option>`).join('')}</select> = <b id="srvF_evtot">${dur ? srvDur(dur * n) : '—'}</b> en total</div>` : ''}</div>`;
+}
+function srvEvCambio(){ srvFormLeer(); srvPintar(true); }
+function evTotActualizar(){ const el = document.getElementById('srvF_evtot'), e = SRV.edit; if (el && e){ const d = parseInt(e.duracion_min, 10) || 0; el.textContent = d ? srvDur(d * evN(e)) : '—'; } }
+// Recepción: ¿es de evaluación el turno que se está por sacar? (viene marcado si es su primera vez; se puede cambiar)
+function srvRcEv(on){ const R = SRV.rc; R.evSel = !!on; R.slot = null; rcRender(RC.msg); }
+function srvRcEvOn(R){ return !!(R && R.ev && R.ev.eval_turnos && (R.evSel == null ? R.ev.primera : R.evSel)); }
+// Agenda: marcar / desmarcar un turno ya dado como evaluación
+let EV_BUSY = false;
+function evModalPintar(){
+  const el = document.getElementById('modalAsistenciaEval'); if (!el) return;
+  const c = ASISTENCIA_MODAL_CTX, a = (c && c.turnoId) ? AGENDA_TURNOS[c.turnoId] : null;
+  const s = (a && a.servicio_id) ? srvPorId(a.servicio_id) : null;
+  if (!evalOk() || !c || !s || !evN(s)){ el.innerHTML = ''; return; }
+  const fija = (c.asistioRawActual !== null && c.asistioRawActual !== undefined) || c.fecha < fechaLocalISO();
+  const n = evN(s);
+  el.innerHTML = `<label class="srv-pro" style="display:flex;gap:8px;align-items:flex-start;margin:8px 0 12px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--text);"><input type="checkbox" ${a.es_evaluacion ? 'checked' : ''} ${fija ? 'disabled' : ''} onchange="evModalToggle(this.checked)" style="margin-top:3px;"> <span><b>🩺 Turno de evaluación</b> <small class="muted">(${n} turnos seguidos · ${srvDur(n * s.duracion_min)})</small>${fija ? '<br><small class="muted">No se puede cambiar: el turno ya pasó o tiene asistencia marcada.</small>' : ''}</span></label>`;
+}
+async function evModalToggle(on){
+  const c = ASISTENCIA_MODAL_CTX; if (!c || EV_BUSY) return;
+  EV_BUSY = true;
+  try{
+    await sb('rpc/turno_servicio_evaluacion', { method: 'POST', body: JSON.stringify({ p_turno_id: c.turnoId, p_eval: !!on }) });
+    toast(on ? 'Marcado como evaluación ✓' : 'Ya no es evaluación ✓');
+    cerrarModalAsistencia(); renderAgenda();
+  }catch(e){ toast(extraerMensajeError(e), true); evModalPintar(); }
+  EV_BUSY = false;
+}
+
 function srvConfCambio(){ srvFormLeer(); if (SRV.edit && SRV.edit.confirmacion === 'manual' && !SRV.edit.confirmacion_vence_horas) SRV.edit.confirmacion_vence_horas = 24; srvPintar(true); }
 function srvRecOk(){ return (SRV.lista && SRV.lista.length) ? ('recordar' in SRV.lista[0]) : AVI.ok === true; }   // (v152) la columna existe (SQL v152 corrido)
 function srvProfSet0(on){ if (SRV.edit) SRV.edit.recordar = !!on; }
 function srvDurSet(m){ srvFormLeer(); SRV.edit.duracion_min = m; srvPintar(true); }
-function srvDurInput(){ srvFormLeer(); document.querySelectorAll('#gimSrvBody .srv-chip').forEach(b => { b.classList.toggle('on', b.textContent.trim() === srvDur(+SRV.edit.duracion_min)); }); }
+function srvDurInput(){ srvFormLeer(); document.querySelectorAll('#gimSrvBody .srv-chip').forEach(b => { b.classList.toggle('on', b.textContent.trim() === srvDur(+SRV.edit.duracion_min)); }); evTotActualizar(); }
 function srvProfSet(id, on){ srvFormLeer(); const e = SRV.edit; const s = new Set(e.profs || []); if (on) s.add(id); else s.delete(id); e.profs = [...s]; }
 async function srvGuardar(){
   if (SRV.busy || !SRV.edit) return; srvFormLeer();
@@ -12919,6 +12987,11 @@ async function srvGuardar(){
   if (srvRecOk()) fila.recordar = e.recordar !== false;   // (v152) avisar el día anterior
   if (camOk()){ fila.cancelar_horas = (e.cancelar_horas == null || e.cancelar_horas === '') ? null : Math.max(0, Math.min(720, parseInt(e.cancelar_horas, 10) || 0)); fila.cambio_modo = ['autorizacion', 'directo'].includes(e.cambio_modo) ? e.cambio_modo : 'no'; }   // (v195)
   if (confOk()){ fila.confirmacion = e.confirmacion === 'manual' ? 'manual' : 'automatica'; fila.confirmacion_vence_horas = Math.max(1, Math.min(168, parseInt(e.confirmacion_vence_horas, 10) || 24)); }   // (v191)
+  if (evalOk()){   // (v250)
+    const nEv = evN(e);
+    if (nEv && dur * nEv > 240){ toast(`La evaluación (${nEv} turnos × ${dur} min = ${nEv * dur} min) no puede pasar de 4 horas. Bajá la cantidad de turnos o la duración.`, true); return; }
+    fila.eval_turnos = nEv || null;
+  }
   SRV.busy = true; const btn = document.getElementById('srvBtnGuardar'); if (btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
   try{
     let id = e.id;
@@ -12988,7 +13061,7 @@ function srvRcSet(k, v){
   if (k === 'rep') R.rep = parseInt(v, 10) || 1;
   else{
     R[k] = v; R.slot = null; R.slots = null; R.key = ''; R.res = null; R.prefHora = null;
-    if (k === 'sel') R.pid = '';
+    if (k === 'sel'){ R.pid = ''; R.ev = null; R.evKey = ''; R.evSel = null; }
   }
   rcRender(RC.msg);
 }
@@ -13008,20 +13081,25 @@ function srvRcHtml(f, tHoy){
   const rel = [['Hoy', 0], ['Mañana', 1], ['En 1 semana', 7], ['En 2 semanas', 14], ['En 1 mes', 30]];
   h += `<div class="rc-days">${rel.map(([t, n]) => `<button class="rc-day ${R.fecha === rcSumarDias(f.hoy, n) ? 'on' : ''}" onclick="srvRcDia(${n})">${t}</button>`).join('')}</div>
     <div class="field"><label>Fecha</label><input type="date" min="${f.hoy}" value="${R.fecha}" onchange="if(this.value) srvRcSet('fecha', this.value)" style="max-width:200px;"> <span class="muted" style="font-size:12.5px;">${xe(new Date(R.fecha + 'T12:00:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>`;
+  const evOn = srvRcEvOn(R), nEv = evOn ? evN(s) : 0;   // (v250)
+  if (evalOk() && evN(s) && R.ev && R.ev.eval_turnos){
+    h += `<label class="srv-pro" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--text);"><input type="checkbox" ${evOn ? 'checked' : ''} onchange="srvRcEv(this.checked)" style="margin-top:3px;"> <span><b>🩺 Turno de evaluación</b> · ${xe(srvDur(R.ev.eval_min))} (${R.ev.eval_turnos} turnos seguidos)<br><small class="muted">${R.ev.primera ? 'Es su primera vez en este servicio: viene marcado.' : 'Ya tuvo turnos de este servicio. Marcalo si le toca una nueva evaluación.'}${R.rep > 1 ? ' En una serie, solo el primer turno puede ser de evaluación y lo decide el sistema (si es su primera vez).' : ''}</small></span></label>`;
+  }
   const rows = (R.key === srvRcKey() && R.slots) ? R.slots : null;
   if (!rows) return h + '<div class="rc-hint">Buscando horarios…</div>';
   const vivos = rows.filter(r => !r.ya_termino);
   if (!vivos.length) return h + `<div class="rc-hint">No hay horarios de ${xe(s.nombre)} ese día. Probá otra fecha${profs.length > 1 && R.pid ? ' o “Cualquiera disponible”' : ''}.</div>` + srvRcResHtml(f);
   const porHora = new Map(); vivos.forEach(r => { const k = rcHora(r.hora); if (!porHora.has(k)) porHora.set(k, []); porHora.get(k).push(r); });
   const varios = profs.length > 1 && !R.pid;
+  const okEv = nEv >= 2 ? new Set(evFiltrar(vivos.filter(r => r.cupo_disponible > 0), nEv)) : null;   // (v250) horarios donde entra la evaluación
   h += '<div class="rc-slots">' + [...porHora.entries()].map(([hora, rs]) => {
-    const libre = rs.find(r => r.cupo_disponible > 0), total = rs.reduce((a, r) => a + Math.max(r.cupo_disponible, 0), 0);
+    const libre = rs.find(r => r.cupo_disponible > 0 && (!okEv || okEv.has(r))), total = rs.reduce((a, r) => a + Math.max(r.cupo_disponible, 0), 0);
     const sel = R.slot && R.slot.hora === hora;
     const grupal = rs.some(r => r.cupo_total > 1);   // con cupo 1 (lo común en servicios) no hace falta avisar "poco lugar"
     const cls = (!libre ? 'agotado ' : '') + ((grupal && total > 0 && total <= 2) ? 'poco ' : '') + (sel ? 'sel' : '');
     const click = libre ? `onclick="srvRcElegir('${libre.profesor_id}','${hora}')"` : '';
-    const sub = !libre ? 'sin cupo' : (varios ? xe((libre.profesor_nombre || '').split(' ')[0]) : (grupal ? `${total} lugar${total === 1 ? '' : 'es'}` : 'libre'));
-    return `<div class="rc-slot ${cls}" ${click} title="hasta ${xe(rcHora((libre || rs[0]).hora_fin))}"><b>${xe(hora)}</b><span>${sub}</span></div>`;
+    const sub = !libre ? ((okEv && rs.some(r => r.cupo_disponible > 0)) ? 'no alcanza' : 'sin cupo') : (varios ? xe((libre.profesor_nombre || '').split(' ')[0]) : (grupal ? `${total} lugar${total === 1 ? '' : 'es'}` : 'libre'));
+    return `<div class="rc-slot ${cls}" ${click} title="hasta ${xe(okEv && libre ? evSuma(rcHora(libre.hora), nEv * s.duracion_min) : rcHora((libre || rs[0]).hora_fin))}"><b>${xe(hora)}</b><span>${sub}</span></div>`;
   }).join('') + '</div>';
   const rep = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 26];
   h += `<div class="field" style="margin-top:12px;"><label>Repetir</label><select onchange="srvRcSet('rep', this.value)">${rep.map(n => `<option value="${n}" ${R.rep === n ? 'selected' : ''}>${n === 1 ? 'Solo este día' : `Cada semana, el mismo día y hora · ${n} turnos`}</option>`).join('')}</select></div>`;
@@ -13051,6 +13129,10 @@ async function srvRcAsegurar(){
   const key = srvRcKey(); if (R.key === key && R.slots) return; if (R.cargando === key) return;
   R.cargando = key;
   try{
+    if (evalOk() && evN(srvPorId(R.sel))){   // (v250) ¿es su primera vez en este servicio?
+      const ek = f.alumno_id + '|' + R.sel;
+      if (R.evKey !== ek){ try{ R.ev = await sb('rpc/servicio_eval_info', { method: 'POST', body: JSON.stringify({ p_alumno_id: f.alumno_id, p_servicio_id: R.sel }) }); }catch(e2){ R.ev = null; } R.evKey = ek; }
+    }else{ R.ev = null; R.evKey = ''; }
     let rows = await sb('rpc/servicio_turnos_disponibles', { method: 'POST', body: JSON.stringify({ p_gimnasio_id: f.gimnasio_id, p_fecha: R.fecha, p_servicio_id: R.sel, p_profesor_id: R.pid || null }) });
     rows = rows || [];
     const sede = sucMulti() ? sucSel() : null; if (sede) rows = rows.filter(x => x.sucursal_id === sede);
@@ -13069,16 +13151,18 @@ async function srvRcReservar(marcar){
   try{
     if (R.rep > 1){
       const r = await sb('rpc/recepcion_agendar_serie', { method: 'POST', body: JSON.stringify({ p_alumno_id: f.alumno_id, p_profesor_id: s.pid, p_servicio_id: R.sel, p_fecha_inicio: fecha, p_hora: hora, p_semanas: R.rep }) });
-      R.res = r; R.horaSerie = hora; R.slot = null; R.slots = null; R.key = ''; R.rep = 1; RC.ocupado = false;
+      R.res = r; R.horaSerie = hora; R.slot = null; R.slots = null; R.key = ''; R.rep = 1; RC.ocupado = false; R.ev = null; R.evKey = ''; R.evSel = null;
       await rcRefrescar(r.fallidos ? `Se agendaron ${r.creados} de ${r.creados + r.fallidos} turnos de ${sv ? sv.nombre : 'servicio'} para ${f.nombre}.` : `📅 ${r.creados} turnos de ${sv ? sv.nombre : 'servicio'} agendados para ${f.nombre}, cada semana a las ${hora}.`);
       return;
     }
     const previo = SRV.maxDia === 1 ? f.turnos.find(t => t.fecha === fecha) : null;
     const r = await sb('rpc/recepcion_reservar_turno_servicio', { method: 'POST', body: JSON.stringify({
-      p_alumno_id: f.alumno_id, p_profesor_id: s.pid, p_servicio_id: R.sel, p_fecha: fecha, p_hora: hora, p_marcar_llegada: !!marcar, p_reemplazar: !!previo }) });
+      p_alumno_id: f.alumno_id, p_profesor_id: s.pid, p_servicio_id: R.sel, p_fecha: fecha, p_hora: hora, p_marcar_llegada: !!marcar, p_reemplazar: !!previo,
+      ...((evalOk() && evN(sv) && R.ev && R.ev.eval_turnos) ? { p_evaluacion: srvRcEvOn(R) } : {}) }) });   // (v250) evaluación: por defecto la primera vez; Recepción lo puede cambiar
+    const evTxt = (evalOk() && evN(sv) && srvRcEvOn(R)) ? ` · 🩺 evaluación de ${srvDur(evN(sv) * sv.duracion_min)}` : '';
     RC.ultimo = { tipo: 'reserva', nuevo: r.turno_id, previo: r.reemplazo_turno_id || null };
-    R.slot = null; R.slots = null; R.key = ''; R.res = null; RC.ocupado = false;
-    await rcRefrescar(`📅 ${sv ? sv.nombre : 'Turno'} ${rcEtiquetaDia(fecha, f.hoy).toLowerCase()} ${hora} reservado para ${f.nombre}${r.llegada ? ' y llegada marcada' : ''}${previo ? ` (reemplaza al de ${rcHora(previo.hora)})` : ''}.`);
+    R.slot = null; R.slots = null; R.key = ''; R.res = null; RC.ocupado = false; R.ev = null; R.evKey = ''; R.evSel = null;
+    await rcRefrescar(`📅 ${sv ? sv.nombre : 'Turno'} ${rcEtiquetaDia(fecha, f.hoy).toLowerCase()} ${hora} reservado para ${f.nombre}${evTxt}${r.llegada ? ' y llegada marcada' : ''}${previo ? ` (reemplaza al de ${rcHora(previo.hora)})` : ''}.`);
   }catch(e){ RC.ocupado = false; toast(extraerMensajeError(e), true); R.slots = null; R.key = ''; rcRefrescar(); }
 }
 async function srvRcAlt(fecha, hora){   // un horario alternativo para una fecha de la serie que no pudo agendarse
@@ -13160,6 +13244,10 @@ async function awCargar(mas){
   try{
     const ult = mas && w.dias && w.dias.length ? w.dias[w.dias.length - 1].fecha : null;
     const sumar = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return fechaLocalISO(new Date(y, m - 1, d + n, 12)); };
+    if (!mas){   // (v250) ¿es su primera vez en este servicio? Si el servicio tiene evaluación, el primer turno dura más
+      w.ev = null;
+      if (evalOk() && evN(srvPorId(w.serv))){ try{ w.ev = await sb('rpc/servicio_eval_info', { method: 'POST', body: JSON.stringify({ p_alumno_id: alumnoId, p_servicio_id: w.serv }) }); }catch(e2){ w.ev = null; } }
+    }
     const r = await sb('rpc/servicio_turnos_rango', { method: 'POST', body: JSON.stringify({
       p_gimnasio_id: alumno.gimnasio_id, p_servicio_id: w.serv, p_profesor_id: null,
       p_sucursal_id: (sucMulti() && w.sede && w.sede !== '*') ? w.sede : null, p_desde: ult ? sumar(ult, 1) : null, p_dias: 14 }) });
@@ -13173,9 +13261,10 @@ async function awCargar(mas){
   }
   w.cargando = false; awPintar();
 }
+function awEvF(ts){ const w = AW.w; return (w && w.ev && w.ev.primera && evN(srvPorId(w.serv))) ? evFiltrar(ts, w.ev.eval_turnos) : ts; }   // (v250)
 function awDiasVis(){
   const w = AW.w; if (!w || !w.dias) return [];
-  return w.dias.map(d => ({ fecha: d.fecha, turnos: (d.turnos || []).filter(t => !w.prof || w.prof === '*' || t.profesor_id === w.prof) })).filter(d => d.turnos.length);
+  return w.dias.map(d => ({ fecha: d.fecha, turnos: awEvF((d.turnos || []).filter(t => !w.prof || w.prof === '*' || t.profesor_id === w.prof)) })).filter(d => d.turnos.length);
 }
 function awElegir(k, v){
   const w = AW.w; if (!w) return;
@@ -13226,7 +13315,7 @@ function awPintar(){
       + awProfes().map(p => awOpcion(`awElegir('prof','${p.id}')`, '👤 ' + xe(p.nombre))).join('');
   }else{
     const sv = srvPorId(w.serv), vis = awDiasVis();
-    h = `<div class="aw-h">¿Qué día y horario?</div>${sv ? `<div class="muted" style="font-size:13px;">${xe(sv.nombre)} · dura ${xe(srvDur(sv.duracion_min))}</div>` : ''}`;
+    h = `<div class="aw-h">¿Qué día y horario?</div>${sv ? `<div class="muted" style="font-size:13px;">${xe(sv.nombre)} · dura ${xe(srvDur((w.ev && w.ev.primera) ? w.ev.eval_min : sv.duracion_min))}</div>` : ''}${(w.ev && w.ev.primera) ? `<div class="muted" style="font-size:13px;margin-top:4px;">🩺 Es tu primera vez: la primera consulta es una evaluación y dura más (${w.ev.eval_turnos} turnos seguidos). Por eso ves solo los horarios en los que entra.</div>` : ''}`;
     if (w.err) h += `<div class="empty" style="margin-top:8px;">${xe(w.err)} <button type="button" class="secondary" onclick="awCargar(false)">Reintentar</button></div>`;
     const mas = w.hasta && w.dias && w.dias.length && w.dias[w.dias.length - 1].fecha < w.hasta;
     if (!vis.length){
@@ -13235,7 +13324,7 @@ function awPintar(){
       h += `<div class="dias-scroll">${vis.map(d => { const [y, m, dd] = d.fecha.split('-').map(Number); return `<button type="button" class="dia-btn ${d.fecha === w.dia ? 'activo' : ''}" onclick="awDia('${d.fecha}')"><span class="nombre-dia">${AW_DIAS[new Date(y, m - 1, dd, 12).getDay()]}</span><span class="num-dia">${dd}</span></button>`; }).join('')}</div>`;
       const dsel = vis.find(d => d.fecha === w.dia) || vis[0], vistos = new Set(), horas = [];
       dsel.turnos.forEach(t => { if (!vistos.has(t.hora)){ vistos.add(t.hora); horas.push(t); } });
-      h += `<div class="aw-fecha">${xe(fechaLegible(dsel.fecha))}</div><div class="horas-grid">${horas.map(t => `<div class="hora-btn libre" onclick="awHora('${t.hora}')"><span class="hora">${xe(t.hora)}</span><span class="cupos">hasta ${xe(t.hora_fin)}</span></div>`).join('')}</div>`;
+      h += `<div class="aw-fecha">${xe(fechaLegible(dsel.fecha))}</div><div class="horas-grid">${horas.map(t => `<div class="hora-btn libre" onclick="awHora('${t.hora}')"><span class="hora">${xe(t.hora)}</span><span class="cupos">hasta ${xe((w.ev && w.ev.primera) ? evSuma(t.hora, w.ev.eval_min) : t.hora_fin)}</span></div>`).join('')}</div>`;
       if (w.prof === '*') h += `<div class="muted" style="font-size:12.5px;margin-top:8px;">Te asignamos uno de los profesionales disponibles en ese horario.</div>`;
     }
     if (mas) h += `<button type="button" class="secondary aw-mas" onclick="awCargar(true)" ${w.cargando ? 'disabled' : ''}>${w.cargando ? 'Buscando…' : 'Ver más días ›'}</button>`;
@@ -13267,7 +13356,7 @@ async function srvAluRender(){
 // ----- Agenda del día: tarjetas de turnos con servicio (hora real y duración) -----
 function srvAgendaTag(r){
   const s = srvPorId(r.servId);
-  return `<div class="chip-progreso" style="color:var(--accent2-text);">${xe(s ? srvEtq(s) : 'Servicio')} · ${xe(rcHora(r.hora))}–${srvHoraFin(r.hora, r.dur)}${r.conf === 'pendiente' ? ' · <b style="color:var(--warn-text);">🕒 por confirmar</b>' : ''}</div>`;
+  return `<div class="chip-progreso" style="color:var(--accent2-text);">${xe(s ? srvEtq(s) : 'Servicio')} · ${xe(rcHora(r.hora))}–${srvHoraFin(r.hora, r.dur)}${r.ev ? ' · <b>🩺 evaluación</b>' : ''}${r.conf === 'pendiente' ? ' · <b style="color:var(--warn-text);">🕒 por confirmar</b>' : ''}</div>`;
 }
 function srvFranjaTxt(ns, cupo){
   const min = Math.round(ns.reduce((a, r) => a + (r.dur || 60), 0));
@@ -18841,7 +18930,7 @@ async function renderAgenda(){
     WELLNESS_DIA = await cargarWellnessDelDia(fecha, turnosDelDia);
     const rotAg = fecha >= fechaLocalISO() ? await rotInfoAgenda(turnosDelDia, fecha) : null;   // (v122) 🔁 Mensual / ⚠ Sin rutina en cada tarjeta
     AGENDA_TURNOS = {};
-    turnosDelDia.forEach(t => { AGENDA_TURNOS[t.id] = { rutina_ajustada_en: t.rutina_ajustada_en, rutina_ajuste_motivo: t.rutina_ajuste_motivo }; });
+    turnosDelDia.forEach(t => { AGENDA_TURNOS[t.id] = { rutina_ajustada_en: t.rutina_ajustada_en, rutina_ajuste_motivo: t.rutina_ajuste_motivo, servicio_id: t.servicio_id || null, es_evaluacion: t.es_evaluacion === true }; });
 
     // Agrupa las reservas reales por profesor+hora, para pegárselas a cada franja.
     const reservasPorSlot = {}; // `${profesor_id}|${hora}` -> [{id, alumnoId, nombre, asistio, rutinaDiaId, nombreDia, progreso}]
@@ -18857,6 +18946,7 @@ async function renderAgenda(){
         profId: t.profesor_id,
         hora: t.servicio_id ? t.hora : null, servId: t.servicio_id || null, dur: t.servicio_id ? (t.duracion_min || 60) : null,   // (v148)
         conf: t.confirmacion || null,   // (v191)
+        ev: t.es_evaluacion === true,   // (v250)
         rot: rotAg ? (rotAg.rotDe[t.alumno_id] ? { nombre: rotAg.rotDe[t.alumno_id], dia: rotAg.rotDia[t.alumno_id] || null } : (rotAg.ok && !t.rutina_dia_id ? 'sin' : null)) : null,
       });
     });
@@ -19001,6 +19091,7 @@ function abrirModalAsistencia(turnoId, asistioRawActual, fecha, horaStr, alumnoI
   document.getElementById('modalAsistenciaWellness').innerHTML = wellnessDetalleHtml(WELLNESS_DIA[alumnoId] || null, fecha);
   renderAjusteSesionEnModal();
   rotLineaEnModal();   // (v122) la rotativa va arriba de todo del popup
+  evModalPintar();   // (v250) 🩺 marcar / desmarcar evaluación
   document.getElementById('btnMarcarPresente').classList.toggle('activo', efectivo === true);
   document.getElementById('btnMarcarAusente').classList.toggle('activo', efectivo === false);
   // "Quitar marca" solo tiene sentido en un turno FUTURO que alguien ya marcó a
@@ -33294,9 +33385,10 @@ async function renderHorasAlu(){
 function pedirConfirmacionTurno(profesorId, hora, profesorNombre, fecha, sedeId, servicioId){
   PENDIENTE_TURNO_ALU = { profesorId, hora, profesorNombre, fecha, servicioId: servicioId || null };
   const sv = servicioId ? srvPorId(servicioId) : null;   // (v148)
+  const evP = (sv && AW.w && AW.w.serv === servicioId && AW.w.ev && AW.w.ev.primera) ? AW.w.ev : null;   // (v250) primera vez con evaluación
   const sede = (sedeId && sucMulti()) ? sucPorId(sedeId) : null;
   document.getElementById('modalTurnoTexto').textContent = sv
-    ? `¿Confirmás tu turno de ${sv.nombre} (${srvDur(sv.duracion_min)}) a las ${hora.slice(0,5)} hs con ${profesorNombre} (${fechaLegible(fecha)})?`
+    ? `¿Confirmás tu turno de ${sv.nombre} (${srvDur(evP ? evP.eval_min : sv.duracion_min)}${evP ? ', primera consulta con evaluación' : ''}) a las ${hora.slice(0,5)} hs con ${profesorNombre} (${fechaLegible(fecha)})?`
     : `¿Confirmás la reserva del ${hora.slice(0,5)} hs con ${profesorNombre} (${fechaLegible(fecha)})?`;
   document.getElementById('modalTurnoHora').textContent = hora.slice(0,5) + ' hs';
   document.getElementById('modalTurnoDetalle').textContent = (sv ? srvEtq(sv) + ' · ' : '') + `con ${profesorNombre} · ${fechaLegible(fecha)}` + (sede ? ` · 📍 ${sede.nombre}` : '');
