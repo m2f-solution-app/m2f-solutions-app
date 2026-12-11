@@ -4431,6 +4431,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
         <!-- (v155) Cuota variable -->
         <details class="plegable card" data-k="gim-cv" id="gimCvBox" style="display:none;"><summary>🧮 Cuota variable (valor por clase y zonas)</summary><div class="plg-body" id="gimCvBody"><div class="muted">Cargando…</div></div></details>
         <details class="plegable card" data-k="gim-pf" id="gimPfBox" style="display:none;"><summary>🏦 Alias para cobrar por transferencia</summary><div class="plg-body" id="gimPfBody"><div class="muted">Cargando…</div></div></details>
+        <details class="plegable card" data-k="gim-os" id="gimOsBox" style="display:none;"><summary>🏥 Obras sociales (datos, lista y exportación)</summary><div class="plg-body" id="gimOsBody"><div class="muted">Cargando…</div></div></details>
         <!-- (v103) Reglas de reservas de clases -->
         <details class="plegable card" data-k="gim-clases" id="gimClasesBox" style="display:none;"><summary>Clases y reservas</summary><div class="plg-body">
           <div class="muted" style="margin-bottom:10px;">Reglas para cuando el alumno reserva desde su app. El staff y Recepción pueden anotar, sacar turnos o quitar alumnos a mano sin estas restricciones (salvo el cupo).</div>
@@ -6322,7 +6323,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 250;
+const APP_VERSION = 251;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -11030,9 +11031,9 @@ function pubEvPrimera(){ const w = PUB.w; return !!(w && w.ev && w.ev.primera &&
 function pubEvTurnos(ts){ return pubEvPrimera() ? evFiltrar(ts || [], pubEvN()) : (ts || []); }
 async function pubWzCargarEv(){
   const w = PUB.w; if (!w) return;
-  w.evCarg = true; PUB.pant = 'wz'; pubRender(true);
+  w.evCarg = true; w.evFalla = false; PUB.pant = 'wz'; pubRender(true);
   try{ w.ev = (await pubRpc('publico_servicio_eval', { p_slug: PUB.slug, p_dni: PUB.dni, p_servicio_id: w.serv })) || null; }
-  catch(e){ w.ev = null; }   // si falla, se muestran todos los horarios y el servidor valida al confirmar
+  catch(e){ w.ev = null; w.evFalla = true; }   // (v251) si falla no se muestran horarios normales en silencio: se avisa y se puede reintentar
   w.evCarg = false; pubWzAvanzar();
 }
 function pubWzProfes(){
@@ -11079,6 +11080,7 @@ function pubWzAvanzar(){
   const p = pubWzCalc();
   if (p === 'clase'){ PUB.modo = 'reservar'; PUB.w = null; if (PUB.dni) pubVerClases(); else pubIr('dni'); return; }
   if (p === 'hora' && pubEvN() && PUB.dni && w.ev === undefined && !w.evCarg){ pubWzCargarEv(); return; }   // (v250)
+  if (p === 'hora' && pubEvN() && PUB.dni && w.ev === null && w.evFalla){ PUB.pant = 'wz'; pubRender(); return; }   // (v251) falló la consulta de evaluación: no se cargan horarios normales
   if (p === 'hora' && !w.dias && !w.cargando){ pubWzCargarHoras(false); return; }
   PUB.pant = 'wz'; pubRender(); const r = document.getElementById('pubReservas'); if (r) r.scrollTop = 0;
 }
@@ -11392,6 +11394,7 @@ function pubWzPasoHora(){
   const w = PUB.w, sv = pubWzServ();
   let h = `<div class="pb-h">¿Qué día y horario?</div>${sv ? `<p class="pb-p">${ejEsc(sv.nombre)} · dura ${ejEsc(pubWzDur(pubEvPrimera() ? w.ev.eval_min : sv.duracion_min))}</p>` : ''}${pubEvPrimera() ? `<div class="pb-info">🩺 Es tu primera vez: la primera consulta es una evaluación y dura más (${pubEvN()} turnos seguidos). Por eso ves solo los horarios en los que entra.</div>` : ''}`;
   if (w.evCarg || (w.cargando && !(w.dias || []).length)) return h + '<div class="pb-cargando">Buscando horarios…</div>';
+  if (pubEvN() && PUB.dni && w.ev === null && w.evFalla) return h + '<div class="pb-err" role="alert">No pudimos verificar si es tu primera vez en este servicio. Probá de nuevo en un momento.</div><div class="pb-acc" style="margin-top:12px;"><button type="button" onclick="PUB.w.ev = undefined; PUB.w.evFalla = false; pubWzAvanzar()">Reintentar</button></div>';   // (v251)
   if (w.errH) h += `<div class="pb-err" role="alert">${ejEsc(w.errH)}</div>`;
   h += pubErr();
   const dias = w.dias || [];
@@ -12062,7 +12065,6 @@ function hsEntrar(){
 }
 function hsTab(t){
   HS.tab = t; hsPintar();
-  if (t === 'os') osTabEntrar();   // (v194)
   if (t === 'log') hsLogCargar();
   if (t === 'serv') try{ srvPintar(true); }catch(e){}
 }
@@ -12294,7 +12296,7 @@ function hsLogHtml(){
     return `<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px;"><span class="muted">${t}</span> · <b>${xe(x.quien || '')}</b> ${x.profesor ? `· 👤 ${xe(x.profesor)} ` : ''}<br>${xe(hsLogTxt(x))}</div>`; }).join('')}</div>`;
 }
 // ----- armado de la pantalla -----
-// ----- (v194) Obras sociales: cobertura del paciente (ficha → Cobertura) y exportación CSV para facturar (Servicios → 🏥 Obras sociales) -----
+// ----- (v194) Obras sociales: cobertura del paciente (ficha → Cobertura) y exportación CSV para facturar (Mi gimnasio → 🏥 Obras sociales) -----
 // SQL: v194-obras-sociales.sql. Módulo 'obras_sociales' (apagado por defecto, requiere Servicios): se prende en 🧩 Accesos.
 // M2F solo guarda los datos y los exporta: no factura ni consulta a la obra social.
 const OS = { ok: null, err: '', cfg: null, ords: null, cob: null, aluId: null, f: null, busy: false, edCampos: null, nuevaObra: '', edObra: null,
@@ -12335,7 +12337,7 @@ function osFichaPintar(){
   if (!osFichaVivo()) return;
   const b = document.getElementById('fichaTabBody'), L = OS.ords || [], esc = osPuedeEscribir();
   const sinLista = !((OS.cfg.obras || []).some(o => o.activo));
-  const aviso = sinLista ? `<div class="rpx-ban" style="margin-bottom:10px;">Todavía no hay obras sociales cargadas. ${osEsAdmin() ? '<button type="button" class="secondary" onclick="osIrConfig()">Cargar la lista</button>' : 'Pedile al administrador que cargue la lista (Servicios → Obras sociales).'}</div>` : '';
+  const aviso = sinLista ? `<div class="rpx-ban" style="margin-bottom:10px;">Todavía no hay obras sociales cargadas. ${osEsAdmin() ? '<button type="button" class="secondary" onclick="osIrConfig()">Cargar la lista</button>' : 'Pedile al administrador que cargue la lista (Mi gimnasio → Obras sociales).'}</div>` : '';
   b.innerHTML = `<div class="x-sec">Cobertura médica</div>
     <div class="muted" style="font-size:12.5px;margin-bottom:10px;">Cada orden tiene su propia autorización, sesiones y vigencia. El turno atendido toma la orden vigente ese día. Estos datos se exportan para facturar en otro sistema.</div>
     ${aviso}
@@ -12449,12 +12451,24 @@ async function osBorrar(id){
   catch(e){ toast(extraerMensajeError(e), true); }
   osFichaPintar();
 }
-function osIrConfig(){ cerrarFicha(); HS.tab = 'os'; cambiarSubvista('servicios'); }
+function osIrConfig(){
+  cerrarFicha(); cambiarSubvista('gimnasio');
+  setTimeout(() => { const b = document.getElementById('gimOsBox'); if (b && b.style.display !== 'none'){ b.open = true; try{ b.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(e){} } }, 150);
+}
 
-// ----- Servicios → 🏥 Obras sociales: datos que se piden + lista + exportación -----
-async function osTabEntrar(){
+// ----- (v251) Mi gimnasio → 🏥 Obras sociales: datos que se piden + lista + exportación (solo administrador general) -----
+function osGimVer(){ return !!(osOn() && srvEsAdmin()); }
+function osGimPintar(){
+  const box = document.getElementById('gimOsBox'), body = document.getElementById('gimOsBody'); if (!box || !body) return;
+  const ver = osGimVer(); box.style.display = ver ? '' : 'none';
+  if (!ver) return;
+  body.innerHTML = osTabHtml();
+}
+async function osGimEntrar(){
+  if (!osGimVer()){ osGimPintar(); return; }
   if (!OS.exp.desde){ const d = new Date(); OS.exp.desde = fechaLocalISO(new Date(d.getFullYear(), d.getMonth(), 1)); OS.exp.hasta = fechaLocalISO(d); }
-  await osCfgCargar(); if (HS.tab === 'os') hsPintar();
+  osGimPintar();
+  await osCfgCargar(); osGimPintar();
 }
 function osTabHtml(){
   if (!OS.cfg) return OS.ok === null && !OS.err ? '<div class="card muted">Cargando…</div>' : `<div class="card">${osBanner()}</div>`;
@@ -12550,19 +12564,19 @@ function osExpDescargar(){
 }
 
 function hsPintar(){
+  try{ osGimPintar(); }catch(e){}   // (v251) los handlers de Obras sociales repintan con hsPintar()
   const root = document.getElementById('subvistaServicios'); if (!root) return;
   const tabs = document.getElementById('hsTabs'), body = document.getElementById('hsBody'), serv = document.getElementById('hsTabServ');
   if (!tabs || !body || !serv) return;
   const admin = srvEsAdmin(); if (!admin && HS.tab === 'serv') HS.tab = 'horarios';
   const nReub = (HS.reub || []).length;
-  const def = [['serv', '🩺 Servicios', admin], ['horarios', hsSoyProfe() ? '🕒 Mis horarios' : '🕒 Horarios por servicio', true], ['reub', '🔀 Para reubicar' + (nReub ? ` (${nReub})` : ''), true], ['log', hsSoyProfe() ? '📜 Cambios' : '📜 Registro', true], ['os', '🏥 Obras sociales', osOn() && !hsSoyProfe()]];
+  const def = [['serv', '🩺 Servicios', admin], ['horarios', hsSoyProfe() ? '🕒 Mis horarios' : '🕒 Horarios por servicio', true], ['reub', '🔀 Para reubicar' + (nReub ? ` (${nReub})` : ''), true], ['log', hsSoyProfe() ? '📜 Cambios' : '📜 Registro', true]];
   const volver = hsRol() === 'recepcion' ? '<button type="button" class="ghost" onclick="cambiarSubvista(\'recepcion\')">← Volver a Recepción</button>' : '';
   const sedeTxt = (hsFija() && sucMulti()) ? `<span class="pill">📍 ${xe(sucNombre(hsFija()))}</span>` : '';
   tabs.innerHTML = volver + def.filter(x => x[2]).map(x => `<button type="button" class="ghost ${HS.tab === x[0] ? 'active' : ''}" onclick="hsTab('${x[0]}')">${x[1]}</button>`).join('') + sedeTxt;
   serv.style.display = HS.tab === 'serv' ? '' : 'none';
   if (HS.tab === 'serv'){ body.innerHTML = ''; return; }
-  if (HS.tab === 'os' && !(osOn() && !hsSoyProfe())) HS.tab = 'horarios';   // (v194)
-  if (HS.tab === 'os'){ body.innerHTML = osTabHtml(); return; }
+  if (HS.tab === 'os') HS.tab = 'horarios';   // (v251) Obras sociales ya no está en Servicios: vive en Mi gimnasio
   if (SRV.ok === false){ body.innerHTML = '<div class="rpx-ban">⚠️ Falta activar los servicios en la base de datos (v148).</div>'; return; }
   if (HS.ok === false){ body.innerHTML = '<div class="rpx-ban">⚠️ Falta activar esta función en la base de datos. Corré <b>v187-servicios-horarios.sql</b> en Supabase (SQL Editor) y recargá la app.</div>'; return; }
   if (HS.ok !== true){ body.innerHTML = '<div class="card muted">Cargando…</div>'; return; }
@@ -14428,7 +14442,7 @@ function cambiarSubvista(v){
   if (v==='ejercicios') cargarListaEjerciciosPersonalizados();
   if (v==='equipo'){ poblarSelectEquipoVista(); cargarVistaEquipo(); }
   if (v==='gimnasio') rpxCfgCargar().catch(() => {});   // (v111)
-  if (v==='gimnasio'){ try{ srvPintar(true); }catch(e){} }   // (v148)
+  if (v==='gimnasio'){ try{ srvPintar(true); }catch(e){} try{ osGimEntrar(); }catch(e){} }   // (v148)(v251)
   if (v==='gimnasio'){
     document.getElementById('gimNombre').value = GIMNASIO_ACTUAL?.nombre || '';
     document.getElementById('gimLogoUrl').value = GIMNASIO_ACTUAL?.logo_url || '';
