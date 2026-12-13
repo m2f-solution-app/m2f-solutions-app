@@ -1118,6 +1118,9 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   /* (v255) el popup de asistencia crece con la tarjeta de obra social y la evaluación: que se pueda desplazar y entre en la pantalla */
   #modalAsistencia .modal-box{ max-height:92vh; max-height:92dvh; overflow-y:auto; overscroll-behavior:contain; }
   #modalAsistencia .x-wrap button.x-cerrar{ top:-10px; right:-10px; }
+  /* (v256) ajuste de sesión plegado en el popup de asistencia (módulo Servicios) */
+  .aj-det{ margin:0 0 8px; } .aj-det summary{ cursor:pointer; list-style:none; text-align:center; padding:10px 12px; border:1px solid var(--border); border-radius:12px; font-weight:700; font-size:14px; color:var(--muted); }
+  .aj-det summary::-webkit-details-marker{ display:none; } .aj-det[open] summary{ color:var(--text); border-color:var(--muted); } .aj-det .aj-body{ margin-top:8px; }
   .modal-box{
     background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
     padding:22px; max-width:340px; width:100%; text-align:center;
@@ -4781,7 +4784,8 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
     </div>
     <div id="modalAsistenciaQuitarWrap" style="text-align:center; margin-top:8px;"></div>
     <div style="border-top:1px solid var(--border); margin:14px 0;"></div>
-    <button style="width:100%;" onclick="verRutinaDelTurno()">📋 Ver rutina de este turno</button>
+    <div id="modalAsistenciaAjuste2"></div>
+    <button id="btnVerRutinaTurno" style="width:100%;" onclick="verRutinaDelTurno()">📋 Ver rutina de este turno</button>
     <button id="btnAbrirReasignarTurno" class="ghost" style="width:100%; margin-top:8px;" onclick="toggleReasignarTurno()">🔁 Reasignar a otro profesor</button>
     <div id="reasignarTurnoWrap" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
       <div class="field">
@@ -6328,7 +6332,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 255;
+const APP_VERSION = 257;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19531,6 +19535,8 @@ function abrirModalAsistencia(turnoId, asistioRawActual, fecha, horaStr, alumnoI
     + (efectivo === null ? '' : efectivo ? ' · presente' : asistioRawActual === null ? ' · ausente (sin confirmar)' : ' · ausente');
   document.getElementById('modalAsistenciaWellness').innerHTML = wellnessDetalleHtml(WELLNESS_DIA[alumnoId] || null, fecha);
   renderAjusteSesionEnModal();
+  // (v257) con el módulo Servicios (Arche, Viofit) "Ver rutina" solo aparece si es un turno de clase/gimnasio y el alumno tiene rutina asignada; en un turno de servicio o sin rutina no se muestra
+  try{ const bv = document.getElementById('btnVerRutinaTurno'); if (bv){ const inf = AGENDA_TURNOS[turnoId] || {}; bv.style.display = (srvOn() && (inf.servicio_id || !rutinaDiaId)) ? 'none' : ''; } }catch(e){}
   rotLineaEnModal();   // (v122) la rotativa va arriba de todo del popup
   evModalPintar();   // (v250) 🩺 marcar / desmarcar evaluación
   try{ osCobPopupPintar(); }catch(e){}   // (v253) 🏥 coseguro y estampillado
@@ -33355,21 +33361,32 @@ async function rpcAjusteConConfirmacion(nombre, params){
 
 // Bloque de acciones dentro del popup de asistencia (debajo del Wellness).
 function renderAjusteSesionEnModal(){
-  const cont = document.getElementById('modalAsistenciaAjuste');
+  const c1 = document.getElementById('modalAsistenciaAjuste'), c2 = document.getElementById('modalAsistenciaAjuste2');
   const ctx = ASISTENCIA_MODAL_CTX;
+  // (v256) con el módulo Servicios (Arche, Viofit) el ajuste de rutina va agrupado y plegado, debajo de Presente/Ausente; sin el módulo (Axos) queda como siempre
+  const grp = !!(c2 && srvOn());
+  const cont = grp ? c2 : c1;
+  if (c1) c1.innerHTML = ''; if (c2) c2.innerHTML = '';
   if (!cont) return;
-  if (!ctx || ctx.fecha < dateAIso(new Date())){ cont.innerHTML = ''; return; } // turnos pasados: nada que ajustar
+  if (!ctx || ctx.fecha < dateAIso(new Date())) return; // turnos pasados: nada que ajustar
   const info = AGENDA_TURNOS[ctx.turnoId] || {};
+  if (grp && (info.servicio_id || !ctx.rutinaDiaId)) return;   // (v257) solo en turnos de clase/gimnasio con rutina asignada: un turno de servicio (kinesiología, quiropraxia…) o un alumno sin rutina no tiene sesión que ajustar
   const ajustada = !!info.rutina_ajustada_en;
-  cont.innerHTML = `
-    <div style="border-top:1px solid var(--border); margin:12px 0 10px;"></div>
-    <div style="font-weight:700; margin-bottom:6px;">Ajustar la sesión de este alumno</div>
-    ${ajustada ? `<div class="muted" style="font-size:12px; margin-bottom:6px;">🔄 Ya fue ajustada${info.rutina_ajuste_motivo ? ': ' + escaparHtml(info.rutina_ajuste_motivo) : ''}</div>` : ''}
+  const motivo = ajustada && info.rutina_ajuste_motivo ? `: ${escaparHtml(info.rutina_ajuste_motivo)}` : '';
+  const botones = `
     <button style="width:100%;" onclick="abrirSelectorSesion()">🔄 Cambiar por otra sesión (recovery, plantilla…)</button>
     <button class="ghost" style="width:100%; margin-top:8px;" onclick="ajustarRutinaDeHoy()">✏️ Ajustar la rutina (cargas / ejercicios)</button>
     <button class="ghost" style="width:100%; margin-top:8px;" onclick="crearRutinaNuevaParaTurno()">🆕 Crear una rutina nueva</button>
     ${ajustada ? `<button class="ghost" style="width:100%; margin-top:8px;" onclick="volverRutinaOriginal()">↩️ Volver a la rutina original</button>` : ''}
     <div class="muted" style="font-size:11px; margin-top:6px;">Solo cambia la sesión de este alumno en este turno; la rutina original del gimnasio no se toca.</div>`;
+  if (grp){
+    cont.innerHTML = `<details class="aj-det"><summary>🔄 Ajustar la sesión${ajustada ? ' · ya ajustada' : ''} <span aria-hidden="true">▾</span></summary><div class="aj-body">${ajustada ? `<div class="muted" style="font-size:12px; margin-bottom:6px;">🔄 Ya fue ajustada${motivo}</div>` : ''}${botones}</div></details>`;
+    return;
+  }
+  cont.innerHTML = `
+    <div style="border-top:1px solid var(--border); margin:12px 0 10px;"></div>
+    <div style="font-weight:700; margin-bottom:6px;">Ajustar la sesión de este alumno</div>
+    ${ajustada ? `<div class="muted" style="font-size:12px; margin-bottom:6px;">🔄 Ya fue ajustada${motivo}</div>` : ''}${botones}`;
 }
 
 // ----- (1) Cambiar por otra sesión -----
