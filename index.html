@@ -4432,6 +4432,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
         <details class="plegable card" data-k="gim-cv" id="gimCvBox" style="display:none;"><summary>🧮 Cuota variable (valor por clase y zonas)</summary><div class="plg-body" id="gimCvBody"><div class="muted">Cargando…</div></div></details>
         <details class="plegable card" data-k="gim-pf" id="gimPfBox" style="display:none;"><summary>🏦 Alias para cobrar por transferencia</summary><div class="plg-body" id="gimPfBody"><div class="muted">Cargando…</div></div></details>
         <details class="plegable card" data-k="gim-os" id="gimOsBox" style="display:none;"><summary>🏥 Obras sociales (datos, lista y exportación)</summary><div class="plg-body" id="gimOsBody"><div class="muted">Cargando…</div></div></details>
+        <details class="plegable card" data-k="gim-os-ar" id="gimOsArBox" style="display:none;"><summary>💲 Aranceles de obras sociales (Unidad FKT)</summary><div class="plg-body" id="gimOsArBody"><div class="muted">Cargando…</div></div></details>
         <!-- (v103) Reglas de reservas de clases -->
         <details class="plegable card" data-k="gim-clases" id="gimClasesBox" style="display:none;"><summary>Clases y reservas</summary><div class="plg-body">
           <div class="muted" style="margin-bottom:10px;">Reglas para cuando el alumno reserva desde su app. El staff y Recepción pueden anotar, sacar turnos o quitar alumnos a mano sin estas restricciones (salvo el cupo).</div>
@@ -6323,7 +6324,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 251;
+const APP_VERSION = 252;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12461,13 +12462,15 @@ function osGimVer(){ return !!(osOn() && srvEsAdmin()); }
 function osGimPintar(){
   const box = document.getElementById('gimOsBox'), body = document.getElementById('gimOsBody'); if (!box || !body) return;
   const ver = osGimVer(); box.style.display = ver ? '' : 'none';
-  if (!ver) return;
+  if (!ver){ try{ osArSync(); }catch(e){} return; }
   body.innerHTML = osTabHtml();
+  try{ osArSync(); }catch(e){}
 }
 async function osGimEntrar(){
   if (!osGimVer()){ osGimPintar(); return; }
   if (!OS.exp.desde){ const d = new Date(); OS.exp.desde = fechaLocalISO(new Date(d.getFullYear(), d.getMonth(), 1)); OS.exp.hasta = fechaLocalISO(d); }
   osGimPintar();
+  try{ osArCargar(); }catch(e){}   // (v252)
   await osCfgCargar(); osGimPintar();
 }
 function osTabHtml(){
@@ -12561,6 +12564,314 @@ function osExpDescargar(){
   const blob = new Blob([osCsvArmar(E.filas, E.campos)], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `obras-sociales_${E.desde}_a_${E.hasta}.csv`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+// ----- (v252) Obras sociales · Aranceles: importe por obra social, datos de facturación e importador mensual -----
+// SQL: v252-os-aranceles.sql. Solo administrador general (son datos de finanzas). La "Unidad FKT" se reconoce por la DESCRIPCIÓN, no por el código.
+const OSAR = { est: '', cfg: null, ok: null, err: '', cargando: false, ed: null, imp: null, q: '', soloSin: false, ultimo: null, tok: 0 };
+function osArNorm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ''); }
+function osArPeso(n){ return '$' + (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function osArNum(v){
+  let s = String(v == null ? '' : v).replace(/[$\s]/g, ''); if (!s) return NaN;
+  const c = s.lastIndexOf(','), p = s.lastIndexOf('.');
+  if (c >= 0 && p >= 0) s = c > p ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (c >= 0) s = /^\d+,\d{1,2}$/.test(s) ? s.replace(',', '.') : s.replace(/,/g, '');
+  else if (p >= 0 && /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+function osArFechaIso(v){
+  const s = String(v || '').trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/))) return s;
+  if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return '';
+}
+function osArFechaTxt(iso){ return iso ? osFechaCsv(iso) : ''; }
+function osArVarTxt(v){ return v === 'magneto' ? 'con magneto/láser' : v === 'simple' ? 'solo FKT' : ''; }
+
+// --- reconocer la "Unidad FKT" por la descripción ---
+// 'fkt' = "Unidad FKT" (con o sin magneto/láser); 'equiv' = "Unidad Fisiokinesica" / "Módulo FKT" (solo si la obra social no tiene otra fila).
+function osArClasif(desc){
+  const d = String(desc || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  let t = null;
+  if (d.includes('unidad fkt')) t = 'fkt';
+  else if (/^fkt ?\+ ?(magn|laser)/.test(d) && !/domicilio|internacion/.test(d)) t = 'fkt'; // La Segunda: "FKT +Magneto/laser" (sin la palabra "Unidad")
+  else if (d.includes('unidad fisiokinesica') || d.includes('modulo fkt')) t = 'equiv';
+  if (!t) return null;
+  return { tipo: t, variante: /magn|laser/.test(d) ? 'magneto' : 'simple' };
+}
+// --- CSV del listado ---
+function osArParseCsv(txt){
+  txt = String(txt || '').replace(/^﻿/, '');
+  const prim = txt.split(/\r?\n/)[0] || '', sep = (prim.split(';').length >= prim.split(',').length) ? ';' : ',';
+  const filas = []; let fila = [], cel = '', q = false;
+  for (let i = 0; i < txt.length; i++){
+    const c = txt[i];
+    if (q){ if (c === '"'){ if (txt[i + 1] === '"'){ cel += '"'; i++; } else q = false; } else cel += c; }
+    else if (c === '"') q = true;
+    else if (c === sep){ fila.push(cel); cel = ''; }
+    else if (c === '\n' || c === '\r'){ if (c === '\r' && txt[i + 1] === '\n') i++; fila.push(cel); cel = ''; if (fila.some(x => String(x).trim() !== '')) filas.push(fila); fila = []; }
+    else cel += c;
+  }
+  fila.push(cel); if (fila.some(x => String(x).trim() !== '')) filas.push(fila);
+  if (!filas.length) return [];
+  const H = filas[0].map(h => osArNorm(h));
+  const col = (...ns) => { for (const n of ns){ const i = H.indexOf(osArNorm(n)); if (i >= 0) return i; } return -1; };
+  const ix = { ent: col('entidad', 'codigo', 'codigo_entidad'), os: col('obra_social', 'obra social', 'nombre'), pre: col('presentacion', 'present'), pra: col('practica', 'codigo_practica'),
+    des: col('descripcion', 'detalle'), imp: col('importe', 'monto', 'arancel'), vig: col('vigente_desde', 'vigencia', 'desde') };
+  if (ix.os < 0 || ix.des < 0 || ix.imp < 0) throw new Error('El archivo no tiene las columnas obra_social, descripcion e importe.');
+  return filas.slice(1).map(r => ({ entidad: (r[ix.ent] || '').trim(), obra_social: (r[ix.os] || '').trim(), presentacion: (r[ix.pre] || '').trim(),
+    practica: (r[ix.pra] || '').trim(), descripcion: (r[ix.des] || '').trim(), importe: osArNum(r[ix.imp]), vigente_desde: osArFechaIso(r[ix.vig]) }));
+}
+// --- qué se toma y qué se descarta ---
+function osArArmar(filas){
+  const grupos = new Map(), descartadas = [], sinFila = [], equivUsadas = [];
+  filas.forEach(r => {
+    if (!r.obra_social){ return; }
+    const k = (r.entidad || '') + '|' + osArNorm(r.obra_social);
+    if (!grupos.has(k)) grupos.set(k, { entidad: r.entidad, nombre: r.obra_social, presentacion: r.presentacion, filas: [] });
+    grupos.get(k).filas.push(r);
+  });
+  const tomadas = [];
+  grupos.forEach((g, k) => {
+    const cand = [];
+    g.filas.forEach(r => {
+      const c = osArClasif(r.descripcion);
+      if (!c){ descartadas.push({ os: g.nombre, desc: r.descripcion, motivo: 'No es Unidad FKT' }); return; }
+      if (!Number.isFinite(r.importe) || r.importe <= 0){ descartadas.push({ os: g.nombre, desc: r.descripcion, motivo: 'Sin importe' }); return; }
+      if (!r.vigente_desde){ descartadas.push({ os: g.nombre, desc: r.descripcion, motivo: 'Sin fecha de vigencia' }); return; }
+      cand.push({ r, c });
+    });
+    const fkt = cand.filter(x => x.c.tipo === 'fkt'), uso = fkt.length ? fkt : cand;
+    cand.filter(x => !uso.includes(x)).forEach(x => descartadas.push({ os: g.nombre, desc: x.r.descripcion, motivo: 'Equivalente no usada (ya tiene Unidad FKT)' }));
+    if (!uso.length){ sinFila.push(g.nombre); return; }
+    uso.forEach(x => {
+      if (x.c.tipo === 'equiv') equivUsadas.push(`${g.nombre} (${x.r.descripcion})`);
+      tomadas.push({ k, entidad: g.entidad, obra_social: g.nombre, presentacion: g.presentacion, practica: x.r.practica, descripcion: x.r.descripcion,
+        variante: x.c.variante, importe: x.r.importe, vigente_desde: x.r.vigente_desde });
+    });
+  });
+  const convenios = [...new Set(tomadas.map(t => t.k))];
+  return { leidas: filas.length, tomadas, convenios, descartadas, sinFila, equivUsadas };
+}
+// ¿esta obra social ya está cargada? (por código de entidad o por nombre)
+function osArYaExiste(t){
+  const obras = (OSAR.cfg && OSAR.cfg.obras) || [];
+  return obras.find(o => t.entidad && o.codigo_entidad && osArNorm(o.codigo_entidad) === osArNorm(t.entidad)) || obras.find(o => osArNorm(o.nombre) === osArNorm(t.obra_social)) || null;
+}
+// obras nuevas del archivo + sugerencia de "es la misma que…" (solo si el parecido es único de los dos lados)
+function osArNuevas(tomadas){
+  const vistos = new Map();
+  tomadas.forEach(t => { if (!vistos.has(t.k)) vistos.set(t.k, { k: t.k, entidad: t.entidad, nombre: t.obra_social, ya: osArYaExiste(t) }); });
+  const nuevas = [...vistos.values()].filter(x => !x.ya);
+  const ocupadas = new Set([...vistos.values()].filter(x => x.ya).map(x => x.ya.id));
+  const libres = ((OSAR.cfg && OSAR.cfg.obras) || []).filter(o => !ocupadas.has(o.id));
+  const parecidas = (a, b) => { const x = osArNorm(a), y = osArNorm(b); return x.length >= 5 && y.length >= 5 && (x.includes(y) || y.includes(x)); };
+  nuevas.forEach(n => {
+    const c = libres.filter(o => parecidas(o.nombre, n.nombre));
+    n.sug = (c.length === 1 && nuevas.filter(m => parecidas(c[0].nombre, m.nombre)).length === 1) ? c[0].id : '';
+  });
+  return nuevas;
+}
+
+// --- carga y pantalla ---
+async function osArCargar(){
+  if (!osGimVer() || OSAR.cargando) return;
+  OSAR.cargando = true;
+  try{ OSAR.cfg = await sb('rpc/os_aranceles_config', { method: 'POST', body: '{}' }); OSAR.ok = true; OSAR.err = ''; OSAR.est = String(Number(OSAR.cfg.estampillado_monto) || 0); }
+  catch(e){ OSAR.cfg = null; OSAR.ok = osSinSql(e) ? false : null; OSAR.err = extraerMensajeError(e); }
+  OSAR.cargando = false; osArPintar();
+}
+function osArFirma(obras){ return (obras || []).map(o => o.id + ':' + o.nombre + ':' + (o.activo ? 1 : 0)).sort().join('|'); }
+// se llama desde osGimPintar(): carga la primera vez y recarga si el administrador agregó/renombró obras en la otra tarjeta
+function osArSync(){
+  const box = document.getElementById('gimOsArBox'); if (!box) return;
+  const ver = osGimVer(); box.style.display = ver ? '' : 'none';
+  if (!ver || OSAR.cargando) return;
+  if (!OSAR.cfg && OSAR.ok === null && !OSAR.err){ osArCargar(); return; }
+  if (OSAR.cfg && OS.cfg && osArFirma(OSAR.cfg.obras) !== osArFirma((OS.cfg.obras || []).map(o => ({ id: o.id, nombre: o.nombre, activo: o.activo })))) osArCargar();
+}
+function osArPintar(){
+  const body = document.getElementById('gimOsArBody'); if (!body) return;
+  if (!osGimVer()){ const b = document.getElementById('gimOsArBox'); if (b) b.style.display = 'none'; return; }
+  body.innerHTML = osArHtml();
+}
+function osArBanner(){
+  return OSAR.ok === false
+    ? '<div class="rpx-ban">⚠️ Falta activar los aranceles en la base de datos. Corré <b>v252-os-aranceles.sql</b> en Supabase (SQL Editor) y recargá la app.</div>'
+    : `<div class="rpx-ban">${xe(OSAR.err || 'No se pudo cargar.')}</div>`;
+}
+function osArHtml(){
+  if (!OSAR.cfg) return OSAR.ok === null && !OSAR.err ? '<div class="muted">Cargando…</div>' : osArBanner();
+  const obras = OSAR.cfg.obras || [], con = obras.filter(o => o.arancel).length, ult = OSAR.cfg.ultima_importacion;
+  const ultTxt = ult ? `Última importación: ${xe(ult.periodo || 'sin nombre')} · ${xe(String(ult.creado_en || '').slice(0, 10).split('-').reverse().join('/'))} · ${ult.nuevas} nuevos, ${ult.cambios} con cambio de importe.` : 'Todavía no importaste ningún listado.';
+  const resumen = OSAR.ultimo ? `<div class="rpx-ban" style="margin-bottom:10px;background:var(--ok-bg,var(--note-bg));">✅ ${xe(OSAR.ultimo)}</div>` : '';
+  return `${resumen}<div class="muted" style="font-size:12.5px;margin-bottom:10px;">Importe que paga cada obra social por sesión de <b>Unidad FKT</b>. Se toma la fila "con magneto/láser" y, si la obra social no la tiene, la de solo FKT. Cada importe guarda desde qué fecha rige.<br>${con} de ${obras.length} obras sociales con arancel · ${ultTxt}</div>
+    <div class="os-ord" style="margin-bottom:12px;"><div class="os-h"><div><b>Estampillado</b> <span class="muted" style="font-size:12px;">· un solo monto para todas las obras sociales</span></div></div>
+      <div class="muted" style="font-size:12.5px;margin-bottom:8px;">Al cobrar a un paciente con obra social aparece como renglón aparte y se suma al monto a cobrar. Se puede cambiar en el momento. El coseguro, en cambio, se carga en cada obra social.</div>
+      <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;"><div class="field" style="margin:0;min-width:170px;"><label>Monto del estampillado ($)</label><input id="osArEst" inputmode="decimal" value="${xe(OSAR.est)}" oninput="OSAR.est=this.value"></div>
+      <button type="button" onclick="osArGuardarEst()">Guardar estampillado</button></div></div>
+    <div id="osArImp">${osArImpHtml()}</div>
+    <div class="row" style="gap:8px;align-items:flex-end;margin:14px 0 6px;flex-wrap:wrap;">
+      <div class="field" style="flex:1;min-width:170px;margin:0;"><label>Buscar obra social</label><input id="osArQ" value="${xe(OSAR.q)}" placeholder="Nombre o código" oninput="osArBuscar(this.value)"></div>
+      <div class="os-campos" style="margin:0;"><label style="text-transform:none;letter-spacing:0;color:var(--text);"><input type="checkbox" ${OSAR.soloSin ? 'checked' : ''} onchange="osArSoloSin(this.checked)"> Solo sin arancel</label></div>
+    </div>
+    <div id="osArLista">${osArListaHtml()}</div>`;
+}
+function osArBuscar(v){ OSAR.q = v; osArListaPintar(); }
+function osArSoloSin(on){ OSAR.soloSin = !!on; osArListaPintar(); }
+function osArListaPintar(){ const el = document.getElementById('osArLista'); if (el) el.innerHTML = osArListaHtml(); }
+function osArListaHtml(){
+  const q = osArNorm(OSAR.q);
+  const lista = ((OSAR.cfg && OSAR.cfg.obras) || []).filter(o => (!q || osArNorm(o.nombre).includes(q) || osArNorm(o.codigo_entidad).includes(q)) && (!OSAR.soloSin || !o.arancel));
+  if (!lista.length) return '<div class="muted">No hay obras sociales con ese filtro.</div>';
+  return lista.map(o => {
+    const a = o.arancel, ed = OSAR.ed && OSAR.ed.id === o.id;
+    const imp = a ? `<b>${osArPeso(a.importe)}</b> · ${osArVarTxt(a.variante)} · rige desde ${osArFechaTxt(a.vigente_desde)}${o.proximos ? ` · <span class="pill">${o.proximos} próximo${o.proximos > 1 ? 's' : ''}</span>` : ''}` : '<span style="color:var(--warn-text);">Sin arancel cargado</span>';
+    const extra = [`Presenta ${xe(o.presentacion)}`, `cobra a ${o.plazo_cobro_dias} días`, Number(o.coseguro_monto) ? `coseguro ${osArPeso(o.coseguro_monto)}` : ''].filter(Boolean).join(' · ');
+    return `<div class="os-ord" style="${o.activo ? '' : 'opacity:.6;'}"><div class="os-h"><div><b>${xe(o.nombre)}</b>${o.codigo_entidad ? ` <span class="muted" style="font-size:12px;">· cód. ${xe(o.codigo_entidad)}</span>` : ''}${o.activo ? '' : ' <span class="pill">desactivada</span>'}</div>
+        <button type="button" class="ghost" onclick="osArEditar('${o.id}')">${ed ? 'Cerrar' : 'Editar'}</button></div>
+      <div class="os-l">${imp}</div><div class="muted" style="font-size:12.5px;">${extra}${o.coseguro_nota ? ' · ' + xe(o.coseguro_nota) : ''}</div>${ed ? osArEdHtml(o) : ''}</div>`;
+  }).join('');
+}
+function osArEdHtml(o){
+  const E = OSAR.ed, hoy = (OSAR.cfg && OSAR.cfg.hoy) || '';
+  return `<div style="border-top:1px dashed var(--border);margin-top:10px;padding-top:10px;">
+    <div class="os-grid">
+      <div class="field"><label>Código de entidad</label><input maxlength="60" value="${xe(E.codigo)}" oninput="OSAR.ed.codigo=this.value"></div>
+      <div class="field"><label>Presentación</label><select onchange="OSAR.ed.pres=this.value"><option value="mensual" ${E.pres === 'mensual' ? 'selected' : ''}>Mensual</option><option value="quincenal" ${E.pres === 'quincenal' ? 'selected' : ''}>Quincenal</option></select></div>
+      <div class="field"><label>Cobra a los (días)</label><input inputmode="numeric" value="${xe(E.plazo)}" oninput="OSAR.ed.plazo=this.value"></div>
+      <div class="field"><label>Coseguro sugerido ($)</label><input inputmode="decimal" value="${xe(E.coseguro)}" oninput="OSAR.ed.coseguro=this.value"></div>
+      <div class="field"><label>Nota del coseguro</label><input maxlength="200" value="${xe(E.nota)}" placeholder="Ej: ver autorización" oninput="OSAR.ed.nota=this.value"></div>
+    </div>
+    <button type="button" onclick="osArGuardarDatos()">Guardar datos</button>
+    <div style="margin-top:12px;font-weight:700;">Cargar un importe a mano</div>
+    <div class="os-grid">
+      <div class="field"><label>Variante</label><select onchange="OSAR.ed.var=this.value"><option value="magneto" ${E.var === 'magneto' ? 'selected' : ''}>Con magneto/láser</option><option value="simple" ${E.var === 'simple' ? 'selected' : ''}>Solo FKT</option></select></div>
+      <div class="field"><label>Importe ($)</label><input inputmode="decimal" value="${xe(E.imp)}" oninput="OSAR.ed.imp=this.value"></div>
+      <div class="field"><label>Rige desde</label><input type="date" value="${xe(E.desde || hoy)}" oninput="OSAR.ed.desde=this.value"></div>
+    </div>
+    <button type="button" class="secondary" onclick="osArGuardarImporte()">Guardar importe</button>
+  </div>`;
+}
+function osArEditar(id){
+  if (OSAR.ed && OSAR.ed.id === id){ OSAR.ed = null; osArListaPintar(); return; }
+  const o = ((OSAR.cfg && OSAR.cfg.obras) || []).find(x => x.id === id); if (!o) return;
+  const a = o.arancel;
+  OSAR.ed = { id, codigo: o.codigo_entidad || '', pres: o.presentacion || 'mensual', plazo: String(o.plazo_cobro_dias), coseguro: String(Number(o.coseguro_monto) || 0),
+    nota: o.coseguro_nota || '', var: a ? a.variante : 'magneto', imp: '', desde: '' };
+  osArListaPintar();
+}
+async function osArGuardarEst(){
+  const m = osArNum(OSAR.est || '0');
+  if (!Number.isFinite(m) || m < 0){ toast('Revisá el monto del estampillado.', true); return; }
+  try{
+    await sb('rpc/os_estampillado_guardar', { method: 'POST', body: JSON.stringify({ p_monto: m }) });
+    toast('Estampillado guardado ✓'); await osArCargar();
+  }catch(e){ toast(extraerMensajeError(e), true); }
+}
+async function osArGuardarDatos(){
+  const E = OSAR.ed; if (!E) return;
+  const plazo = parseInt(E.plazo, 10), cos = osArNum(E.coseguro || '0');
+  if (!Number.isFinite(plazo) || plazo < 0 || plazo > 720){ toast('El plazo de cobro va de 0 a 720 días.', true); return; }
+  if (!Number.isFinite(cos) || cos < 0){ toast('Revisá el monto del coseguro.', true); return; }
+  try{
+    await sb('rpc/os_obra_datos_guardar', { method: 'POST', body: JSON.stringify({ p_id: E.id, p_codigo: E.codigo, p_presentacion: E.pres, p_plazo: plazo, p_coseguro: cos, p_nota: E.nota }) });
+    toast('Datos guardados ✓'); await osArCargar();
+  }catch(e){ toast(extraerMensajeError(e), true); }
+}
+async function osArGuardarImporte(){
+  const E = OSAR.ed; if (!E) return;
+  const imp = osArNum(E.imp), desde = E.desde || (OSAR.cfg && OSAR.cfg.hoy) || '';
+  if (!Number.isFinite(imp) || imp <= 0){ toast('Poné el importe.', true); return; }
+  if (!desde){ toast('Poné desde qué fecha rige.', true); return; }
+  try{
+    await sb('rpc/os_arancel_guardar', { method: 'POST', body: JSON.stringify({ p_obra: E.id, p_variante: E.var, p_importe: imp, p_desde: desde }) });
+    toast('Importe guardado ✓'); OSAR.ed.imp = ''; await osArCargar();
+  }catch(e){ toast(extraerMensajeError(e), true); }
+}
+
+// --- importador mensual ---
+function osArImpHtml(){
+  const I = OSAR.imp;
+  const sel = `<div class="field" style="margin:0;"><label>Listado del mes (CSV)</label><input type="file" accept=".csv,text/csv,text/plain" onchange="osArArchivo(this.files && this.files[0])"></div>
+    <div class="muted" style="font-size:12px;margin-top:4px;">Columnas: entidad; obra_social; presentacion; practica; descripcion; importe; vigente_desde. Se toman solo las filas cuya descripción dice <b>Unidad FKT</b>.</div>`;
+  if (!I) return `<div class="card" style="margin:0;"><h3 style="margin:0 0 6px;">Importar el listado del mes</h3>${sel}</div>`;
+  if (I.err) return `<div class="card" style="margin:0;"><h3 style="margin:0 0 6px;">Importar el listado del mes</h3><div class="rpx-ban">${xe(I.err)}</div>${sel}</div>`;
+  const A = I.arm, nuevas = I.nuevas || [], S = I.sim;
+  const motivos = {}; A.descartadas.forEach(d => { motivos[d.motivo] = (motivos[d.motivo] || 0) + 1; });
+  const descTxt = Object.keys(motivos).map(m => `${motivos[m]} · ${xe(m)}`).join('<br>');
+  const lista = A.descartadas.filter(d => d.motivo !== 'No es Unidad FKT');
+  const nSug = nuevas.filter(n => I.mapa[n.k]).length;
+  const mapa = nuevas.length ? `<details style="margin-top:10px;"><summary style="cursor:pointer;"><b>${nuevas.length} obras sociales nuevas</b> <span class="muted" style="font-size:12.5px;">${nSug ? `· ${nSug} ya vinculada${nSug > 1 ? 's' : ''} a una que tenías` : ''} · tocá para revisar si alguna ya la tenías con otro nombre</span></summary>
+      ${nuevas.map((n, i) => `<div class="os-obra"><div class="nm">${xe(n.nombre)}${n.entidad ? ` <span class="muted" style="font-size:12px;font-weight:400;">· cód. ${xe(n.entidad)}</span>` : ''}</div>
+        <select onchange="osArMapear(${i}, this.value)" style="max-width:240px;"><option value="">Crear como nueva</option>${((OSAR.cfg && OSAR.cfg.obras) || []).map(o => `<option value="${o.id}" ${I.mapa[n.k] === o.id ? 'selected' : ''}>Es: ${xe(o.nombre)}</option>`).join('')}</select></div>`).join('')}</details>` : '';
+  let res = '';
+  if (I.simBusy) res = '<div class="muted" style="margin-top:10px;">Analizando…</div>';
+  else if (I.simErr) res = `<div class="rpx-ban" style="margin-top:10px;">${xe(I.simErr)}</div>`;
+  else if (S){
+    const cam = (S.cambios || []).map(c => { const d = c.anterior ? ((c.nuevo - c.anterior) / c.anterior * 100) : 0; return `<tr><td>${xe(c.obra)}</td><td>${osArVarTxt(c.variante)}</td><td style="text-align:right;">${osArPeso(c.anterior)}</td><td style="text-align:right;"><b>${osArPeso(c.nuevo)}</b></td><td style="text-align:right;">${d >= 0 ? '+' : ''}${d.toFixed(1)}%</td></tr>`; }).join('');
+    res = `<div style="margin-top:12px;"><b>Qué va a pasar al aplicar</b>
+      <div class="os-l">• ${S.obras_nuevas.length} obra${S.obras_nuevas.length === 1 ? '' : 's'} social${S.obras_nuevas.length === 1 ? '' : 'es'} nueva${S.obras_nuevas.length === 1 ? '' : 's'}<br>• ${S.nuevos.length} importe${S.nuevos.length === 1 ? '' : 's'} nuevo${S.nuevos.length === 1 ? '' : 's'}<br>• ${S.cambios.length} importe${S.cambios.length === 1 ? '' : 's'} con cambio<br>• ${S.sin_cambio} sin cambio</div>
+      ${cam ? `<div style="overflow:auto;margin-top:6px;"><table style="width:100%;font-size:13px;border-collapse:collapse;"><thead><tr><th style="text-align:left;">Obra social</th><th style="text-align:left;">Variante</th><th style="text-align:right;">Antes</th><th style="text-align:right;">Ahora</th><th style="text-align:right;">Cambio</th></tr></thead><tbody>${cam}</tbody></table></div>` : ''}
+      ${S.ausentes.length ? `<div class="rpx-ban" style="margin-top:8px;"><b>No vinieron en este listado</b> (siguen con su último importe): ${S.ausentes.map(xe).join(', ')}.</div>` : ''}
+      ${S.errores.length ? `<div class="rpx-ban" style="margin-top:8px;background:var(--danger-bg,var(--note-bg));"><b>${S.errores.length} fila${S.errores.length === 1 ? '' : 's'} con error</b> (no se importan): ${S.errores.map(e => xe(e.obra) + ': ' + xe(e.motivo)).join(' · ')}</div>` : ''}</div>`;
+  }
+  const nada = S && !S.obras_nuevas.length && !S.nuevos.length && !S.cambios.length;
+  return `<div class="card" style="margin:0;"><h3 style="margin:0 0 6px;">Importar el listado del mes</h3>
+    <div class="os-l"><b>${xe(I.nombre)}</b> · ${A.leidas} filas leídas · <b>${A.tomadas.length} importes</b> de ${A.convenios.length} obras sociales tomados · ${A.descartadas.length} descartadas</div>
+    ${A.equivUsadas.length ? `<div class="muted" style="font-size:12.5px;margin-top:4px;">Entran por una descripción equivalente (no tienen "Unidad FKT"): ${A.equivUsadas.map(xe).join('; ')}.</div>` : ''}
+    ${A.sinFila.length ? `<div class="muted" style="font-size:12.5px;margin-top:4px;">Sin Unidad FKT con importe (no se cargan): ${A.sinFila.map(xe).join(', ')}.</div>` : ''}
+    <details style="margin-top:6px;"><summary class="muted" style="cursor:pointer;font-size:12.5px;">Ver lo descartado</summary><div class="muted" style="font-size:12.5px;margin:6px 0;">${descTxt}</div>
+      ${lista.length ? `<div style="max-height:180px;overflow:auto;font-size:12.5px;">${lista.map(d => `${xe(d.os)} · ${xe(d.desc)} <i>(${xe(d.motivo)})</i>`).join('<br>')}</div>` : ''}</details>
+    ${mapa}${res}
+    <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap;">
+      <button type="button" onclick="osArAplicar()" ${(!S || I.simBusy || I.busy || nada) ? 'disabled' : ''}>${I.busy ? 'Aplicando…' : 'Aplicar importación'}</button>
+      <button type="button" class="ghost" onclick="osArCancelar()">Cancelar</button>
+    </div>${nada ? '<div class="muted" style="font-size:12.5px;margin-top:6px;">No hay nada para cambiar: todo coincide con lo que ya tenés cargado.</div>' : ''}</div>`;
+}
+function osArImpPintar(){ const el = document.getElementById('osArImp'); if (el) el.innerHTML = osArImpHtml(); }
+function osArCancelar(){ OSAR.imp = null; osArImpPintar(); }
+async function osArArchivo(file){
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024){ OSAR.imp = { err: 'El archivo es muy grande (máximo 2 MB).' }; osArImpPintar(); return; }
+  let txt = '';
+  try{ txt = await file.text(); }catch(e){ OSAR.imp = { err: 'No se pudo leer el archivo.' }; osArImpPintar(); return; }
+  try{
+    const filas = osArParseCsv(txt), arm = osArArmar(filas);
+    if (!arm.tomadas.length) throw new Error('No encontré ninguna fila con "Unidad FKT" e importe en ese archivo.');
+    OSAR.imp = { nombre: file.name, periodo: file.name.replace(/\.[^.]+$/, '').slice(0, 40), arm, mapa: {}, nuevas: [], sim: null };
+    OSAR.imp.nuevas = osArNuevas(OSAR.imp.arm.tomadas);
+    OSAR.imp.nuevas.forEach(n => { if (n.sug) OSAR.imp.mapa[n.k] = n.sug; });
+  }catch(e){ OSAR.imp = { err: e.message || 'No se pudo leer el archivo.' }; osArImpPintar(); return; }
+  osArSimular();
+}
+function osArMapear(i, id){ const I = OSAR.imp, n = I && (I.nuevas || [])[i]; if (!n) return; if (id) I.mapa[n.k] = id; else delete I.mapa[n.k]; osArSimular(); }
+function osArFilasRpc(){
+  const I = OSAR.imp;
+  return I.arm.tomadas.map(t => { const o = { entidad: t.entidad, obra_social: t.obra_social, presentacion: String(t.presentacion || '').toLowerCase(), practica: t.practica, descripcion: t.descripcion, variante: t.variante, importe: t.importe, vigente_desde: t.vigente_desde }; if (I.mapa[t.k]) o.obra_id = I.mapa[t.k]; return o; });
+}
+async function osArSimular(){
+  const I = OSAR.imp; if (!I || I.err) return;
+  const tok = ++OSAR.tok; I.simBusy = true; I.simErr = ''; osArImpPintar();
+  try{
+    const r = await sb('rpc/os_aranceles_importar', { method: 'POST', body: JSON.stringify({ p_filas: osArFilasRpc(), p_simular: true, p_periodo: I.periodo }) });
+    if (tok !== OSAR.tok || OSAR.imp !== I) return;
+    I.sim = r; I.simErr = '';
+  }catch(e){ if (tok !== OSAR.tok) return; I.sim = null; I.simErr = extraerMensajeError(e); }
+  I.simBusy = false; osArImpPintar();
+}
+async function osArAplicar(){
+  const I = OSAR.imp; if (!I || !I.sim || I.busy) return;
+  const S = I.sim;
+  if (!confirm(`Se van a guardar ${S.nuevos.length} importes nuevos y ${S.cambios.length} cambios${S.obras_nuevas.length ? `, y crear ${S.obras_nuevas.length} obras sociales` : ''}. ¿Aplicar la importación?`)) return;
+  I.busy = true; osArImpPintar();
+  try{
+    const r = await sb('rpc/os_aranceles_importar', { method: 'POST', body: JSON.stringify({ p_filas: osArFilasRpc(), p_simular: false, p_periodo: I.periodo }) });
+    OSAR.ultimo = `Importación aplicada: ${r.obras_nuevas.length} obras nuevas, ${r.nuevos.length} importes nuevos, ${r.cambios.length} cambios, ${r.sin_cambio} sin cambio.`;
+    OSAR.imp = null; OSAR.ed = null; toast('Importación aplicada ✓');
+    try{ await osCfgCargar(); }catch(e){}
+    await osArCargar();
+  }catch(e){ I.busy = false; toast(extraerMensajeError(e), true); osArImpPintar(); }
 }
 
 function hsPintar(){
