@@ -6325,11 +6325,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 253;
+const APP_VERSION = 254;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-13';
+const APP_FECHA = '2026-12-14';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -12422,7 +12422,7 @@ function osCancelar(){ OS.f = null; osFichaPintar(); }
 function osSet(k, v){ if (OS.f) OS.f[k] = v; }
 function osFormHtml(){
   const f = OS.f, obras = (OS.cfg.obras || []).filter(o => o.activo || o.id === f.obra);
-  const inp = (k, lbl, tipo, extra) => osCampo(k) ? `<div class="field"><label>${lbl}</label><input type="${tipo || 'text'}" value="${xe(f[k])}" ${extra || ''} oninput="osSet('${k}', this.value)"></div>` : '';
+  const inp = (k, lbl, tipo, extra) => osCampo(k === 'desde' || k === 'hasta' ? 'vigencia' : k) ? `<div class="field"><label>${lbl}</label><input type="${tipo || 'text'}" value="${xe(f[k])}" ${extra || ''} oninput="osSet('${k}', this.value)"></div>` : '';
   return `<div class="card" style="margin:0 0 12px;"><div class="x-sec" style="margin-top:0;">${f.id ? 'Editar orden' : 'Nueva orden'}</div>
     <div class="os-grid">
       <div class="field"><label>Obra social</label><select onchange="osSet('obra', this.value)"><option value="">— elegir —</option>${obras.map(o => `<option value="${o.id}" ${o.id === f.obra ? 'selected' : ''}>${xe(o.nombre)}${o.activo ? '' : ' (desactivada)'}</option>`).join('')}</select></div>
