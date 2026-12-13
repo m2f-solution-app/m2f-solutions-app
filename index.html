@@ -4771,6 +4771,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
     <div id="modalAsistenciaWellness"></div>
     <div id="modalAsistenciaAjuste"></div>
     <div id="modalAsistenciaEval"></div>
+    <div id="modalAsistenciaOs"></div>
     <div class="row" style="gap:8px;">
       <button id="btnMarcarPresente" class="btn-confirmar" style="flex:1;" onclick="marcarAsistenciaDesdeModal(true)">✅ Presente</button>
       <button id="btnMarcarAusente" class="btn-cancelar" style="flex:1;" onclick="marcarAsistenciaDesdeModal(false)">❌ Ausente</button>
@@ -6324,11 +6325,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 252;
+const APP_VERSION = 253;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-11';
+const APP_FECHA = '2026-12-13';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -9159,6 +9160,7 @@ function rcRender(msg){
       h += (srvUsa() ? srvRcHtml(f, tHoy) : rcReservaHtml(f, tHoy));
     }
   }
+  try{ h += rcOsBloque(f, tHoy); }catch(e){}   // (v253) 🏥 coseguro y estampillado
   h += rcCmBloque(f);   // (v228) cuota mensual
   if (msg) h += `<div class="rc-msg ok">${escaparHtml(msg)}${RC.ultimo ? ` <button class="${btnMini}" style="display:block; margin-top:8px;" onclick="rcDeshacerUltimo()">↩ Deshacer</button>` : ''}</div>`;
   rcEl('rcRes').innerHTML = h;
@@ -12874,6 +12876,117 @@ async function osArAplicar(){
   }catch(e){ I.busy = false; toast(extraerMensajeError(e), true); osArImpPintar(); }
 }
 
+// ===== (v253) Obras sociales: cobro del coseguro y del estampillado =====
+// Se muestra en el popup de asistencia de la Agenda y en la ficha de Recepción, solo si el paciente tiene una orden vigente con sesiones.
+const OSC = { c: {}, f: {}, busy: false, anul: null };   // c[turno] = { info, asis, t, err } · f[turno] = { orden, cos, est, metodo }
+function osCobPuede(){ return osOn() && osRolOk(); }
+function osCobNum(n){ return String(Number(n) || 0).replace('.', ','); }
+const OSC_METODOS = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['mercado_pago', 'Mercado Pago'], ['tarjeta_debito', 'Tarjeta de débito'], ['tarjeta_credito', 'Tarjeta de crédito']];
+const OSC_METODO_TXT = { efectivo: 'efectivo', transferencia: 'transferencia', mercado_pago: 'Mercado Pago', tarjeta_debito: 'débito', tarjeta_credito: 'crédito' };
+async function osCobCargar(turnoId, asis){
+  if (!osCobPuede() || !turnoId) return;
+  const cur = OSC.c[turnoId];
+  if (cur && cur.asis === asis && (cur.cargando || Date.now() - cur.t < 20000)) return;
+  OSC.c[turnoId] = { info: cur ? cur.info : null, asis, t: Date.now(), cargando: true };
+  try{
+    const info = await sb('rpc/os_cobro_info', { method: 'POST', body: JSON.stringify({ p_turno: turnoId }) });
+    OSC.c[turnoId] = { info, asis, t: Date.now() };
+    const F = OSC.f[turnoId];
+    if (info && info.hay_orden && (!F || F.orden !== info.orden.id)) OSC.f[turnoId] = { orden: info.orden.id, cos: osCobNum(info.coseguro.sugerido), est: osCobNum(info.estampillado.sugerido), metodo: 'efectivo' };
+  }catch(e){ OSC.c[turnoId] = { info: null, asis, t: Date.now(), err: osSinSql(e) ? 'sinsql' : extraerMensajeError(e) }; }
+  osCobRepintar(turnoId);
+}
+function osCobRepintar(turnoId){ const el = document.getElementById('osCobHost_' + turnoId); if (el) el.innerHTML = osCobHtml(turnoId); }
+function osCobTotal(turnoId){
+  const e = OSC.c[turnoId], F = OSC.f[turnoId]; if (!e || !e.info || !F) return 0;
+  const i = e.info, cos = i.coseguro.cobrado ? 0 : osArNum(F.cos || '0'), est = i.estampillado.cobrado ? 0 : osArNum(F.est || '0');
+  return (Number.isFinite(cos) && Number.isFinite(est) && cos >= 0 && est >= 0) ? Math.round((cos + est) * 100) / 100 : NaN;
+}
+function osCobSet(turnoId, k, v){
+  const F = OSC.f[turnoId]; if (!F) return; F[k] = v;
+  const tot = osCobTotal(turnoId), t = document.getElementById('osCobTot_' + turnoId), b = document.getElementById('osCobBtn_' + turnoId);
+  if (t) t.textContent = Number.isFinite(tot) ? osArPeso(tot) : '—';
+  if (b) b.disabled = !(tot > 0) || OSC.busy;
+}
+function osCobFilaCobrado(turnoId, i, nombre, x){
+  if (!x) return '';
+  const an = OSC.anul && OSC.anul.id === x.id;
+  return `<div class="os-l">✅ ${nombre} cobrado <b>${osArPeso(x.monto)}</b> · ${xe(OSC_METODO_TXT[x.metodo] || x.metodo)} · ${xe(osArFechaTxt(x.fecha))}
+    ${i.es_admin && !an ? `<button type="button" class="ghost" style="margin-left:6px;padding:2px 8px;font-size:12px;" onclick="osCobAnularAbrir('${turnoId}','${x.id}')">Anular</button>` : ''}</div>
+    ${an ? `<div class="row" style="gap:6px;align-items:flex-end;margin:4px 0 8px;flex-wrap:wrap;"><div class="field" style="margin:0;flex:1;min-width:150px;"><label>Motivo de la anulación</label><input maxlength="120" value="${xe(OSC.anul.motivo)}" oninput="OSC.anul.motivo=this.value" placeholder="Ej: error de carga"></div>
+      <button type="button" onclick="osCobAnular()">Anular cobro</button><button type="button" class="ghost" onclick="osCobAnularCerrar()">Cancelar</button></div>` : ''}`;
+}
+function osCobHtml(turnoId){
+  const e = OSC.c[turnoId]; if (!e) return '';
+  if (e.err) return e.err === 'sinsql' ? '' : `<div class="muted" style="font-size:12.5px;margin:8px 0;">🏥 No se pudo cargar el cobro de obra social: ${xe(e.err)}</div>`;
+  const i = e.info; if (!i) return '';
+  if (!i.hay_orden){
+    return i.motivo === 'agotada' && i.orden ? `<div class="rc-msg warn" style="margin:10px 0;">🏥 La orden de <b>${xe(i.orden.obra_social)}</b> ya usó sus ${i.orden.sesiones} sesiones: esta sesión no se factura a la obra social.</div>` : '';
+  }
+  const o = i.orden, p = i.prestacion, F = OSC.f[turnoId] || { cos: '0', est: '0', metodo: 'efectivo' };
+  const cos = i.coseguro, est = i.estampillado, pend = !cos.cobrado || !est.cobrado;
+  const ses = o.sesiones ? `${o.usadas}/${o.sesiones}` : `${o.usadas}`;
+  let h = `<div class="os-ord" style="margin:12px 0;"><div class="os-h"><div><b>🏥 ${xe(o.obra_social)}</b> <span class="muted" style="font-size:12.5px;">· orden ${ses} sesiones${o.hasta ? ' · vence ' + xe(osArFechaTxt(o.hasta)) : ''}</span></div></div>`;
+  h += `<div class="os-l">${p ? (p.importe == null ? '<span style="color:var(--warn-text);">⚠ Sesión registrada, pero la obra social no tiene arancel cargado.</span>' : `Se factura a la obra social: <b>${osArPeso(p.importe)}</b> <span class="muted">(${xe(osArVarTxt(p.variante))})</span>`) : 'La sesión se registra para la obra social al marcar la llegada.'}</div>`;
+  h += osCobFilaCobrado(turnoId, i, 'Coseguro', cos.cobrado) + osCobFilaCobrado(turnoId, i, 'Estampillado', est.cobrado);
+  if (pend){
+    const pendTxt = [!cos.cobrado ? `coseguro ${osArPeso(cos.sugerido)}` : '', !est.cobrado ? `estampillado ${osArPeso(est.sugerido)}` : ''].filter(Boolean).join(' · ');
+    if (!i.puede_cobrar){
+      h += `<div class="muted" style="font-size:12.5px;margin-top:6px;">Pendiente de cobro en Recepción: ${pendTxt}.</div>`;
+    }else{
+      h += `<div class="muted" style="font-size:12.5px;margin:6px 0;">${i.primera ? 'Es la 1ª sesión de la orden: se cobran hoy, una sola vez por orden.' : 'No se cobraron en la 1ª sesión. Se cobran una sola vez por orden.'}${cos.nota && !cos.cobrado ? ' · ' + xe(cos.nota) : ''}</div>
+        <div class="os-grid">
+          ${!cos.cobrado ? `<div class="field"><label>Coseguro ($)</label><input inputmode="decimal" value="${xe(F.cos)}" oninput="osCobSet('${turnoId}','cos',this.value)"></div>` : ''}
+          ${!est.cobrado ? `<div class="field"><label>Estampillado ($)</label><input inputmode="decimal" value="${xe(F.est)}" oninput="osCobSet('${turnoId}','est',this.value)"></div>` : ''}
+          <div class="field"><label>Pagó con</label><select onchange="osCobSet('${turnoId}','metodo',this.value)">${OSC_METODOS.map(m => `<option value="${m[0]}" ${F.metodo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></div>
+        </div>
+        <div style="margin-top:6px;">Total a cobrar: <b id="osCobTot_${turnoId}">${Number.isFinite(osCobTotal(turnoId)) ? osArPeso(osCobTotal(turnoId)) : '—'}</b></div>
+        <button type="button" id="osCobBtn_${turnoId}" style="margin-top:8px;" ${osCobTotal(turnoId) > 0 && !OSC.busy ? '' : 'disabled'} onclick="osCobRegistrar('${turnoId}')">💵 Cobrar</button>`;
+    }
+  }
+  return h + '</div>';
+}
+async function osCobRegistrar(turnoId){
+  const e = OSC.c[turnoId], F = OSC.f[turnoId]; if (!e || !e.info || !F || OSC.busy) return;
+  const i = e.info, cos = i.coseguro.cobrado ? 0 : osArNum(F.cos || '0'), est = i.estampillado.cobrado ? 0 : osArNum(F.est || '0');
+  if (!Number.isFinite(cos) || !Number.isFinite(est) || cos < 0 || est < 0){ toast('Revisá los montos.', true); return; }
+  if (cos + est <= 0){ toast('Poné el coseguro o el estampillado.', true); return; }
+  OSC.busy = true; osCobRepintar(turnoId);
+  try{
+    const r = await sb('rpc/os_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_coseguro: cos, p_estampillado: est, p_metodo: F.metodo || 'efectivo' }) });
+    toast('Cobro registrado ✓ ' + osArPeso(r && r.total));
+    const asis = e.asis; delete OSC.c[turnoId]; OSC.busy = false;
+    await osCobCargar(turnoId, asis);
+  }catch(x){ OSC.busy = false; toast(extraerMensajeError(x), true); osCobRepintar(turnoId); }
+}
+function osCobAnularAbrir(turnoId, id){ OSC.anul = { turnoId, id, motivo: '' }; osCobRepintar(turnoId); }
+function osCobAnularCerrar(){ const t = OSC.anul && OSC.anul.turnoId; OSC.anul = null; if (t) osCobRepintar(t); }
+async function osCobAnular(){
+  const A = OSC.anul; if (!A || OSC.busy) return;
+  const mot = String(A.motivo || '').trim();
+  if (mot.length < 3){ toast('Escribí el motivo de la anulación.', true); return; }
+  OSC.busy = true;
+  try{
+    await sb('rpc/os_ingreso_anular', { method: 'POST', body: JSON.stringify({ p_id: A.id, p_motivo: mot }) });
+    toast('Cobro anulado ✓');
+    const e = OSC.c[A.turnoId], asis = e ? e.asis : 0; OSC.anul = null; delete OSC.c[A.turnoId]; OSC.busy = false;
+    await osCobCargar(A.turnoId, asis);
+  }catch(x){ OSC.busy = false; toast(extraerMensajeError(x), true); osCobRepintar(A.turnoId); }
+}
+// Agenda: popup de asistencia
+function osCobPopupPintar(){
+  const el = document.getElementById('modalAsistenciaOs'); if (!el) return;
+  const c = ASISTENCIA_MODAL_CTX;
+  if (!c || !c.turnoId || !osCobPuede()){ el.innerHTML = ''; return; }
+  el.innerHTML = `<div id="osCobHost_${c.turnoId}">${osCobHtml(c.turnoId)}</div>`;
+  osCobCargar(c.turnoId, c.asistioRawActual === true ? 1 : 0);
+}
+// Recepción: ficha del paciente (turno de hoy)
+function rcOsBloque(f, tHoy){
+  if (!osCobPuede() || !tHoy) return '';
+  setTimeout(() => osCobCargar(tHoy.id, tHoy.asistio === true ? 1 : 0), 30);
+  return `<div id="osCobHost_${tHoy.id}">${osCobHtml(tHoy.id)}</div>`;
+}
 function hsPintar(){
   try{ osGimPintar(); }catch(e){}   // (v251) los handlers de Obras sociales repintan con hsPintar()
   const root = document.getElementById('subvistaServicios'); if (!root) return;
@@ -19417,6 +19530,7 @@ function abrirModalAsistencia(turnoId, asistioRawActual, fecha, horaStr, alumnoI
   renderAjusteSesionEnModal();
   rotLineaEnModal();   // (v122) la rotativa va arriba de todo del popup
   evModalPintar();   // (v250) 🩺 marcar / desmarcar evaluación
+  try{ osCobPopupPintar(); }catch(e){}   // (v253) 🏥 coseguro y estampillado
   document.getElementById('btnMarcarPresente').classList.toggle('activo', efectivo === true);
   document.getElementById('btnMarcarAusente').classList.toggle('activo', efectivo === false);
   // "Quitar marca" solo tiene sentido en un turno FUTURO que alguien ya marcó a
