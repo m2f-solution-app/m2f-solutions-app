@@ -1115,6 +1115,9 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
     align-items:center; justify-content:center; z-index:200; padding:20px;
   }
   .modal-overlay.show{display:flex;}
+  /* (v255) el popup de asistencia crece con la tarjeta de obra social y la evaluación: que se pueda desplazar y entre en la pantalla */
+  #modalAsistencia .modal-box{ max-height:92vh; max-height:92dvh; overflow-y:auto; overscroll-behavior:contain; }
+  #modalAsistencia .x-wrap button.x-cerrar{ top:-10px; right:-10px; }
   .modal-box{
     background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
     padding:22px; max-width:340px; width:100%; text-align:center;
@@ -6325,7 +6328,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 254;
+const APP_VERSION = 255;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
