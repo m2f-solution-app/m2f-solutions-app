@@ -4028,6 +4028,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <button onclick="guardarPlan()" id="btnGuardarPlan">Guardar plan</button>
             <button class="ghost" onclick="cancelarEdicionPlan()" style="display:none;" id="btnCancelarEdicionPlan">Cancelar edición</button>
           </div>
+          <div class="field" id="planTiposBox" style="display:none; margin-top:10px;"><label>Tipos de clase que incluye</label><input id="planTipos" maxlength="200" placeholder="Ej: Pilates, Funcional" autocomplete="off" oninput="tcPlanChips()"><div id="planTiposChips" class="x-sub" style="margin-top:6px;"></div><div class="muted" style="font-size:12px; margin-top:4px;">Define a qué clases puede ir el alumno al recuperar y en sus turnos fijos. Vacío = todas las clases.</div></div>
         </div>
         <div class="card">
           <h2 style="margin-top:0">Planes del gimnasio</h2>
@@ -6352,7 +6353,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 263;
+const APP_VERSION = 264;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -20133,6 +20134,40 @@ function irAAsignarEspecialDesdeModal(alumnoId){
   sincronizarComboBuscable('espAlumno');
 }
 
+// ---------- (v264) Tipos de clase: qué clases puede hacer cada plan ----------
+// SQL: v264-tipos-clase.sql. Sin ese SQL (TC.ok === false) no se muestra nada y todo sigue como antes.
+// Cada clase puede tener un "tipo" (Pilates, Funcional…) y cada plan una lista de tipos que incluye. Las reglas (recuperar y turnos fijos) las valida el servidor.
+const TC = { ok: null, tipos: [], map: {}, t: 0 };
+function tcOn(){ return TC.ok === true && cmOn() && PERFIL_ACTUAL?.rol === 'admin'; }
+function tcParse(txt){ const out = [], vistos = {}; String(txt || '').split(',').forEach(x => { const v = x.trim().slice(0, 40), k = v.toLowerCase(); if (v && !vistos[k]){ vistos[k] = 1; out.push(v); } }); return out.slice(0, 10); }
+async function tcCargar(forzar){
+  if (!cmOn() || PERFIL_ACTUAL?.rol !== 'admin') return false;
+  if (!forzar && TC.ok !== null && Date.now() - TC.t < 60000) return TC.ok === true;
+  try{
+    const r = await sb('clases?select=id,tipo&limit=1000'), vistos = {}; TC.map = {}; TC.tipos = [];
+    (r || []).forEach(x => { const v = String(x.tipo || '').trim(); TC.map[x.id] = v; const k = v.toLowerCase(); if (v && !vistos[k]){ vistos[k] = 1; TC.tipos.push(v); } });
+    TC.tipos.sort((a, b) => a.localeCompare(b, 'es')); TC.ok = true;
+  }catch(e){ TC.ok = /42703|does not exist/i.test(String((e && e.message) || '')) ? false : null; TC.tipos = []; TC.map = {}; }
+  TC.t = Date.now(); return TC.ok === true;
+}
+function tcPlanLinea(p){ const t = (p && p.tipos_clase) || []; return t.length ? `<div class="x-sub" style="margin-top:2px;">Incluye clases de: ${xe(t.join(', '))}</div>` : ''; }
+async function tcPlanPintar(){
+  const box = document.getElementById('planTiposBox'); if (!box) return;
+  const ok = await tcCargar(); box.style.display = ok ? '' : 'none'; if (ok) tcPlanChips();
+}
+function tcPlanChips(){
+  const el = document.getElementById('planTiposChips'), inp = document.getElementById('planTipos'); if (!el || !inp) return;
+  const sel = tcParse(inp.value).map(x => x.toLowerCase());
+  el.innerHTML = TC.tipos.length ? 'Tocá para sumar o quitar: ' + TC.tipos.map(t => `<span class="pill" style="cursor:pointer; ${sel.includes(t.toLowerCase()) ? 'font-weight:700; box-shadow:inset 0 0 0 2px currentColor;' : ''}" onclick="tcPlanToggle(this.dataset.t)" data-t="${xe(t)}">${xe(t)}</span>`).join(' ')
+    : 'Todavía no hay tipos: cargalos en cada clase (campo "Tipo") y después elegilos acá.';
+}
+function tcPlanToggle(t){
+  const inp = document.getElementById('planTipos'); if (!inp) return;
+  const cur = tcParse(inp.value), i = cur.findIndex(x => x.toLowerCase() === String(t).toLowerCase());
+  if (i >= 0) cur.splice(i, 1); else cur.push(t);
+  inp.value = cur.join(', '); tcPlanChips();
+}
+
 // ---------- Planes de entrenamiento (precio + vigencia) ----------
 let PLANES_CACHE = [];
 
@@ -20153,6 +20188,7 @@ function previewPrecioEfectivoPlan(){
 
 async function cargarPlanes(){
   try{ cvPlanesAvisoPintar(); }catch(e){}   // (v164)
+  tcPlanPintar();   // (v264)
   const cont = document.getElementById('listaPlanes');
   cont.innerHTML = 'Cargando...';
   try{
@@ -20162,8 +20198,8 @@ async function cargarPlanes(){
     const pct = GIMNASIO_ACTUAL?.descuento_efectivo_pct ?? 10;
     const ef = p => formatearMonto(p.precio_transferencia * (1 - pct / 100));
     const acc = p => `<button class="ghost" onclick="editarPlan('${p.id}')">✏️ Editar</button> <button class="ghost" onclick="togglePlanActivo('${p.id}', ${!p.activo})">${p.activo ? 'Desactivar' : 'Activar'}</button>`;
-    const rows = PLANES_CACHE.map(p => `<tr style="cursor:default; ${p.activo ? '' : 'opacity:.5;'}"><td><b>${xe(p.nombre)}</b>${p.activo ? '' : ' <span class="pill">inactivo</span>'}</td><td>${p.dias_por_semana ?? 'Libre'}</td><td>${p.turnos_por_mes ?? 'Sin límite'}</td><td>${p.duracion_dias} días</td><td>${xe(formatearMonto(p.precio_transferencia))}</td><td>${xe(ef(p))}</td><td class="r">${acc(p)}</td></tr>`).join('');
-    const lista = PLANES_CACHE.map(p => `<div class="x-item" style="display:block; ${p.activo ? '' : 'opacity:.5;'}"><div style="font-weight:700;">${xe(p.nombre)}${p.activo ? '' : ' <span class="pill">inactivo</span>'}</div><div class="x-sub" style="margin:2px 0 6px;">${p.dias_por_semana ? p.dias_por_semana + ' día(s)/semana' : 'Libre'}${p.turnos_por_mes ? ` · hasta ${p.turnos_por_mes} turnos/mes` : ''} · dura ${p.duracion_dias} días</div><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>Transferencia <b>${xe(formatearMonto(p.precio_transferencia))}</b></span><span>Efectivo <b>${xe(ef(p))}</b></span></div><div class="x-btns" style="margin-top:8px;">${acc(p)}</div></div>`).join('');
+    const rows = PLANES_CACHE.map(p => `<tr style="cursor:default; ${p.activo ? '' : 'opacity:.5;'}"><td><b>${xe(p.nombre)}</b>${p.activo ? '' : ' <span class="pill">inactivo</span>'}${tcPlanLinea(p)}</td><td>${p.dias_por_semana ?? 'Libre'}</td><td>${p.turnos_por_mes ?? 'Sin límite'}</td><td>${p.duracion_dias} días</td><td>${xe(formatearMonto(p.precio_transferencia))}</td><td>${xe(ef(p))}</td><td class="r">${acc(p)}</td></tr>`).join('');
+    const lista = PLANES_CACHE.map(p => `<div class="x-item" style="display:block; ${p.activo ? '' : 'opacity:.5;'}"><div style="font-weight:700;">${xe(p.nombre)}${p.activo ? '' : ' <span class="pill">inactivo</span>'}</div>${tcPlanLinea(p)}<div class="x-sub" style="margin:2px 0 6px;">${p.dias_por_semana ? p.dias_por_semana + ' día(s)/semana' : 'Libre'}${p.turnos_por_mes ? ` · hasta ${p.turnos_por_mes} turnos/mes` : ''} · dura ${p.duracion_dias} días</div><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>Transferencia <b>${xe(formatearMonto(p.precio_transferencia))}</b></span><span>Efectivo <b>${xe(ef(p))}</b></span></div><div class="x-btns" style="margin-top:8px;">${acc(p)}</div></div>`).join('');
     cont.className = '';
     cont.innerHTML = `<div class="x-tbl-wrap" style="overflow-x:auto;"><table class="x-tbl"><thead><tr><th>Plan</th><th>Días/sem</th><th>Turnos/mes</th><th>Dura</th><th>Transferencia</th><th>Efectivo</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="x-lst" style="padding:10px; background:none; border:0;">${lista}</div>`;
   }catch(e){ cont.innerHTML = 'Error: ' + e.message; }
@@ -20178,6 +20214,7 @@ function editarPlan(planId){
   document.getElementById('planTurnosMes').value = p.turnos_por_mes ?? '';
   document.getElementById('planPrecio').value = p.precio_transferencia;
   document.getElementById('planDuracionDias').value = p.duracion_dias;
+  { const ti = document.getElementById('planTipos'); if (ti){ ti.value = (p.tipos_clase || []).join(', '); tcPlanChips(); } }   // (v264)
   previewPrecioEfectivoPlan();
   document.getElementById('tituloFormPlan').textContent = 'Editando: ' + p.nombre;
   document.getElementById('btnCancelarEdicionPlan').style.display = '';
@@ -20191,6 +20228,7 @@ function cancelarEdicionPlan(){
   document.getElementById('planTurnosMes').value = '';
   document.getElementById('planPrecio').value = '';
   document.getElementById('planDuracionDias').value = 30;
+  { const ti = document.getElementById('planTipos'); if (ti){ ti.value = ''; tcPlanChips(); } }   // (v264)
   document.getElementById('planPrecioEfectivoPreview').value = '';
   document.getElementById('tituloFormPlan').textContent = 'Nuevo plan';
   document.getElementById('btnCancelarEdicionPlan').style.display = 'none';
@@ -20213,6 +20251,7 @@ async function guardarPlan(){
     precio_transferencia: precio,
     duracion_dias: duracionDias,
   };
+  { const ti = document.getElementById('planTipos'); if (ti && TC.ok === true && cmOn()){ const tp = tcParse(ti.value); body.tipos_clase = tp.length ? tp : null; } }   // (v264) vacío = todas las clases
   try{
     if (id){
       await sb(`planes?id=eq.${id}`, { method:'PATCH', headers:{Prefer:'return=minimal'}, body: JSON.stringify(body) });
@@ -26430,6 +26469,7 @@ async function clCargar(contId, ro, rolAlumno, silencioso){
     }
     CL.rows = (rows || []).map(r => ({ id: r.id, nombre: r.nombre, dias: (r.dias || []).map(Number), ini: clHM(r.hora_inicio), fin: clHM(r.hora_fin), profId: r.profesor_id || '', prof: (r.profesores && r.profesores.nombre) || '', nota: r.nota || '', cupo: r.cupo || null, suc: r.sucursal_id || null }));
     CL.rowsAll = CL.rows;
+    tcCargar();   // (v264) tipos de clase (en segundo plano)
     CL.ok = true;
   }catch(e){
     CL.rows = []; CL.rowsAll = [];
@@ -26484,6 +26524,7 @@ function clEditar(id, pre){
   const selProf = `<select id="clProf"><option value="">Sin profesor asignado</option>${profs.map(p => `<option value="${p.id}" ${String(c.profId) === String(p.id) ? 'selected' : ''}>${ejEsc(p.nombre)}</option>`).join('')}</select>`;
   m.innerHTML = `<div class="cl-mh ${movil ? 'movil' : ''}" id="clMh"><h3>${id ? 'Editar clase' : 'Nueva clase'}</h3><span class="hint">⠿ arrastrá para mover</span><button type="button" class="ghost sm" onclick="clCerrar()" aria-label="Cerrar">✕</button></div>
     <div class="field"><label>Nombre de la clase</label><input id="clNom" value="${ejEsc(c.nombre)}" placeholder="ej: Funcional, Spinning, Yoga"></div>
+    ${tcOn() ? `<div class="field"><label>Tipo de clase <span class="muted">(opcional)</span></label><input id="clTipo" maxlength="40" list="tcLista" value="${ejEsc(TC.map[c.id] || '')}" placeholder="ej: Pilates, Funcional" autocomplete="off"><datalist id="tcLista">${TC.tipos.map(t => `<option value="${ejEsc(t)}"></option>`).join('')}</datalist><div class="muted" style="font-size:12px; margin:4px 0 12px;">Define qué planes pueden recuperar o tener turno fijo en esta clase.</div></div>` : ''}
     ${selSede}
     <div class="field"><label>Días en que se repite</label><div class="cl-dchips" id="clDias">${CL_DL.map((l, d) => `<span class="${CL.EC.dias.includes(d) ? 'on' : ''}" onclick="clTogDia(${d})">${l}</span>`).join('')}</div></div>
     ${id ? '' : `<div class="field"><label>Duración de cada clase</label><select id="clDivMin" onchange="clDivPrev()" style="max-width:260px;">${CL_DIV_MIN.map(m => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${m === 60 ? '1 hora' : m === 120 ? '2 horas' : m === 90 ? '1 hora y media' : m + ' minutos'}</option>`).join('')}<option value="0">Una sola clase (todo el rango)</option></select></div>`}
@@ -26523,7 +26564,8 @@ async function clGuardar(id){
   }
   const body = { nombre, dias: CL.EC.dias.slice().sort((a, b) => a - b), hora_inicio: ini, hora_fin: fin, profesor_id: document.getElementById('clProf').value || null, nota: document.getElementById('clNota').value.trim() || null };
   const lg = rpxEditorLeer(); if (lg === false) return; if (lg) Object.assign(body, lg);   // (v111) punto de encuentro
-  const inSede = document.getElementById('clSede'); if (inSede) body.sucursal_id = inSede.value || null;   // (v146) sede de la clase (vacío = todas)
+  const inSede = document.getElementById('clSede'); if (inSede) body.sucursal_id = inSede.value || null;
+  const inTipo = document.getElementById('clTipo'); if (inTipo && TC.ok === true) body.tipo = inTipo.value.trim().slice(0, 40) || null;   // (v264)   // (v146) sede de la clase (vacío = todas)
   const inCupo = document.getElementById('clCupo');
   if (CL.res === true && inCupo){   // (v103) toda clase lleva cupo
     const cv = inCupo.value.trim();
@@ -26534,6 +26576,7 @@ async function clGuardar(id){
   try{
     if (id) await sb(`clases?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) });
     else await sb('clases', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(tramos.map(t => ({ ...body, hora_inicio: t[0], hora_fin: t[1], gimnasio_id: PERFIL_ACTUAL.gimnasio_id }))) });
+    try{ await tcCargar(true); }catch(e){}   // (v264)
     clCerrar(); toast(id ? 'Clase actualizada ✓' : (tramos.length > 1 ? tramos.length + ' clases creadas ✓' : 'Clase creada ✓'));
     await clCargar(CL.contId, CL.ro, CL.rolAlumno);
   }catch(e){ toast('Error guardando la clase: ' + e.message, true); if (btn) btn.disabled = false; }
