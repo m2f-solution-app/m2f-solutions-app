@@ -1118,6 +1118,10 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   /* (v255) el popup de asistencia crece con la tarjeta de obra social y la evaluación: que se pueda desplazar y entre en la pantalla */
   #modalAsistencia .modal-box{ max-height:92vh; max-height:92dvh; overflow-y:auto; overscroll-behavior:contain; }
   #modalAsistencia .x-wrap button.x-cerrar{ top:-10px; right:-10px; }
+  /* (v261) cartel de Novedades: con muchos avisos (por ejemplo muchos pagos por Mercado Pago) se desplaza por dentro y "Entendido" queda siempre a la vista */
+  #modalNotificacionesStaff .modal-box, #modalNotificacionesAlu .modal-box{ max-height:90vh; max-height:90dvh; display:flex; flex-direction:column; }
+  #modalNotifStaffContenido, #modalNotifContenido{ overflow-y:auto; min-height:0; flex:1 1 auto; overscroll-behavior:contain; }
+  #modalNotificacionesStaff .notif-pie, #modalNotificacionesAlu .notif-pie{ flex:0 0 auto; }
   /* (v256) ajuste de sesión plegado en el popup de asistencia (módulo Servicios) */
   .aj-det{ margin:0 0 8px; } .aj-det summary{ cursor:pointer; list-style:none; text-align:center; padding:10px 12px; border:1px solid var(--border); border-radius:12px; font-weight:700; font-size:14px; color:var(--muted); }
   .aj-det summary::-webkit-details-marker{ display:none; } .aj-det[open] summary{ color:var(--text); border-color:var(--muted); } .aj-det .aj-body{ margin-top:8px; }
@@ -4753,7 +4757,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   <div class="modal-box">
     <h3>Novedades</h3>
     <div id="modalNotifContenido" style="display:flex; flex-direction:column; gap:8px;"></div>
-    <div class="row" style="justify-content:flex-end; margin-top:12px;">
+    <div class="row notif-pie" style="justify-content:flex-end; margin-top:12px;">
       <button class="btn-confirmar" onclick="cerrarModalNotificacionesAlu()">Entendido</button>
     </div>
   </div>
@@ -4761,9 +4765,9 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
 
 <div class="modal-overlay" id="modalNotificacionesStaff">
   <div class="modal-box">
-    <h3>Novedades</h3>
+    <h3>Novedades <span id="modalNotifStaffCuenta" class="muted"></span></h3>
     <div id="modalNotifStaffContenido" style="display:flex; flex-direction:column; gap:8px;"></div>
-    <div class="row" style="justify-content:flex-end; margin-top:12px;">
+    <div class="row notif-pie" style="justify-content:flex-end; margin-top:12px;">
       <button class="btn-confirmar" onclick="cerrarModalNotificacionesStaff()">Entendido</button>
     </div>
   </div>
@@ -6336,7 +6340,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 260;
+const APP_VERSION = 261;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -33824,8 +33828,10 @@ async function revisarNotificacionesStaff(){
     if (cumViejas.length) sb(`notificaciones_staff?id=in.(${cumViejas.map(n => n.id).join(',')})`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ leida: true }) }).catch(() => {});
     NOTIF_STAFF_PENDIENTES = (pendientes || []).filter(n => !cumViejas.includes(n));
     if (!NOTIF_STAFF_PENDIENTES.length) return; // nada para avisar, no molestamos al admin
+    const compactoNs = NOTIF_STAFF_PENDIENTES.length > 4;   // (v261) con muchos avisos, tarjetas más chicas
+    const cuentaNs = document.getElementById('modalNotifStaffCuenta'); if (cuentaNs) cuentaNs.textContent = NOTIF_STAFF_PENDIENTES.length > 1 ? '(' + NOTIF_STAFF_PENDIENTES.length + ')' : '';
     document.getElementById('modalNotifStaffContenido').innerHTML = NOTIF_STAFF_PENDIENTES.map(n =>
-      `<div class="warn-banner" style="background:rgba(61,220,132,.12); border-color:rgba(61,220,132,.4); color:var(--accent2-text);"><strong>${n.titulo}</strong><br>${n.mensaje}</div>`
+      `<div class="warn-banner" style="background:rgba(61,220,132,.12); border-color:rgba(61,220,132,.4); color:var(--accent2-text);${compactoNs ? ' padding:8px 10px; font-size:.9em; margin:0;' : ''}"><strong>${n.titulo}</strong><br>${n.mensaje}</div>`
     ).join('');
     document.getElementById('modalNotificacionesStaff').classList.add('show');
   }catch(e){ /* aviso best-effort: si falla, no corta el ingreso */ }
