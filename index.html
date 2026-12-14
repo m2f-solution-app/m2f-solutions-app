@@ -3187,7 +3187,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
       <!-- ---- SUBVISTA: RECEPCIÓN (v85) — check-in y turnos por el alumno (administrador y usuario de recepción) ---- -->
       <div id="subvistaRecepcion" style="display:none;">
         <div class="vista-eyebrow">Check-in</div>
-        <div class="vista-titulo rc-tit"><span>Recepción <span class="pill suc" id="rcSede" style="display:none;"></span></span><button type="button" class="secondary" id="rcQrBtn" style="display:none;" onclick="qrAbrir()">🔳 QR de asistencia</button><button type="button" class="secondary" id="rcCierreBtn" style="display:none;" onclick="cjAbrir()">🧾 Cierre de caja</button><button type="button" class="secondary" id="rcServBtn" style="display:none;" onclick="cambiarSubvista('servicios')">🩺 Servicios y horarios</button></div>
+        <div class="vista-titulo rc-tit"><span>Recepción <span class="pill suc" id="rcSede" style="display:none;"></span></span><button type="button" class="secondary" id="rcOrdenBtn" style="display:none;" onclick="osqAbrir()">🏥 Cargar orden</button><button type="button" class="secondary" id="rcQrBtn" style="display:none;" onclick="qrAbrir()">🔳 QR de asistencia</button><button type="button" class="secondary" id="rcCierreBtn" style="display:none;" onclick="cjAbrir()">🧾 Cierre de caja</button><button type="button" class="secondary" id="rcServBtn" style="display:none;" onclick="cambiarSubvista('servicios')">🩺 Servicios y horarios</button></div>
         <div class="rc-grid">
           <div class="card">
             <h2 style="margin-top:0">Buscar socio</h2>
@@ -3197,6 +3197,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="rc-hint" id="rcHintIng">Con el teclado de la pantalla o un teclado numérico USB: escribí el DNI y Enter.</div>
           </div>
           <div class="card" id="rcRes"></div>
+          <div class="card rc-full" id="osRenovRecep" style="display:none;"></div>
           <div class="card rc-full avi-card conf-card" id="dcpRecep" style="display:none;"></div>
           <div class="card rc-full avi-card conf-card" id="confRecep" style="display:none;"></div>
           <div class="card rc-full avi-card" id="aviRecep" style="display:none;"></div>
@@ -3874,7 +3875,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
       <!-- ---- SUBVISTA: AGENDA (turnos agendados por horario, día a día) ---- -->
       <div id="subvistaAgenda">
         <div class="vista-eyebrow" id="agendaEyebrow"></div>
-        <div class="vista-titulo">Agenda</div>
+        <div class="vista-titulo rc-tit"><span>Agenda</span><button type="button" class="secondary" id="agOrdenBtn" style="display:none;" onclick="osqAbrir()">🏥 Cargar orden</button></div>
         <div id="agSwitchA"></div>   <!-- (v167) Turnos | Clases fijas -->
         <div class="card">
           <div class="row">
@@ -4776,6 +4777,13 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalOrdenRapida" onclick="if(event.target===this)osqCerrar()">
+  <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="osqCerrar()">✕</button></div>
+    <div id="osqBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalNotificacionesStaff">
   <div class="modal-box">
     <h3>Novedades <span id="modalNotifStaffCuenta" class="muted"></span></h3>
@@ -5430,6 +5438,7 @@ function modAplicarMenu(){
   try{ cvcMenu(); }catch(e){}   // (v157) cancelar clase
   try{ boscoChip(); }catch(e){}   // (v183) Bosco
   try{ cjEntrada(); }catch(e){}   // (v184) cierre de caja
+  try{ osqBotonesSync(); }catch(e){}   // (v267) botón 🏥 Cargar orden
   try{ panelMenu(); }catch(e){}   // (v202) Panel Deportistas
   try{ document.body.classList.toggle('sin-wellness', !wellOn()); }catch(e){}   // (v149)
   const roles = new Set([...(typeof MENU_SOLO_ADMIN !== 'undefined' ? MENU_SOLO_ADMIN : []), ...(typeof BNAV_SOLO_ADMIN !== 'undefined' ? BNAV_SOLO_ADMIN : []), 'menuRecepcion', 'ttRecepcion']);
@@ -6353,7 +6362,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 266;
+const APP_VERSION = 267;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -8981,6 +8990,7 @@ function ipCuotaCobrar(id){ INICIO.cuo.t = 0; abrirCobroAlumno(id); }
 function ipRenderAlertas(){
   const d = INICIO.d; if (!d) return;
   if (ipCuotasOn()) ipCuotasCargar();   // (v262) no bloquea: cuando llega, vuelve a dibujar
+  if (osqPuede()) osqRenovCargar();   // (v267) órdenes por renovar
   const cls = t => t.w ? (IP_CLS[t.w.semaforo] || 'n0') : 'n0';
   const nom = arr => { const n = arr.map(t => t.nombre); return n.slice(0, 3).join(', ') + (n.length > 3 ? ` y ${n.length - 3} más` : ''); };
   const items = [];
@@ -9031,6 +9041,8 @@ function ipRenderAlertas(){
       items.unshift(['💳', nvc ? 'var(--danger)' : 'var(--warn)', partes.join(' · '), nom(Lc.slice(0, 3).map(f => ({ nombre: f.alumno.nombre }))) + (Lc.length > 3 ? ` y ${Lc.length - 3} más` : ''), 'ipCuotasToggle()', 'cuo']);
     }
   }
+  { const Lr = osqRenovLista();   // (v267) pacientes con la orden de obra social por renovar
+    if (Lr.length) items.push(['🏥', Lr.some(x => x.estado === 'agotada' || x.estado === 'vencida') ? 'var(--danger)' : 'var(--warn)', `${ipPlural(Lr.length, 'paciente', 'pacientes')} con la orden de obra social por renovar`, nom(Lr.slice(0, 3).map(x => ({ nombre: x.nombre }))) + (Lr.length > 3 ? ` y ${Lr.length - 3} más` : ''), 'osqAbrirRenov()']); }
   const cnt = document.getElementById('ipAlCount');
   cnt.textContent = items.length; cnt.className = 'ip-pill' + (items.length ? (rojos.length ? ' bad' : ' warn') : ' ok');
   document.getElementById('ipAl').innerHTML = (items.length ? items.map(i => `<div class="ip-att${i[5] === 'cuo' && INICIO.cuo.abierto ? ' open' : ''}" onclick="${i[4]}">
@@ -12546,6 +12558,7 @@ async function osFichaCargar(a, tok){
 }
 function osFichaVivo(){ return !!(FICHA_ALU && FICHA_ALU.tab === 'cob' && FICHA_ALU.id === OS.aluId && document.getElementById('fichaTabBody')); }
 function osFichaPintar(){
+  try{ if (OSQ.abierto && OSQ.modo === 'form') osqPintar(); }catch(e){}   // (v267) el popup de cargar orden comparte el formulario
   if (!osFichaVivo()) return;
   const b = document.getElementById('fichaTabBody'), L = OS.ords || [], esc = osPuedeEscribir();
   const sinLista = !((OS.cfg.obras || []).some(o => o.activo));
@@ -12619,7 +12632,7 @@ function osCobResumenHtml(){
 function osNueva(){
   // (v235) la orden arranca con la obra social y el plan del paciente (ficha → Datos); si todavía no los tiene, con los de su última orden. Lo demás se carga en cada orden.
   const u = (OS.ords && OS.ords[0]) || null, c = (OS.cob && OS.cob.aluId === OS.aluId && OS.cob.obra) ? OS.cob : null;
-  OS.f = { id: null, obra: c ? c.obra : (u ? u.obra_social_id : ''), plan: c ? (c.plan || '') : (u ? (u.plan || '') : ''), afiliado: '', medico: '', autorizacion: '', sesiones: '', desde: '', hasta: '', nota: '', titular: titDefecto(), titular0: titDefecto() };
+  OS.f = { id: null, obra: c ? c.obra : (u ? u.obra_social_id : ''), plan: c ? (c.plan || '') : (u ? (u.plan || '') : ''), afiliado: (u && (!c || !c.obra || c.obra === u.obra_social_id)) ? (u.afiliado || '') : '', medico: '', autorizacion: '', sesiones: '', desde: '', hasta: '', nota: '', titular: titDefecto(), titular0: titDefecto() };
   osFichaPintar();
 }
 function osEditar(id){
@@ -12634,13 +12647,14 @@ function osFormHtml(){
   const inp = (k, lbl, tipo, extra) => osCampo(k === 'desde' || k === 'hasta' ? 'vigencia' : k) ? `<div class="field"><label>${lbl}</label><input type="${tipo || 'text'}" value="${xe(f[k])}" ${extra || ''} oninput="osSet('${k}', this.value)"></div>` : '';
   return `<div class="card" style="margin:0 0 12px;"><div class="x-sec" style="margin-top:0;">${f.id ? 'Editar orden' : 'Nueva orden'}</div>
     <div class="os-grid">
-      <div class="field"><label>Obra social</label><select onchange="osSet('obra', this.value)"><option value="">— elegir —</option>${obras.map(o => `<option value="${o.id}" ${o.id === f.obra ? 'selected' : ''}>${xe(o.nombre)}${o.activo ? '' : ' (desactivada)'}</option>`).join('')}</select></div>
-      ${inp('plan', 'Plan', 'text', 'maxlength="80"')}${inp('afiliado', 'N° de afiliado', 'text', 'maxlength="40"')}${inp('medico', 'Médico que indica', 'text', 'maxlength="80"')}
-      ${inp('autorizacion', 'N° de autorización', 'text', 'maxlength="40"')}${inp('sesiones', 'Sesiones de la orden', 'number', 'min="1" max="200" inputmode="numeric"')}
+      <div class="field"><label>Obra social *</label><select onchange="osSet('obra', this.value)"><option value="">— elegir —</option>${obras.map(o => `<option value="${o.id}" ${o.id === f.obra ? 'selected' : ''}>${xe(o.nombre)}${o.activo ? '' : ' (desactivada)'}</option>`).join('')}</select></div>
+      ${inp('plan', 'Plan', 'text', 'maxlength="80"')}${inp('afiliado', 'N° de afiliado *', 'text', 'maxlength="40"')}${inp('medico', 'Médico que indica', 'text', 'maxlength="80"')}
+      ${inp('autorizacion', 'N° de autorización *', 'text', 'maxlength="40"')}${inp('sesiones', 'Sesiones de la orden *', 'number', 'min="1" max="200" inputmode="numeric"')}
       ${inp('desde', 'Vigente desde', 'date')}${inp('hasta', 'Vigente hasta', 'date')}
     </div>
     ${titFormHtml(f)}<div class="field" style="margin-top:10px;"><label>Nota (opcional)</label><input type="text" maxlength="300" value="${xe(f.nota)}" oninput="osSet('nota', this.value)"></div>
-    <div class="x-btns" style="margin-top:10px;"><button type="button" onclick="osGuardar()" ${OS.busy ? 'disabled' : ''}>Guardar</button><button type="button" class="ghost" onclick="osCancelar()">Cancelar</button></div></div>`;
+    <div class="muted" style="font-size:12px;margin-top:8px;">* Obligatorio</div>
+    ${OSQ.abierto && OSQ.modo === 'form' ? `<div class="x-btns" style="margin-top:10px;"><button type="button" onclick="osqGuardar()" ${OS.busy ? 'disabled' : ''}>Guardar orden</button><button type="button" class="ghost" onclick="osqCerrar()">Cancelar</button></div></div>` : `<div class="x-btns" style="margin-top:10px;"><button type="button" onclick="osGuardar()" ${OS.busy ? 'disabled' : ''}>Guardar</button><button type="button" class="ghost" onclick="osCancelar()">Cancelar</button></div></div>`}`;
 }
 async function osGuardar(){
   const f = OS.f; if (!f || OS.busy) return;
@@ -12648,13 +12662,18 @@ async function osGuardar(){
   const ses = f.sesiones === '' || f.sesiones == null ? null : parseInt(f.sesiones, 10);
   if (ses != null && (isNaN(ses) || ses < 1 || ses > 200)){ toast('Las sesiones tienen que ser entre 1 y 200.', true); return; }
   if (f.desde && f.hasta && f.hasta < f.desde){ toast('La vigencia termina antes de empezar.', true); return; }
+  if (osCampo('afiliado') && !String(f.afiliado || '').trim()){ toast('Cargá el N° de afiliado.', true); return; }   // (v267) obligatorios
+  if (osCampo('autorizacion') && !String(f.autorizacion || '').trim()){ toast('Cargá el N° de autorización.', true); return; }
+  if (osCampo('sesiones') && ses == null){ toast('Cargá las sesiones que autoriza la orden.', true); return; }
   OS.busy = true; osFichaPintar();
   try{
     const rg = await sb('rpc/os_orden_guardar', { method: 'POST', body: JSON.stringify({ p_id: f.id, p_alumno: OS.aluId, p_obra: f.obra, p_plan: f.plan || null, p_afiliado: f.afiliado || null, p_medico: f.medico || null,
       p_autorizacion: f.autorizacion || null, p_sesiones: ses, p_desde: f.desde || null, p_hasta: f.hasta || null, p_nota: f.nota || null }) });
     if (titHay() && rg && rg.id && (f.titular || '') !== (f.titular0 || '')){ try{ await sb('rpc/os_orden_titular', { method: 'POST', body: JSON.stringify({ p_orden: rg.id, p_titular: f.titular || null }) }); }catch(e2){ toast(extraerMensajeError(e2), true); } }   // (v266)
+    let reg = 0;   // (v267) si el paciente ya vino antes de cargar la orden, esas sesiones quedan registradas para facturar
+    if (!f.id && rg && rg.id){ try{ const rr = await sb('rpc/os_orden_regularizar', { method: 'POST', body: JSON.stringify({ p_orden: rg.id }) }); reg = (rr && Number(rr.creadas)) || 0; }catch(e3){} }
     OS.f = null; OS.ords = await sb('rpc/os_ordenes', { method: 'POST', body: JSON.stringify({ p_alumno: OS.aluId }) }) || [];
-    await titOrdenesCargar(OS.aluId); toast('Orden guardada ✓');
+    await titOrdenesCargar(OS.aluId); toast('Orden guardada ✓' + (reg ? ` · se registró${reg === 1 ? '' : 'ron'} ${reg} sesión${reg === 1 ? '' : 'es'} ya atendida${reg === 1 ? '' : 's'}` : ''));
   }catch(e){ toast(extraerMensajeError(e), true); }
   OS.busy = false; osFichaPintar();
 }
@@ -13256,7 +13275,7 @@ async function osArAplicar(){
 
 // ===== (v253) Obras sociales: cobro del coseguro y del estampillado =====
 // Se muestra en el popup de asistencia de la Agenda y en la ficha de Recepción, solo si el paciente tiene una orden vigente con sesiones.
-const OSC = { c: {}, f: {}, busy: false, anul: null };   // c[turno] = { info, asis, t, err } · f[turno] = { orden, cos, est, metodo }
+const OSC = { c: {}, f: {}, busy: false, anul: null, alu: {} };   // c[turno] = { info, asis, t, err } · f[turno] = { orden, cos, est, metodo }
 function osCobPuede(){ return osOn() && osRolOk(); }
 function osCobNum(n){ return String(Number(n) || 0).replace('.', ','); }
 const OSC_METODOS = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['mercado_pago', 'Mercado Pago'], ['tarjeta_debito', 'Tarjeta de débito'], ['tarjeta_credito', 'Tarjeta de crédito']];
@@ -13269,6 +13288,7 @@ async function osCobCargar(turnoId, asis){
   try{
     const info = await sb('rpc/os_cobro_info', { method: 'POST', body: JSON.stringify({ p_turno: turnoId }) });
     OSC.c[turnoId] = { info, asis, t: Date.now() };
+    if (info && !info.hay_orden && info.motivo === 'sin_orden' && osqPuede() && OSC.alu[turnoId] && OSC.alu[turnoId].id){ const cb = await osCobLeer(OSC.alu[turnoId].id); if (OSC.c[turnoId]) OSC.c[turnoId].cob = cb; }   // (v267) ¿tiene obra social? para ofrecer cargar la orden
     const F = OSC.f[turnoId];
     if (info && info.hay_orden && (!F || F.orden !== info.orden.id)) OSC.f[turnoId] = { orden: info.orden.id, cos: osCobNum(info.coseguro.sugerido), est: osCobNum(info.estampillado.sugerido), metodo: 'efectivo' };
   }catch(e){ OSC.c[turnoId] = { info: null, asis, t: Date.now(), err: osSinSql(e) ? 'sinsql' : extraerMensajeError(e) }; }
@@ -13299,7 +13319,7 @@ function osCobHtml(turnoId){
   if (e.err) return e.err === 'sinsql' ? '' : `<div class="muted" style="font-size:12.5px;margin:8px 0;">🏥 No se pudo cargar el cobro de obra social: ${xe(e.err)}</div>`;
   const i = e.info; if (!i) return '';
   if (!i.hay_orden){
-    return i.motivo === 'agotada' && i.orden ? `<div class="rc-msg warn" style="margin:10px 0;">🏥 La orden de <b>${xe(i.orden.obra_social)}</b> ya usó sus ${i.orden.sesiones} sesiones: esta sesión no se factura a la obra social.</div>` : '';
+    return i.motivo === 'agotada' && i.orden ? `<div class="rc-msg warn" style="margin:10px 0;">🏥 La orden de <b>${xe(i.orden.obra_social)}</b> ya usó sus ${i.orden.sesiones} sesiones: esta sesión no se factura a la obra social.</div>` : osqBannerSinOrden(turnoId, e);
   }
   const o = i.orden, p = i.prestacion, F = OSC.f[turnoId] || { cos: '0', est: '0', metodo: 'efectivo' };
   const cos = i.coseguro, est = i.estampillado, pend = !cos.cobrado || !est.cobrado;
@@ -13356,15 +13376,191 @@ function osCobPopupPintar(){
   const el = document.getElementById('modalAsistenciaOs'); if (!el) return;
   const c = ASISTENCIA_MODAL_CTX;
   if (!c || !c.turnoId || !osCobPuede()){ el.innerHTML = ''; return; }
+  OSC.alu[c.turnoId] = { id: c.alumnoId, nombre: c.nombre, serv: !!((typeof AGENDA_TURNOS !== 'undefined' && AGENDA_TURNOS[c.turnoId] || {}).servicio_id) };   // (v267)
   el.innerHTML = `<div id="osCobHost_${c.turnoId}">${osCobHtml(c.turnoId)}</div>`;
   osCobCargar(c.turnoId, c.asistioRawActual === true ? 1 : 0);
 }
 // Recepción: ficha del paciente (turno de hoy)
 function rcOsBloque(f, tHoy){
   if (!osCobPuede() || !tHoy) return '';
+  OSC.alu[tHoy.id] = { id: f.alumno_id, nombre: f.nombre, serv: !!tHoy.servicio_id };   // (v267)
   setTimeout(() => osCobCargar(tHoy.id, tHoy.asistio === true ? 1 : 0), 30);
   return `<div id="osCobHost_${tHoy.id}">${osCobHtml(tHoy.id)}</div>`;
 }
+function osqBannerSinOrden(turnoId, e){
+  if (!osqPuede() || !e || !e.info || !e.info.puede_cobrar) return '';
+  const al = OSC.alu[turnoId]; if (!al || !al.id) return '';
+  const obraId = e.cob && e.cob.obra, obra = obraId ? ((OS.cfg && OS.cfg.obras || []).find(o => o.id === obraId) || {}).nombre : '';
+  if (obraId) return `<div class="rc-msg warn" style="margin:10px 0;">🏥 ${obra ? '<b>' + xe(obra) + '</b>: ' : ''}tiene obra social pero <b>no hay una orden cargada</b>. Sin la orden no se factura la sesión.<div style="margin-top:8px;"><button type="button" class="secondary" style="flex:0 0 auto;padding:8px 16px;" onclick="osqAbrir('${al.id}', '${turnoId}')">＋ Cargar orden</button></div></div>`;
+  if (al.serv) return `<div class="muted" style="font-size:12.5px;margin:8px 0;">🏥 ¿Viene por obra social? <a href="#" onclick="osqAbrir('${al.id}', '${turnoId}'); return false;">Cargar orden</a></div>`;
+  return '';
+}
+// ===== (v267) Cargar orden rápida (desde el turno, con buscador) y aviso de órdenes por renovar =====
+// Recepción carga órdenes casi todos los días: acá hay un popup propio que se abre desde el turno, desde un botón fijo (Agenda y Recepción)
+// o desde el aviso de órdenes por renovar. Reusa el formulario y el guardado de la ficha (osFormHtml / osGuardar).
+const OSQ = { abierto: false, modo: '', volver: '', q: '', res: null, buscando: false, tmr: null, busq: 0, aluId: null, nombre: '', turnoId: null, cargando: false, err: '', prev: null,
+              renov: null, renovT: 0, renovCargando: false, renovSql: true };
+function osqPuede(){ return !!(osOn() && PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion')); }
+function osqBotonesSync(){ const on = osqPuede(); ['rcOrdenBtn', 'agOrdenBtn'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = on ? '' : 'none'; }); }
+function osqNombreDe(id, turnoId){
+  const a = turnoId && OSC.alu[turnoId]; if (a && a.id === id && a.nombre) return a.nombre;
+  const r = (OSQ.res || []).find(x => x.id === id) || (OSQ.renov || []).find(x => x.alumno_id === id);
+  if (r && r.nombre) return r.nombre;
+  const c = (typeof ALUMNOS_CACHE !== 'undefined' ? ALUMNOS_CACHE : []).find(x => x.id === id); return c ? (c.nombre || '') : '';
+}
+function osqEl(){ return document.getElementById('osqBody'); }
+function osqFecha(iso){ return iso ? formatearFechaCorta(String(iso).slice(0, 10)) : ''; }
+async function osqAbrir(aluId, turnoId){
+  if (!osqPuede() || OSQ.abierto) return;
+  OSQ.abierto = true; OSQ.turnoId = turnoId || null; OSQ.err = ''; OSQ.volver = ''; OSQ.res = null; OSQ.q = '';
+  OSQ.prev = { aluId: OS.aluId, f: OS.f, ords: OS.ords, cob: OS.cob, busy: OS.busy };   // no pisar la ficha que pueda estar abierta
+  xAbrirModal('modalOrdenRapida');
+  if (aluId){ await osqElegir(aluId, osqNombreDe(aluId, turnoId)); return; }
+  OSQ.modo = 'buscar'; osqPintar(); setTimeout(() => { const i = document.getElementById('osqQ'); if (i) i.focus(); }, 80);
+}
+async function osqAbrirRenov(){
+  if (!osqPuede() || OSQ.abierto) return;
+  OSQ.abierto = true; OSQ.turnoId = null; OSQ.err = ''; OSQ.modo = 'renov';
+  OSQ.prev = { aluId: OS.aluId, f: OS.f, ords: OS.ords, cob: OS.cob, busy: OS.busy };
+  xAbrirModal('modalOrdenRapida'); osqPintar(); osqRenovCargar(true);
+}
+function osqCerrar(guardado){
+  if (!OSQ.abierto) return;
+  const tid = OSQ.turnoId;
+  OSQ.abierto = false; xCerrarModal('modalOrdenRapida');
+  const p = OSQ.prev; if (p){ OS.aluId = p.aluId; OS.f = p.f; OS.ords = p.ords; OS.cob = p.cob; OS.busy = p.busy; } OSQ.prev = null;
+  try{ osFichaPintar(); }catch(e){}
+  if (guardado){
+    osqRenovCargar(true);
+    if (tid){ const e = OSC.c[tid]; const asis = e ? e.asis : 0; delete OSC.c[tid]; osCobCargar(tid, asis); }
+    try{ if (RC && RC.ficha && document.getElementById('subvistaRecepcion') && document.getElementById('subvistaRecepcion').style.display !== 'none') rcRefrescar(undefined, RC.ficha.alumno_id); }catch(e){}
+  }
+}
+function osqBuscarDeb(v){
+  OSQ.q = v || ''; clearTimeout(OSQ.tmr);
+  if (OSQ.q.trim().length < 2){ OSQ.res = null; OSQ.buscando = false; osqPintarLista(); return; }
+  OSQ.tmr = setTimeout(osqBuscar, 300);
+}
+async function osqBuscar(){
+  const q = OSQ.q.trim(), mio = ++OSQ.busq; if (q.length < 2) return;
+  OSQ.buscando = true; osqPintarLista();
+  let rows;
+  try{ rows = (await sb('rpc/recepcion_buscar_socios', { method: 'POST', body: JSON.stringify({ p_texto: q }) }) || []).map(r => ({ id: r.alumno_id, nombre: r.nombre, dni: r.dni })); }
+  catch(e){
+    const n = (typeof xNorm === 'function') ? xNorm(q) : q.toLowerCase();
+    rows = (typeof ALUMNOS_CACHE !== 'undefined' ? ALUMNOS_CACHE : []).filter(a => a.activo !== false && (String(a.dni || '').startsWith(q) || ((typeof xNorm === 'function') ? xNorm(a.nombre || '') : String(a.nombre || '').toLowerCase()).includes(n))).slice(0, 15).map(a => ({ id: a.id, nombre: a.nombre, dni: a.dni }));
+  }
+  if (mio !== OSQ.busq) return;
+  OSQ.res = rows; OSQ.buscando = false; osqPintarLista();
+}
+async function osqElegir(id, nombre, desdeLista){
+  OSQ.aluId = id; OSQ.nombre = nombre || osqNombreDe(id, OSQ.turnoId); OSQ.modo = 'form'; OSQ.cargando = true; OSQ.err = '';
+  if (desdeLista) OSQ.volver = desdeLista;
+  osqPintar();
+  OS.aluId = id; OS.f = null; OS.ords = null; OS.cob = null; OS.busy = false;
+  try{
+    const cfg = await osCfgCargar(); if (!cfg) throw new Error(OS.err || 'No se pudo cargar la configuración de obras sociales.');
+    OS.ords = await sb('rpc/os_ordenes', { method: 'POST', body: JSON.stringify({ p_alumno: id }) }) || [];
+    OS.cob = await osCobLeer(id);
+    await titCargar(); await titOrdenesCargar(id);
+  }catch(e){ OSQ.cargando = false; OSQ.err = extraerMensajeError(e); osqPintar(); return; }
+  if (!OSQ.abierto || OSQ.aluId !== id) return;
+  OSQ.cargando = false;
+  if (osPuedeEscribir() && (OS.cfg.obras || []).some(o => o.activo)) osNueva(); else osqPintar();
+}
+function osqVolver(){
+  OSQ.err = ''; OSQ.aluId = null; OS.f = null;
+  if (OSQ.volver === 'renov'){ OSQ.modo = 'renov'; osqPintar(); osqRenovCargar(true); }
+  else { OSQ.modo = 'buscar'; osqPintar(); setTimeout(() => { const i = document.getElementById('osqQ'); if (i) i.focus(); }, 60); }
+}
+async function osqGuardar(){
+  if (!OS.f || OS.busy) return;
+  await osGuardar();
+  if (OS.f) return;   // faltó algo o falló: queda abierto con el aviso
+  if (OSQ.volver === 'renov'){ OSQ.modo = 'renov'; OSQ.aluId = null; osqPintar(); await osqRenovCargar(true); if (OSQ.turnoId) osqCerrar(true); return; }
+  osqCerrar(true);
+}
+function osqUltimaHtml(){
+  const u = (OS.ords || [])[0]; if (!u) return '<div class="muted" style="font-size:12.5px;margin-bottom:8px;">Es su primera orden de obra social.</div>';
+  const rest = u.sesiones ? `${u.usadas} de ${u.sesiones} sesiones` : `${u.usadas} sesiones`;
+  const est = u.vigente ? (u.sesiones && u.usadas >= u.sesiones ? 'agotada' : 'vigente') : (u.hasta ? 'venció el ' + osqFecha(u.hasta) : 'sin vigencia hoy');
+  return `<div class="muted" style="font-size:12.5px;margin-bottom:8px;">Última orden: <b>${xe(u.obra_social)}</b> · ${rest} · ${est}</div>`;
+}
+function osqPintar(){
+  const el = osqEl(); if (!el) return;
+  let h = '';
+  if (OSQ.modo === 'buscar'){
+    h = `<h3 style="margin-top:0;">🏥 Cargar orden</h3><div class="muted" style="font-size:13px;margin-bottom:8px;">Buscá al paciente por nombre o DNI.</div>
+      <input id="osqQ" type="search" autocomplete="off" placeholder="Nombre o DNI del paciente" value="${xe(OSQ.q)}" oninput="osqBuscarDeb(this.value)" style="width:100%;">
+      <div id="osqLista" style="margin-top:10px;"></div>`;
+  }else if (OSQ.modo === 'renov'){
+    h = `<h3 style="margin-top:0;">🏥 Órdenes por renovar</h3><div class="muted" style="font-size:13px;margin-bottom:8px;">Pacientes que vienen en los próximos 14 días y necesitan una orden nueva.</div><div id="osqRenovLista"></div>`;
+  }else{
+    const volver = (OSQ.volver && !OSQ.turnoId) || (OSQ.volver === 'renov') ? `<a href="#" onclick="osqVolver(); return false;" style="font-size:13px;">← ${OSQ.volver === 'renov' ? 'Volver a la lista' : 'Cambiar paciente'}</a>` : '';
+    const sinLista = !!(OS.cfg && !(OS.cfg.obras || []).some(o => o.activo));
+    let cuerpo;
+    if (OSQ.cargando) cuerpo = '<div class="muted">Cargando…</div>';
+    else if (OSQ.err) cuerpo = `<div class="rpx-ban">${xe(OSQ.err)}</div>`;
+    else if (sinLista) cuerpo = '<div class="rpx-ban">Todavía no hay obras sociales cargadas. Pedile al administrador que las cargue en Mi gimnasio → Obras sociales.</div>';
+    else if (!osPuedeEscribir()) cuerpo = '<div class="rpx-ban">Tu usuario puede ver la cobertura pero no cargar órdenes.</div>';
+    else cuerpo = osqUltimaHtml() + (OS.f ? osFormHtml() : '');
+    h = `<h3 style="margin-top:0;">🏥 Cargar orden</h3>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><div style="font-size:16px;"><b>${xe(OSQ.nombre || 'Paciente')}</b></div>${volver}</div>${cuerpo}`;
+  }
+  el.innerHTML = h;
+  if (OSQ.modo === 'buscar') osqPintarLista();
+  if (OSQ.modo === 'renov') osqRenovPintarModal();
+}
+function osqPintarLista(){
+  const el = document.getElementById('osqLista'); if (!el) return;
+  if (OSQ.buscando){ el.innerHTML = '<div class="muted">Buscando…</div>'; return; }
+  if (OSQ.res === null){ el.innerHTML = ''; return; }
+  el.innerHTML = !OSQ.res.length ? '<div class="muted">No encontramos ese paciente.</div>'
+    : OSQ.res.map(r => `<div class="rc-row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);"><span>${xe(r.nombre)} <span class="muted">· DNI ${xe(r.dni || '-')}</span></span><button type="button" class="secondary" style="flex:0 0 auto;padding:8px 18px;" onclick="osqElegir('${r.id}', '', 'buscar')">Elegir</button></div>`).join('');
+}
+// ----- aviso de órdenes por renovar -----
+async function osqRenovCargar(forzar){
+  if (!osqPuede() || OSQ.renovCargando || !OSQ.renovSql) return;
+  if (!forzar && OSQ.renov && Date.now() - OSQ.renovT < 120000) return;
+  OSQ.renovCargando = true;
+  try{ OSQ.renov = await sb('rpc/os_ordenes_renovar', { method: 'POST', body: '{}' }) || []; }
+  catch(e){ OSQ.renov = []; if (osSinSql(e)) OSQ.renovSql = false; }
+  OSQ.renovT = Date.now(); OSQ.renovCargando = false;
+  osqRenovPintar(); osqRenovPintarModal();
+  try{ if (INICIO && INICIO.d) ipRenderAlertas(); }catch(e){}
+}
+function osqRenovLista(){ return osqPuede() && OSQ.renovSql ? (OSQ.renov || []) : []; }
+function osqRenovTxt(x){
+  const n = Number(x.usadas) || 0, s = x.sesiones != null ? Number(x.sesiones) : null;
+  if (x.estado === 'agotada') return `Orden agotada (${n} de ${s})`;
+  if (x.estado === 'vencida') return x.hasta ? `Orden vencida el ${osqFecha(x.hasta)}` : 'Sin orden vigente';
+  if (x.estado === 'por_agotarse') return `Le ${s - n === 1 ? 'queda 1 sesión' : 'quedan ' + (s - n) + ' sesiones'} (${n} de ${s})`;
+  return `La orden vence el ${osqFecha(x.hasta)}`;
+}
+function osqRenovFila(x){
+  const rojo = x.estado === 'agotada' || x.estado === 'vencida';
+  const prox = x.prox_fecha ? `Viene ${osqFecha(x.prox_fecha)}${x.prox_hora ? ' ' + String(x.prox_hora).slice(0, 5) : ''}` : '';
+  return `<div class="osq-fila" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;">
+    <div style="min-width:180px;flex:1;"><b>${xe(x.nombre)}</b> <span class="muted">· ${xe(x.obra_social)}</span><div style="font-size:12.5px;color:${rojo ? 'var(--danger-text)' : 'var(--warn-text)'};">${xe(osqRenovTxt(x))}${prox ? ' · <span class="muted">' + xe(prox) + '</span>' : ''}</div></div>
+    <button type="button" style="flex:0 0 auto;padding:8px 16px;" onclick="osqIr('${x.alumno_id}')">＋ Cargar orden</button></div>`;
+}
+function osqIr(id){ if (OSQ.abierto) osqElegir(id, '', 'renov'); else osqAbrir(id); }
+function osqRenovPintar(){
+  const el = document.getElementById('osRenovRecep'); if (!el) return;
+  const L = osqRenovLista();
+  if (!L.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  const MAX = 5;
+  el.style.display = '';
+  el.innerHTML = `<h2 style="margin-top:0">🏥 Órdenes por renovar · <span style="color:var(--warn-text);">${L.length}</span></h2>
+    <div class="muted" style="font-size:12.5px;margin-bottom:4px;">Pacientes que vienen en los próximos 14 días y necesitan una orden nueva.</div>
+    ${L.slice(0, MAX).map(osqRenovFila).join('')}${L.length > MAX ? `<div style="margin-top:8px;"><a href="#" onclick="osqAbrirRenov(); return false;">Ver las ${L.length} →</a></div>` : ''}`;
+}
+function osqRenovPintarModal(){
+  const el = document.getElementById('osqRenovLista'); if (!el || OSQ.modo !== 'renov') return;
+  const L = osqRenovLista();
+  el.innerHTML = OSQ.renovCargando && !OSQ.renov ? '<div class="muted">Cargando…</div>' : (!L.length ? '<div class="muted">No hay órdenes por renovar. 👍</div>' : L.map(osqRenovFila).join(''));
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && OSQ.abierto) osqCerrar(); });
 function hsPintar(){
   try{ osGimPintar(); }catch(e){}   // (v251) los handlers de Obras sociales repintan con hsPintar()
   const root = document.getElementById('subvistaServicios'); if (!root) return;
@@ -13489,6 +13685,7 @@ function aviRender(){
     window.cambiarSubvista = function(v){
       const r = o.apply(this, arguments);
       try{ if (v === 'agenda' || v === 'recepcion'){ aviCargar(); confCargar(); } if (v === 'recepcion') dcpCargar(); }catch(e){}
+      try{ osqBotonesSync(); if (v === 'recepcion') osqRenovCargar(); }catch(e){}   // (v267)
       return r;
     };
   }catch(e){}
