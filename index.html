@@ -1121,6 +1121,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   /* (v256) ajuste de sesión plegado en el popup de asistencia (módulo Servicios) */
   .aj-det{ margin:0 0 8px; } .aj-det summary{ cursor:pointer; list-style:none; text-align:center; padding:10px 12px; border:1px solid var(--border); border-radius:12px; font-weight:700; font-size:14px; color:var(--muted); }
   .aj-det summary::-webkit-details-marker{ display:none; } .aj-det[open] summary{ color:var(--text); border-color:var(--muted); } .aj-det .aj-body{ margin-top:8px; }
+  .osf-pl th, .osf-pl td{ text-align:left; } .osf-pl .r{ text-align:right; }
   .caj2-os td{ padding:0 0 8px 18px; border-top:0; } .caj2-os summary{ cursor:pointer; font-size:12.5px; padding:2px 0; } .caj2-os details[open] summary{ margin-bottom:6px; } .caj2-os .caj2-tab{ font-size:12.5px; } .caj2-os .caj2-tab th, .caj2-os .caj2-tab td{ text-align:left; } .caj2-os .caj2-tab th:last-child, .caj2-os .caj2-tab td:last-child{ text-align:right; }
   .modal-box{
     background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
@@ -4027,6 +4028,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="tab" id="cobTabBtnGastos" onclick="cobCambiarTab('gastos')" style="flex:1; text-align:center;">Gastos</div>
             <div class="tab" id="cobTabBtnCajas" onclick="cobCambiarTab('cajas')" style="flex:1; text-align:center;">Cajas</div>
             <div class="tab" id="cobTabBtnInforme" onclick="cobCambiarTab('informe')" style="flex:1; text-align:center;">📈 Informe</div>
+            <div class="tab" id="cobTabBtnOs" onclick="cobCambiarTab('os')" style="flex:1; text-align:center; display:none;">🏥 Obras sociales</div>   <!-- (v260) solo administrador general con Obras sociales -->
             <div class="tab" id="cobTabBtnResumen" onclick="panelIrResumen()" style="flex:1; text-align:center; display:none;">📊 Resumen</div>   <!-- (v203) solo con el Panel Deportistas prendido -->
           </div>
         </div>
@@ -4096,6 +4098,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
         </div>
 
         <div id="cobTabInforme" style="display:none;"></div>
+        <div id="cobTabOs" style="display:none;"></div>
 
         <div id="cobTabCajas" style="display:none;">
           <div id="cjEntradaAdmin" style="display:none; margin-bottom:10px;"><button type="button" onclick="cjAbrir()">🧾 Cierre de caja</button> <span class="muted" style="font-size:12.5px;">Contá lo que hay en cada caja al final del día y compará con lo esperado.</span></div>
@@ -6333,7 +6336,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 259;
+const APP_VERSION = 260;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12317,7 +12320,7 @@ function osOn(){ return !!(MOD_MAP && MOD_MAP.obras_sociales === true && MOD_MAP
 function osRolOk(){ const r = PERFIL_ACTUAL && PERFIL_ACTUAL.rol; return r === 'admin' || r === 'recepcion' || r === 'profesor'; }
 function osCampo(k){ return !!(OS.cfg && Array.isArray(OS.cfg.campos) && OS.cfg.campos.includes(k)); }
 // (v258) con Obras sociales (Arche, Viofit) tocar Finanzas en el menú abre directo en Cajas; los atajos que piden Cobros siguen yendo a Cobros
-function osFinanzasInicio(){ try{ const b = document.getElementById('cobTabBtnCajas'); if (osOn() && b && b.offsetParent !== null) cobCambiarTab('cajas'); }catch(e){} }
+function osFinanzasInicio(){ try{ osFinTabSync(); const b = document.getElementById('cobTabBtnCajas'); if (osOn() && b && b.offsetParent !== null) cobCambiarTab('cajas'); }catch(e){} }
 function osEsAdmin(){ return !!(OS.cfg && OS.cfg.es_admin); }
 function osPuedeEscribir(){ return !!(OS.cfg && OS.cfg.puede_escribir); }
 function osSinSql(e){ return /Could not find|PGRST202|404|not found/i.test((e && e.message) || ''); }
@@ -12576,6 +12579,160 @@ function osExpDescargar(){
   const blob = new Blob([osCsvArmar(E.filas, E.campos)], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `obras-sociales_${E.desde}_a_${E.hasta}.csv`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+// ----- (v260) Obras sociales · Finanzas: "A facturar" (presentación por obra social) y "Cuándo entra" (proyección de cobro) -----
+// SQL: v260-os-facturar.sql. Solo administrador general. NO mueve plata de caja: marcar cobrada y conciliar con la liquidación del Colegio es la fase siguiente.
+const OSF = { vista: 'facturar', res: null, proy: null, ok: null, err: '', cargando: false, det: {}, abierto: null, pf: null, agendado: true, meses: 6, ultimo: '' };
+function osFinOk(){ return !!(osOn() && srvEsAdmin()); }
+function osFinTabSync(){ const b = document.getElementById('cobTabBtnOs'); if (b) b.style.display = osFinOk() ? '' : 'none'; }
+function osFinAbrir(){ osFinTabSync(); osFinCargar(); }
+function osFinPeso(n){ return formatearMonto(n); }
+function osFinMes(iso, corto){ if (!iso) return ''; const [y, m] = String(iso).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('es-AR', corto ? { month: 'short', year: '2-digit' } : { month: 'long', year: 'numeric' }); }
+function osFinPer(periodo, q){ const m = osFinMes(periodo); return m.charAt(0).toUpperCase() + m.slice(1) + (q ? (q === 1 ? ' · 1ª quincena' : ' · 2ª quincena') : ''); }
+function osFinKey(o, p, q){ return o + '|' + String(p).slice(0, 10) + '|' + (q || 0); }
+async function osFinCargar(){
+  if (!osFinOk() || OSF.cargando) return;
+  OSF.cargando = true; OSF.err = ''; osFinPintar();
+  try{
+    const [r, p] = await Promise.all([
+      sb('rpc/os_facturar_resumen', { method: 'POST', body: JSON.stringify({ p_desde: null }) }),
+      sb('rpc/os_proyeccion', { method: 'POST', body: JSON.stringify({ p_meses: OSF.meses }) })]);
+    OSF.res = r || []; OSF.proy = p; OSF.ok = true; OSF.det = {};
+  }catch(e){ OSF.res = null; OSF.proy = null; OSF.ok = osSinSql(e) ? false : null; OSF.err = extraerMensajeError(e); }
+  OSF.cargando = false; osFinPintar();
+}
+function osFinVista(v){ OSF.vista = v; osFinPintar(); }
+function osFinAgendado(on){ OSF.agendado = !!on; osFinPintar(); }
+async function osFinMeses(n){ OSF.meses = Number(n) || 6; OSF.cargando = false; await osFinCargar(); }
+function osFinPintar(){
+  const el = document.getElementById('cobTabOs'); if (!el) return;
+  if (!osFinOk()){ el.innerHTML = ''; return; }
+  let cuerpo;
+  if (OSF.ok === false) cuerpo = '<div class="rpx-ban">⚠️ Falta activar esta pantalla en la base de datos. Corré <b>v260-os-facturar.sql</b> en Supabase (SQL Editor) y recargá la app.</div>';
+  else if (OSF.err) cuerpo = `<div class="rpx-ban">${xe(OSF.err)}</div><button type="button" onclick="osFinCargar()" style="margin-top:8px;">Reintentar</button>`;
+  else if (!OSF.res || !OSF.proy) cuerpo = '<div class="muted">Cargando…</div>';
+  else cuerpo = OSF.vista === 'facturar' ? osFinFacturarHtml() : osFinProyeccionHtml();
+  const chip = (v, t) => `<span class="chip-toggle ${OSF.vista === v ? 'active' : ''}" onclick="osFinVista('${v}')" style="cursor:pointer;">${t}</span>`;
+  el.innerHTML = `<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">${chip('facturar', '📋 A facturar')}${chip('proyeccion', '📅 Cuándo entra')}
+    <button type="button" onclick="osFinCargar()" style="margin-left:auto;">↻ Actualizar</button></div>
+    ${OSF.ultimo ? `<div class="rpx-ban" style="margin-bottom:10px;">✅ ${xe(OSF.ultimo)}</div>` : ''}${cuerpo}</div>`;
+}
+// ---- A facturar ----
+function osFinChips(g){
+  const c = (n, t, col) => n ? `<span style="font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--border,#444);${col ? 'color:' + col + ';' : ''}">${n} ${t}</span>` : '';
+  return [c(g.pendientes, 'pendientes', 'var(--accent)'), c(g.presentadas, 'presentadas'), c(g.cobradas, 'cobradas', 'var(--ok,#4caf50)'), c(g.debitadas, 'debitadas', 'var(--bad,#e57373)')].filter(Boolean).join(' ');
+}
+function osFinFacturarHtml(){
+  const R = OSF.res || [];
+  if (!R.length) return '<div class="muted">Todavía no hay prestaciones. Se generan solas cuando se marca la asistencia de un paciente con obra social y orden vigente.</div>';
+  const pend = R.reduce((s, g) => s + Number(g.importe_pendiente || 0), 0), sin = R.reduce((s, g) => s + Number(g.sin_arancel || 0), 0);
+  const kpi = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+    <div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Pendiente de presentar</div><div style="font-size:20px;font-weight:700;">${osFinPeso(pend)}</div></div>
+    ${sin ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sin arancel (no suman)</div><div style="font-size:20px;font-weight:700;color:var(--bad,#e57373);">${sin}</div></div>` : ''}</div>`;
+  let ult = '', h = '';
+  for (const g of R){
+    const per = osFinPer(g.periodo, g.quincena), key = osFinKey(g.obra_social_id, g.periodo, g.quincena);
+    if (per !== ult){ h += `<div style="font-weight:700;margin:14px 0 6px;">${xe(per)}</div>`; ult = per; }
+    const abierto = OSF.abierto === key;
+    h += `<div class="os-ord" style="margin-bottom:8px;">
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
+        <div style="flex:1;min-width:190px;"><b>${xe(g.nombre)}</b> <span class="muted" style="font-size:12px;">· ${g.presentacion === 'quincenal' ? 'quincenal' : 'mensual'}</span><div style="margin-top:4px;">${osFinChips(g)}</div></div>
+        <div style="text-align:right;"><div style="font-weight:700;">${osFinPeso(g.importe)}</div><div class="muted" style="font-size:12px;">Cierra ${xe(formatearFechaCorta(g.cierre))} · entra ~${xe(formatearFechaCorta(g.cobro_estimado))}</div></div>
+      </div>
+      ${(g.facturas || []).length ? `<div class="muted" style="font-size:12.5px;margin-top:6px;">${g.facturas.map(f => `🧾 Factura ${xe(f.nro_factura || 's/n')} · ${f.cantidad} prest. · ${osFinPeso(f.total)} · ${xe(formatearFechaCorta(f.fecha))} <a href="#" onclick="osFinDeshacer('${f.id}');return false;" style="margin-left:4px;">deshacer</a>`).join('<br>')}</div>` : ''}
+      ${g.sin_arancel ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_arancel} prestación(es) sin arancel. <a href="#" onclick="osFinCompletar('${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'});return false;"><b>Completar importes</b></a> (si ya cargaste el arancel de esta obra social) o cargalo en Mi gimnasio.</div>` : ''}
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <button type="button" onclick="osFinPlanilla('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'})">${abierto ? 'Ocultar planilla' : 'Ver planilla'}</button>
+        ${g.pendientes && !g.sin_arancel ? `<button type="button" onclick="osFinPresAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},'${xe(g.cierre)}')">📤 Presentar ${g.pendientes}</button>` : ''}
+      </div>
+      ${OSF.pf && OSF.pf.key === key ? osFinPresHtml() : ''}
+      ${abierto ? `<div id="osFinPl">${osFinPlanillaHtml(key, g)}</div>` : ''}
+    </div>`;
+  }
+  return kpi + h + '<div class="muted" style="font-size:12px;margin-top:12px;">La fecha de cobro es estimada: cierre del período + el plazo de la obra social (hoy 90 días). El pago real se registra con la liquidación del Colegio (próxima fase).</div>';
+}
+function osFinPresHtml(){
+  const P = OSF.pf;
+  return `<div class="card" style="margin:10px 0 0;background:var(--panel2);"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;">
+    <div class="field" style="margin:0;min-width:150px;"><label>N° de factura</label><input id="osFinNro" value="${xe(P.nro)}" oninput="OSF.pf.nro=this.value" placeholder="Ej.: 0001-00000123"></div>
+    <div class="field" style="margin:0;"><label>Fecha de presentación</label><input type="date" value="${xe(P.fecha)}" oninput="OSF.pf.fecha=this.value"></div>
+    <div class="field" style="margin:0;flex:1;min-width:140px;"><label>Nota (opcional)</label><input value="${xe(P.nota)}" oninput="OSF.pf.nota=this.value"></div></div>
+    ${P.aviso ? `<div class="rpx-ban" style="margin-top:8px;">${xe(P.aviso)}</div>` : ''}
+    <div class="row" style="gap:8px;margin-top:8px;"><button type="button" onclick="osFinPresConfirmar()" ${P.busy ? 'disabled' : ''}>${P.aviso ? 'Sí, presentar igual' : 'Confirmar presentación'}</button><button type="button" onclick="OSF.pf=null;osFinPintar()">Cancelar</button></div></div>`;
+}
+function osFinPresAbrir(key, obra, periodo, q, cierre){
+  const hoy = dateAIso(new Date());
+  OSF.pf = { key, obra, periodo, q, nro: '', fecha: hoy, nota: '', aviso: '', busy: false }; osFinPintar();
+}
+async function osFinPresConfirmar(forzar){
+  const P = OSF.pf; if (!P || P.busy) return; P.busy = true;
+  try{
+    const j = await sb('rpc/os_presentar', { method: 'POST', body: JSON.stringify({ p_obra: P.obra, p_periodo: P.periodo, p_quincena: P.q, p_factura: P.nro || null, p_fecha: P.fecha || null, p_forzar: !!(forzar || P.aviso), p_nota: P.nota || null }) });
+    if (j && j.ok === false && j.motivo === 'periodo_abierto'){ P.aviso = `El período todavía no cerró (cierra el ${formatearFechaCorta(j.cierre)}) y pueden entrar más sesiones. ¿Presentar igual lo que hay hasta hoy?`; P.busy = false; osFinPintar(); return; }
+    OSF.ultimo = `Presentadas ${j.cantidad} prestaciones por ${osFinPeso(j.total)}.`; OSF.pf = null; toast('Presentación registrada ✓'); await osFinCargar();
+  }catch(e){ P.busy = false; toast(extraerMensajeError(e), true); osFinPintar(); }
+}
+async function osFinDeshacer(id){
+  if (!confirm('¿Deshacer esta presentación? Las prestaciones vuelven a "pendientes" y se pierde el N° de factura cargado.')) return;
+  try{ const j = await sb('rpc/os_presentacion_deshacer', { method: 'POST', body: JSON.stringify({ p_id: id }) }); OSF.ultimo = `Se devolvieron ${j.devueltas} prestaciones a pendientes.`; await osFinCargar(); }
+  catch(e){ toast(extraerMensajeError(e), true); }
+}
+async function osFinCompletar(obra, periodo, q){
+  try{ const j = await sb('rpc/os_completar_importes', { method: 'POST', body: JSON.stringify({ p_obra: obra, p_periodo: periodo, p_quincena: q }) });
+    OSF.ultimo = j.actualizadas ? `Se completaron ${j.actualizadas} importes.${j.sin_arancel ? ' Quedan ' + j.sin_arancel + ' sin arancel vigente para esa fecha.' : ''}` : 'No hay arancel vigente para esas fechas: cargalo primero en Mi gimnasio → Aranceles.';
+    await osFinCargar(); }catch(e){ toast(extraerMensajeError(e), true); }
+}
+async function osFinPlanilla(key, obra, periodo, q){
+  if (OSF.abierto === key){ OSF.abierto = null; osFinPintar(); return; }
+  OSF.abierto = key;
+  if (!OSF.det[key]){
+    try{ OSF.det[key] = await sb('rpc/os_facturar_detalle', { method: 'POST', body: JSON.stringify({ p_obra: obra, p_periodo: periodo, p_quincena: q }) }); }
+    catch(e){ OSF.abierto = null; toast(extraerMensajeError(e), true); }
+  }
+  osFinPintar();
+}
+function osFinPlanillaHtml(key, g){
+  const F = OSF.det[key] || [];
+  if (!F.length) return '<div class="muted" style="margin-top:8px;">Sin filas.</div>';
+  const est = { pendiente: 'Pendiente', presentada: 'Presentada', cobrada: 'Cobrada', debitada: 'Debitada' };
+  const filas = F.map(f => `<tr><td>${xe(formatearFechaCorta(f.fecha))}</td><td>${xe(String(f.hora || '').slice(0, 5))}</td><td>${xe(f.paciente || '')}</td><td>${xe(f.dni || '')}</td><td>${xe(f.afiliado || '')}</td><td>${xe(f.autorizacion || '')}</td>
+    <td style="text-align:center;">${f.sesion || ''}${f.sesiones_orden ? '/' + f.sesiones_orden : ''}</td><td class="r">${f.importe == null ? '<span style="color:var(--bad,#e57373);">sin arancel</span>' : osArPeso(f.importe)}</td><td>${xe(est[f.estado] || f.estado)}</td></tr>`).join('');
+  return `<div style="overflow-x:auto;margin-top:10px;"><table class="caj2-tab osf-pl" style="min-width:640px;width:100%;font-size:13px;"><thead><tr><th>Fecha</th><th>Hora</th><th>Paciente</th><th>DNI</th><th>Afiliado</th><th>Autorización</th><th>Sesión</th><th class="r">Importe</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>
+    <button type="button" onclick="osFinCsv('${key}')" style="margin-top:8px;">⬇️ Descargar planilla (CSV)</button>`;
+}
+function osFinCsv(key){
+  const F = OSF.det[key] || []; if (!F.length) return;
+  const g = (OSF.res || []).find(x => osFinKey(x.obra_social_id, x.periodo, x.quincena) === key) || {};
+  const num = n => n == null ? '' : String(n).replace('.', ',');
+  const cols = [['Fecha', f => osFechaCsv(f.fecha)], ['Hora', f => String(f.hora || '').slice(0, 5)], ['Paciente', f => f.paciente], ['DNI', f => f.dni], ['N° afiliado', f => f.afiliado], ['N° autorización', f => f.autorizacion],
+    ['Plan', f => f.plan], ['Sesión N°', f => f.sesion], ['Sesiones de la orden', f => f.sesiones_orden], ['Servicio', f => f.servicio], ['Importe', f => num(f.importe)], ['Estado', f => f.estado]];
+  const csv = '﻿' + [cols.map(c => osCsvCelda(c[0])).join(';')].concat(F.map(f => cols.map(c => osCsvCelda(c[1](f))).join(';'))).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `facturacion_${osArNorm(g.nombre || 'obra-social')}_${String(g.periodo || '').slice(0, 7)}${g.quincena ? '_q' + g.quincena : ''}.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+// ---- Cuándo entra ----
+function osFinProyeccionHtml(){
+  const P = OSF.proy, filas = P.filas || [], meses = P.meses || [];
+  const val = c => (Number(c.atendido) || 0) + (OSF.agendado ? (Number(c.agendado) || 0) : 0);
+  const cols = [{ t: 'Atrasado', f: r => val(r.atrasado), tip: r => r.atrasado }, ...meses.map((m, i) => ({ t: osFinMes(m, true), f: r => val(r.meses[i]), tip: r => r.meses[i] })), { t: 'Después', f: r => val(r.despues), tip: r => r.despues }];
+  const tot = cols.map(c => filas.reduce((s, r) => s + c.f(r), 0)), totalGral = tot.reduce((a, b) => a + b, 0);
+  const aten = filas.reduce((s, r) => s + (Number(r.atrasado.atendido) || 0) + r.meses.reduce((a, c) => a + (Number(c.atendido) || 0), 0) + (Number(r.despues.atendido) || 0), 0);
+  const acum = []; tot.reduce((a, v, i) => (acum[i] = a + v), 0);
+  const kpi = (t, v, s) => `<div class="card" style="flex:1;min-width:150px;margin:0;"><div class="muted" style="font-size:12px;">${t}</div><div style="font-size:20px;font-weight:700;">${osFinPeso(v)}</div>${s ? `<div class="muted" style="font-size:11.5px;">${s}</div>` : ''}</div>`;
+  const prox3 = tot.slice(1, 4).reduce((a, b) => a + b, 0);
+  const cab = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">${kpi('Entra este mes', tot[1] || 0, osFinMes(meses[0]))}${kpi('Próximos 3 meses', prox3, 'incluye este mes')}${kpi('Atrasado', tot[0], 'cierre + plazo ya vencido')}${kpi('Total proyectado', totalGral, `${osFinPeso(aten)} ya atendido`)}</div>
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+      <label style="text-transform:none;letter-spacing:0;color:var(--text);font-size:13px;"><input type="checkbox" ${OSF.agendado ? 'checked' : ''} onchange="osFinAgendado(this.checked)"> Sumar turnos ya agendados</label>
+      <label style="text-transform:none;letter-spacing:0;color:var(--text);font-size:13px;">Meses <select onchange="osFinMeses(this.value)">${[3, 6, 9, 12].map(n => `<option value="${n}" ${OSF.meses === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>`;
+  if (!filas.length) return cab + '<div class="muted">No hay prestaciones ni turnos con obra social para proyectar.</div>';
+  const celda = (v, tip) => `<td style="text-align:right;white-space:nowrap;" title="${xe(tip)}">${v ? osFinPeso(v) : '<span class="muted">·</span>'}</td>`;
+  const cuerpo = filas.map(r => `<tr><td style="white-space:nowrap;">${xe(r.nombre)}${Number(r.sin_arancel) ? ` <span title="${r.sin_arancel} prestaciones sin arancel: no suman" style="color:var(--bad,#e57373);">⚠️</span>` : ''}</td>${cols.map(c => { const o = c.tip(r); return celda(c.f(r), `Atendido ${osFinPeso(o.atendido)} · Agendado ${osFinPeso(o.agendado)}`); }).join('')}<td style="text-align:right;font-weight:700;white-space:nowrap;">${osFinPeso(cols.reduce((s, c) => s + c.f(r), 0))}</td></tr>`).join('');
+  return cab + `<div style="overflow-x:auto;"><table class="caj2-tab" style="min-width:560px;width:100%;font-size:13px;"><thead><tr><th>Obra social</th>${cols.map(c => `<th style="text-align:right;text-transform:capitalize;">${xe(c.t)}</th>`).join('')}<th style="text-align:right;">Total</th></tr></thead>
+    <tbody>${cuerpo}<tr style="font-weight:700;"><td>Total</td>${tot.map(v => `<td style="text-align:right;white-space:nowrap;">${osFinPeso(v)}</td>`).join('')}<td style="text-align:right;">${osFinPeso(totalGral)}</td></tr>
+    <tr class="muted"><td>Acumulado</td>${acum.map(v => `<td style="text-align:right;white-space:nowrap;">${osFinPeso(v)}</td>`).join('')}<td></td></tr></tbody></table></div>
+    <div class="muted" style="font-size:12px;margin-top:10px;">Mes de cobro estimado = cierre del período (fin de mes, o día 15 en la 1ª quincena) + el plazo de cada obra social. <b>Atendido</b>: sesiones ya marcadas presentes. <b>Agendado</b>: turnos reservados con orden vigente, hasta las sesiones que le quedan a la orden, con el arancel de hoy. <b>Atrasado</b>: ya debería haber entrado y no se registró el cobro.</div>`;
 }
 
 // ----- (v252) Obras sociales · Aranceles: importe por obra social, datos de facturación e importador mensual -----
@@ -20087,14 +20244,19 @@ function cobCambiarTab(tab){
   const esGastos = tab === 'gastos';
   const esCajas = tab === 'cajas';
   const esInforme = tab === 'informe';
-  document.getElementById('cobTabCobros').style.display = (esGastos || esCajas || esInforme) ? 'none' : '';
+  try{ osFinTabSync(); }catch(e){}
+  const esOs = tab === 'os' && osFinOk();
+  document.getElementById('cobTabCobros').style.display = (esGastos || esCajas || esInforme || esOs) ? 'none' : '';
   document.getElementById('cobTabGastos').style.display = esGastos ? '' : 'none';
   document.getElementById('cobTabCajas').style.display = esCajas ? '' : 'none';
   const ti = document.getElementById('cobTabInforme'); if (ti) ti.style.display = esInforme ? '' : 'none';
-  document.getElementById('cobTabBtnCobros').classList.toggle('active', !esGastos && !esCajas && !esInforme);
+  const tos = document.getElementById('cobTabOs'); if (tos) tos.style.display = esOs ? '' : 'none';
+  document.getElementById('cobTabBtnCobros').classList.toggle('active', !esGastos && !esCajas && !esInforme && !esOs);
   document.getElementById('cobTabBtnGastos').classList.toggle('active', esGastos);
   document.getElementById('cobTabBtnCajas').classList.toggle('active', esCajas);
   const bi = document.getElementById('cobTabBtnInforme'); if (bi) bi.classList.toggle('active', esInforme);
+  const bo = document.getElementById('cobTabBtnOs'); if (bo) bo.classList.toggle('active', esOs);
+  if (esOs) osFinAbrir();
   if (esCajas) cajasAbrirTab();
   if (esInforme) infAbrirTab();
   if (esGastos){
