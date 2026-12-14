@@ -1121,6 +1121,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   /* (v256) ajuste de sesión plegado en el popup de asistencia (módulo Servicios) */
   .aj-det{ margin:0 0 8px; } .aj-det summary{ cursor:pointer; list-style:none; text-align:center; padding:10px 12px; border:1px solid var(--border); border-radius:12px; font-weight:700; font-size:14px; color:var(--muted); }
   .aj-det summary::-webkit-details-marker{ display:none; } .aj-det[open] summary{ color:var(--text); border-color:var(--muted); } .aj-det .aj-body{ margin-top:8px; }
+  .caj2-os td{ padding:0 0 8px 18px; border-top:0; } .caj2-os summary{ cursor:pointer; font-size:12.5px; padding:2px 0; } .caj2-os details[open] summary{ margin-bottom:6px; } .caj2-os .caj2-tab{ font-size:12.5px; } .caj2-os .caj2-tab th, .caj2-os .caj2-tab td{ text-align:left; } .caj2-os .caj2-tab th:last-child, .caj2-os .caj2-tab td:last-child{ text-align:right; }
   .modal-box{
     background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
     padding:22px; max-width:340px; width:100%; text-align:center;
@@ -6332,7 +6333,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 258;
+const APP_VERSION = 259;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -15515,23 +15516,27 @@ async function caj2Render(){
     const f = document.getElementById('c2MovFecha'); if (f && !f.value) f.value = dateAIso(new Date());
   }catch(e){ cont.innerHTML = `<div class="card muted">Error cargando las cajas: ${xe(e.message)}</div>`; }
 }
-// (v258) 🏥 detalle de los cobros de obras sociales del mes (coseguro / estampillado), dentro de Finanzas → Cajas. Solo administración, solo con el módulo.
-function caj2OsHtml(){
-  const d = CAJ2.os; if (!d) return '';
-  const f = d.filas || [];
+// (v259) 🏥 los cobros de obras sociales (coseguro / estampillado) se ven DENTRO del "Resumen del mes por caja": debajo de la caja donde entraron, con el detalle plegable. Solo administración, solo con el módulo.
+function caj2OsSub(f, sinCaja){
   const TIPO = { coseguro: 'Coseguro', estampillado: 'Estampillado' };
   const MET = { efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', tarjeta_credito: 'Tarjeta de crédito', tarjeta_debito: 'Tarjeta de débito' };
   const suma = k => f.filter(x => x.tipo === k).reduce((s, x) => s + Number(x.monto || 0), 0);
-  const tot = f.reduce((s, x) => s + Number(x.monto || 0), 0);
+  const partes = ['coseguro', 'estampillado'].filter(k => suma(k) > 0).map(k => `${TIPO[k].toLowerCase()} ${xe(caj2M(suma(k)))}`).join(' · ');
   const fila = x => {
     const ses = x.sesion_fecha ? `${x.servicio ? xe(x.servicio) + ' · ' : ''}${xe(formatearFechaCorta(x.sesion_fecha))}${x.sesion_hora ? ' ' + xe(String(x.sesion_hora).slice(0, 5)) : ''}${x.es_evaluacion ? ' · evaluación' : ''}` : '—';
-    return `<tr><td>${xe(formatearFechaCorta(x.fecha))}</td><td>${xe(x.alumno || '—')}</td><td>${xe(x.obra_social || '—')}</td><td><b>${xe(TIPO[x.tipo] || x.tipo)}</b></td><td>${ses}</td><td>${xe(MET[x.metodo] || x.metodo)}${x.caja ? ' <span class="muted">· ' + xe(x.caja) + '</span>' : ''}</td><td style="text-align:right; font-weight:700;">${xe(caj2M(x.monto))}</td></tr>`;
+    return `<tr><td>${xe(formatearFechaCorta(x.fecha))}</td><td>${xe(x.alumno || '—')}</td><td>${xe(x.obra_social || '—')}</td><td><b>${xe(TIPO[x.tipo] || x.tipo)}</b></td><td>${ses}</td><td>${xe(MET[x.metodo] || x.metodo)}</td><td style="text-align:right; font-weight:700;">${xe(caj2M(x.monto))}</td></tr>`;
   };
-  return `<div class="card"><h2 style="margin-top:0;">🏥 Cobros de obras sociales del mes</h2>
-    <div class="muted" style="font-size:12.5px; margin-bottom:8px;">Es lo que se le cobra al paciente cuando se atiende por obra social: el <b>coseguro</b> y el <b>estampillado</b> (una vez por orden, en su primera sesión). Ya está sumado en las cajas de arriba, en la columna Cobros. Lo que paga la obra social después no entra acá.</div>
-    ${f.length ? `<div class="row" style="gap:14px; flex-wrap:wrap; margin-bottom:8px;"><span><b>Total ${xe(caj2M(tot))}</b></span><span class="muted">Coseguro ${xe(caj2M(suma('coseguro')))}</span><span class="muted">Estampillado ${xe(caj2M(suma('estampillado')))}</span></div>
-    <div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Paciente</th><th>Obra social</th><th>Concepto</th><th>Sesión</th><th>Método · caja</th><th style="text-align:right;">Monto</th></tr>${f.map(fila).join('')}</table></div>`
-      : '<div class="empty">No hay cobros de obras sociales este mes.</div>'}</div>`;
+  return `<tr class="caj2-os"><td colspan="6"><details><summary>🏥 Obras sociales${sinCaja ? ' sin caja asignada' : ''}: ${partes} <span class="muted">· ${sinCaja ? 'no suman en ninguna caja' : 'ya incluido en Cobros'} · ver detalle</span></summary>
+    <div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Paciente</th><th>Obra social</th><th>Concepto</th><th>Sesión</th><th>Método</th><th style="text-align:right;">Monto</th></tr>${f.map(fila).join('')}</table></div></details></td></tr>`;
+}
+function caj2OsFila(c){
+  const d = CAJ2.os; if (!d || !d.filas) return '';
+  const f = d.filas.filter(x => x.caja_id === c.id); return f.length ? caj2OsSub(f, false) : '';
+}
+function caj2OsSinCaja(cajas){
+  const d = CAJ2.os; if (!d || !d.filas) return '';
+  const ids = new Set((cajas || []).map(c => c.id));
+  const f = d.filas.filter(x => !x.caja_id || !ids.has(x.caja_id)); return f.length ? caj2OsSub(f, true) : '';
 }
 function caj2Html(d, movs, sede){
   const mes = `${CAJAS_MESES[CAJAS_MES.m]} ${CAJAS_MES.y}`, multi = sucMulti();
@@ -15561,9 +15566,9 @@ function caj2Html(d, movs, sede){
   }).join('');
   // resumen del mes
   const filaRes = c => { const m = c.mes || {}; const neto = Number(m.ingresos) - Number(m.egresos) + Number(m.mov_entrada) - Number(m.mov_salida);
-    return `<tr><td>${caj2Ico(c.tipo)} ${xe(c.nombre)}${(multi && !sede) ? ' <span class="muted">· ' + xe(c.sucursal_nombre) + '</span>' : ''}</td><td>${xe(caj2M(m.ingresos))}</td><td style="color:var(--danger-text);">${xe(caj2M(m.egresos))}</td><td>${xe(caj2M(m.mov_entrada))}</td><td>${xe(caj2M(m.mov_salida))}</td><td style="font-weight:700;${colSaldo(neto)}">${xe(caj2M(neto))}</td></tr>`; };
-  const resumen = `<div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Caja</th><th>Cobros</th><th>Gastos</th><th>Entra (mov.)</th><th>Sale (mov.)</th><th>Variación</th></tr>${cajas.filter(c => { const m = c.mes || {}; return Number(c.saldo) !== 0 || Number(m.ingresos) || Number(m.egresos) || Number(m.mov_entrada) || Number(m.mov_salida); }).map(filaRes).join('')}</table></div>
-    <div class="muted" style="font-size:12px; margin-top:6px;">Gastos incluye los pagos a profesores. Un movimiento suma en una caja y resta en la otra: el total no cambia.</div>`;
+    return `<tr><td>${caj2Ico(c.tipo)} ${xe(c.nombre)}${(multi && !sede) ? ' <span class="muted">· ' + xe(c.sucursal_nombre) + '</span>' : ''}</td><td>${xe(caj2M(m.ingresos))}</td><td style="color:var(--danger-text);">${xe(caj2M(m.egresos))}</td><td>${xe(caj2M(m.mov_entrada))}</td><td>${xe(caj2M(m.mov_salida))}</td><td style="font-weight:700;${colSaldo(neto)}">${xe(caj2M(neto))}</td></tr>` + caj2OsFila(c); };
+  const resumen = `<div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Caja</th><th>Cobros</th><th>Gastos</th><th>Entra (mov.)</th><th>Sale (mov.)</th><th>Variación</th></tr>${cajas.filter(c => { const m = c.mes || {}; return Number(c.saldo) !== 0 || Number(m.ingresos) || Number(m.egresos) || Number(m.mov_entrada) || Number(m.mov_salida); }).map(filaRes).join('')}${caj2OsSinCaja(cajas)}</table></div>
+    <div class="muted" style="font-size:12px; margin-top:6px;">Gastos incluye los pagos a profesores. Un movimiento suma en una caja y resta en la otra: el total no cambia.${(CAJ2.os && (CAJ2.os.filas || []).length) ? ' Los cobros de obras sociales (coseguro y estampillado) ya están en Cobros: abrí su línea para ver de quién es cada uno.' : ''}</div>`;
   // movimientos del mes (de las cajas a la vista)
   const ids = new Set(cajas.map(c => c.id));
   const lista = movs.filter(x => !sede || ids.has(x.caja_origen_id) || ids.has(x.caja_destino_id));
@@ -15594,7 +15599,6 @@ function caj2Html(d, movs, sede){
       <div class="muted" style="font-size:12px; margin-top:12px;">Tocá una caja para cambiar su nombre, su saldo inicial o desactivarla. Saldo = saldo inicial + cobros − gastos ± movimientos, desde la fecha de corte de cada caja. Cada cobro entra solo a la caja del mismo método en la sede del alumno (si no tiene sede, en la principal).</div>
     </div>
     <div class="card"><h2 style="margin-top:0;">Resumen del mes por caja</h2>${resumen}</div>
-    ${caj2OsHtml()}
     <details class="plegable card"><summary>＋ Agregar caja</summary><div class="plg-body">
       <div class="row">
         ${multi ? `<div class="field" style="min-width:150px;"><label>📍 Sede</label><select id="c2NuevaSede">${sucOpts(defSede)}</select></div>` : ''}
