@@ -6352,7 +6352,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 262;
+const APP_VERSION = 263;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -8089,7 +8089,7 @@ async function cargarInicioProfesor(){
         ? sb(`sala_horarios?select=hora_inicio,hora_fin,cupo&gimnasio_id=eq.${salaGym()}&dia_semana=eq.${dow}&activo=eq.true`).then(r => r.map(x => ({ hora_inicio: x.hora_inicio, hora_fin: x.hora_fin, cupo_por_turno: x.cupo })))
         : sb(`horarios_trabajo?select=profesor_id,hora_inicio,hora_fin,cupo_por_turno&dia_semana=eq.${dow}&activo=eq.true${profId ? '&profesor_id=eq.' + profId : ''}`)),
       sb(`turnos?select=fecha,hora,asistio&fecha=gte.${desde14}&fecha=lte.${domingo}&estado=neq.cancelado${pf}&limit=3000`),
-      sb(`turnos?select=alumno_id,fecha,alumnos(nombre,tipo_alumno_id)&rutina_dia_id=is.null&fecha=gte.${hoy}&fecha=lte.${ipSumarDias(hoy, 7)}&estado=neq.cancelado${pf}&limit=300`),
+      sb(`turnos?select=alumno_id,fecha,alumnos(nombre,tipo_alumno_id)&rutina_dia_id=is.null&fecha=gte.${hoy}&fecha=lte.${ipSumarDias(hoy, 7)}&estado=neq.cancelado${srvOn() ? '&servicio_id=is.null' : ''}${pf}&limit=300`),   // (v263) los turnos de un servicio (Quiropraxia, Kinesiología…) no llevan rutina: no cuentan como "sin rutina"
     ]);
     const [wMap, prog, rotFin, recs, bajas] = await Promise.all([ cargarWellnessDelDia(hoy, tHoy), cargarProgresoTurnos(tHoy), cargarRotativasPorTerminar(hoy), cargarRecordsRecientes(hoy), cargarBajasPeso() ]);
     WELLNESS_DIA = wMap;   // (v117) el popup del turno lee WELLNESS_DIA: sin esto, abierto desde Inicio decía "todavía no completó el Wellness" aunque lo hubiera completado
