@@ -6353,7 +6353,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 265;
+const APP_VERSION = 266;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12426,6 +12426,112 @@ function osBanner(){
 }
 function osFechaCsv(iso){ if (!iso) return ''; const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${d}/${m}/${y}`; }
 
+// ----- (v266) Titulares de facturación: cada dueño factura lo suyo y ve solo lo suyo -----
+// SQL: v266-os-titulares.sql. Si el gimnasio no carga titulares, todo queda como antes. El filtro por dueño lo aplica el servidor.
+const TIT = { lista: null, ok: null, err: '', ords: {}, ed: null, nuevo: { nombre: '', perfil: '' }, cuentas: null, masivo: '' };
+function titActivos(){ return (TIT.lista || []).filter(t => t.activo); }
+function titHay(){ return TIT.ok === true && titActivos().length > 0; }
+function titMio(){ return (TIT.lista || []).find(t => t.mio) || null; }
+async function titCargar(){
+  if (!osOn() || !osRolOk()) return null;
+  try{ TIT.lista = await sb('rpc/os_titulares_listar', { method: 'POST', body: '{}' }) || []; TIT.ok = true; TIT.err = ''; }
+  catch(e){ TIT.lista = null; TIT.ok = osSinSql(e) ? false : null; TIT.err = extraerMensajeError(e); }
+  return TIT.lista;
+}
+async function titCuentasCargar(){
+  if (TIT.cuentas || !GIMNASIO_ACTUAL) return;
+  try{ TIT.cuentas = await sb(`perfiles?select=id,nombre,email&gimnasio_id=eq.${GIMNASIO_ACTUAL.id}&rol=eq.admin&sucursal_id=is.null&order=nombre`) || []; }
+  catch(e){ TIT.cuentas = (PROFESORES_CACHE || []).filter(p => p.perfil_id && p.perfiles && p.perfiles.rol === 'admin').map(p => ({ id: p.perfil_id, nombre: p.nombre, email: '' })); }
+}
+async function titOrdenesCargar(aluId){
+  TIT.ords = {};
+  if (!titHay()) return;
+  try{ (await sb('rpc/os_orden_titulares', { method: 'POST', body: JSON.stringify({ p_alumno: aluId }) }) || []).forEach(r => { TIT.ords[r.orden_id] = r; }); }catch(e){}
+}
+function titOpciones(sel, conVacio){
+  return (conVacio ? '<option value="">— Sin titular —</option>' : '') + (TIT.lista || []).filter(t => t.activo || t.id === sel).map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${xe(t.nombre)}${t.activo ? '' : ' (desactivado)'}</option>`).join('');
+}
+function titDefecto(){
+  // igual que la base: la orden nueva arranca con el titular de la última orden del paciente
+  const L = [...(OS.ords || [])].sort((a, b) => String(b.creado_en || '').localeCompare(String(a.creado_en || '')));
+  for (const o of L){ const r = TIT.ords[o.id]; if (r && r.titular_id && (TIT.lista || []).some(t => t.id === r.titular_id && t.activo)) return r.titular_id; }
+  return '';
+}
+function titFormHtml(f){
+  if (!titHay()) return '';
+  return `<div class="field" style="margin-top:10px;"><label>Titular de facturación (quién factura esta orden)</label><select onchange="osSet('titular', this.value)">${titOpciones(f.titular, true)}</select></div>`;
+}
+function titOrdenHtml(o){
+  if (!titHay()) return '';
+  const r = TIT.ords[o.id];
+  return r && r.titular ? `<div class="os-l">Factura: <b>${xe(r.titular)}</b></div>` : '<div class="os-l"><span style="color:var(--warn-text,#e6a23c);">⚠️ Sin titular de facturación</span></div>';
+}
+function titCuentasOpc(sel, propioId){
+  const usadas = new Set((TIT.lista || []).filter(t => t.perfil_id && t.id !== propioId).map(t => t.perfil_id));
+  return '<option value="">— Sin cuenta vinculada —</option>' + (TIT.cuentas || []).filter(c => c.id !== (PERFIL_ACTUAL && PERFIL_ACTUAL.id) && !usadas.has(c.id))
+    .map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${xe(c.nombre || c.email || 'Administrador')}</option>`).join('');
+}
+function titFilaHtml(t){
+  if (TIT.ed && TIT.ed.id === t.id) return `<div class="os-obra"><input style="flex:1;min-width:140px;" maxlength="80" value="${xe(TIT.ed.nombre)}" oninput="TIT.ed.nombre=this.value"><select onchange="TIT.ed.perfil=this.value">${titCuentasOpc(TIT.ed.perfil, t.id)}</select><button type="button" onclick="titEditarGuardar()">Guardar</button><button type="button" class="ghost" onclick="TIT.ed=null;hsPintar()">Cancelar</button></div>`;
+  return `<div class="os-obra"><span class="nm" style="${t.activo ? '' : 'opacity:.55;'}">${xe(t.nombre)}${t.activo ? '' : ' <span class="muted">(desactivado)</span>'}</span><span class="muted" style="font-size:12.5px;">${t.perfil_nombre ? '🔗 ' + xe(t.perfil_nombre) : 'sin cuenta vinculada'}</span>
+    <button type="button" class="ghost" onclick="titEditar('${t.id}')">✏️ Editar</button><button type="button" class="ghost" onclick="titActivo('${t.id}', ${t.activo ? 'false' : 'true'})">${t.activo ? 'Desactivar' : 'Activar'}</button></div>`;
+}
+function osTitHtml(){
+  if (!osGimVer() || TIT.ok === false) return '';
+  if (!TIT.lista) return TIT.err ? `<div class="card"><div class="rpx-ban">${xe(TIT.err)}</div></div>` : '<div class="card muted">Cargando titulares…</div>';
+  const mio = titMio(), cab = '<h3 style="margin:0 0 4px;">Titulares de facturación</h3>';
+  if (mio) return `<div class="card">${cab}<div class="muted" style="font-size:12.5px;">Tu cuenta factura como <b>${xe(mio.nombre)}</b>: en Finanzas ves y presentás solo lo tuyo.</div></div>`;
+  const L = TIT.lista, sinTit = L.length ? Number(L[0].ordenes_sin_titular || 0) : 0, act = titActivos();
+  const masivo = (sinTit > 0 && act.length) ? `<div class="rpx-ban" style="margin-top:10px;">${sinTit} ${sinTit === 1 ? 'orden' : 'órdenes'} sin titular. <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap;"><select onchange="TIT.masivo=this.value"><option value="">Asignar todas a…</option>${titOpciones(TIT.masivo, false)}</select><button type="button" class="secondary" onclick="titMasivo()">Asignar</button></div></div>` : '';
+  return `<div class="card">${cab}
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px;">Quién factura a las obras sociales (por ejemplo, cada dueño). Se elige en la orden del paciente, no depende de quién atiende. Un administrador general <b>vinculado</b> a un titular ve y presenta solo lo suyo; tu cuenta, sin vincular, ve todo. El coseguro y el estampillado entran a la caja del gimnasio.</div>
+    ${L.length ? L.map(titFilaHtml).join('') : '<div class="muted">Todavía no cargaste ninguno. Sin titulares todo funciona como antes.</div>'}
+    <div class="row" style="gap:8px;align-items:flex-end;margin:10px 0 6px;flex-wrap:wrap;"><div class="field" style="flex:1;min-width:160px;"><label>Nuevo titular</label><input maxlength="80" placeholder="Ej: Dr. Pérez" value="${xe(TIT.nuevo.nombre)}" oninput="TIT.nuevo.nombre=this.value"></div>
+      <div class="field" style="flex:1;min-width:180px;"><label>Cuenta que lo ve (opcional)</label><select onchange="TIT.nuevo.perfil=this.value">${titCuentasOpc(TIT.nuevo.perfil, null)}</select></div>
+      <button type="button" onclick="titNuevoGuardar()">Agregar</button></div>
+    ${masivo}</div>`;
+}
+async function titRpc(args, ok){
+  try{ await sb('rpc/os_titular_guardar', { method: 'POST', body: JSON.stringify(args) }); await titCargar(); if (ok) toast(ok); return true; }
+  catch(e){ toast(extraerMensajeError(e), true); return false; }
+}
+async function titNuevoGuardar(){
+  const n = TIT.nuevo; if (!String(n.nombre || '').trim()){ toast('Escribí el nombre del titular.', true); return; }
+  if (await titRpc({ p_id: null, p_nombre: n.nombre, p_perfil: n.perfil || null, p_activo: true }, 'Titular agregado ✓')) TIT.nuevo = { nombre: '', perfil: '' };
+  hsPintar();
+}
+async function titEditar(id){ const t = (TIT.lista || []).find(x => x.id === id); if (!t) return; await titCuentasCargar(); TIT.ed = { id: t.id, nombre: t.nombre, perfil: t.perfil_id || '' }; hsPintar(); }
+async function titEditarGuardar(){
+  const e = TIT.ed; if (!e) return; const t = (TIT.lista || []).find(x => x.id === e.id);
+  if (await titRpc({ p_id: e.id, p_nombre: e.nombre, p_perfil: e.perfil || null, p_activo: t ? t.activo : true }, 'Guardado ✓')) TIT.ed = null;
+  hsPintar();
+}
+async function titActivo(id, on){
+  const t = (TIT.lista || []).find(x => x.id === id); if (!t) return;
+  await titRpc({ p_id: id, p_nombre: t.nombre, p_perfil: t.perfil_id || null, p_activo: on }, on ? 'Activado ✓' : 'Desactivado'); hsPintar();
+}
+async function titMasivo(){
+  const id = TIT.masivo; if (!id){ toast('Elegí a quién asignar.', true); return; }
+  const t = (TIT.lista || []).find(x => x.id === id); const n = TIT.lista && TIT.lista[0] ? Number(TIT.lista[0].ordenes_sin_titular || 0) : 0;
+  if (!confirm(`¿Asignar a ${t ? t.nombre : 'ese titular'} las ${n} órdenes que hoy no tienen titular? Después se puede cambiar orden por orden.`)) return;
+  try{ const j = await sb('rpc/os_orden_titular_masivo', { method: 'POST', body: JSON.stringify({ p_titular: id }) }); TIT.masivo = ''; await titCargar(); toast(`Asignadas ${j.ordenes} órdenes ✓`); }
+  catch(e){ toast(extraerMensajeError(e), true); }
+  hsPintar();
+}
+async function titIngAsignar(id, v){
+  try{ await sb('rpc/os_ingreso_titular', { method: 'POST', body: JSON.stringify({ p_id: id, p_titular: v || null }) });
+    if (CAJ2 && CAJ2.os && CAJ2.os.filas){ const f = CAJ2.os.filas.find(x => x.id === id); if (f){ f.titular_id = v || null; f.titular = v ? ((TIT.lista || []).find(t => t.id === v) || {}).nombre || null : null; } }
+    toast(v ? 'Asignado ✓' : 'Quedó como del gimnasio ✓'); }
+  catch(e){ toast(extraerMensajeError(e), true); }
+}
+function titIngCelda(x){
+  if (!titHay()) return '';
+  const puede = srvEsAdmin(), mio = titMio();
+  if (!puede || (mio && x.titular_id && x.titular_id !== mio.id)) return `<td>${xe(x.titular || 'Gimnasio')}</td>`;
+  const opts = mio ? [mio] : titActivos();
+  return `<td><select onchange="titIngAsignar('${x.id}', this.value)"><option value="">Gimnasio</option>${opts.map(t => `<option value="${t.id}" ${t.id === x.titular_id ? 'selected' : ''}>${xe(t.nombre)}</option>`).join('')}</select></td>`;
+}
+
 // ----- ficha del paciente → Cobertura -----
 async function osFichaCargar(a, tok){
   const body = () => (tok === FICHA_TOK) ? document.getElementById('fichaTabBody') : null;
@@ -12435,6 +12541,7 @@ async function osFichaCargar(a, tok){
   try{ OS.ords = await sb('rpc/os_ordenes', { method: 'POST', body: JSON.stringify({ p_alumno: a.id }) }) || []; }
   catch(e){ const b = body(); if (b) b.innerHTML = `<div class="rpx-ban">${xe(extraerMensajeError(e))}</div>`; return; }
   OS.cob = await osCobLeer(a.id);   // (v235)
+  await titCargar(); await titOrdenesCargar(a.id);   // (v266)
   if (body()) osFichaPintar();
 }
 function osFichaVivo(){ return !!(FICHA_ALU && FICHA_ALU.tab === 'cob' && FICHA_ALU.id === OS.aluId && document.getElementById('fichaTabBody')); }
@@ -12501,7 +12608,7 @@ function osOrdenHtml(o){
   const vig = (o.desde || o.hasta) ? `Vigencia: <b>${o.desde ? xe(osFechaCsv(o.desde)) : '—'}</b> al <b>${o.hasta ? xe(osFechaCsv(o.hasta)) : '—'}</b>` : '';
   const acc = osPuedeEscribir() ? `<div class="x-btns" style="margin:8px 0 0;"><button type="button" class="ghost" onclick="osEditar('${o.id}')">✏️ Editar</button><button type="button" class="ghost" onclick="osBorrar('${o.id}')">🗑 Borrar</button></div>` : '';
   return `<div class="os-ord"><div class="os-h"><b>🏥 ${xe(o.obra_social)}${o.obra_activa === false ? ' <span class="muted">(desactivada)</span>' : ''}</b>${est}</div>
-    ${ln ? `<div class="os-l">${ln}</div>` : ''}${vig ? `<div class="os-l">${vig}</div>` : ''}${ses}${o.nota ? `<div class="os-l muted">${xe(o.nota)}</div>` : ''}${acc}</div>`;
+    ${ln ? `<div class="os-l">${ln}</div>` : ''}${vig ? `<div class="os-l">${vig}</div>` : ''}${titOrdenHtml(o)}${ses}${o.nota ? `<div class="os-l muted">${xe(o.nota)}</div>` : ''}${acc}</div>`;
 }
 function osCobResumenHtml(){
   const c = OS.cob; if (!c || c.sinSql || c.aluId !== OS.aluId) return '';
@@ -12512,12 +12619,12 @@ function osCobResumenHtml(){
 function osNueva(){
   // (v235) la orden arranca con la obra social y el plan del paciente (ficha → Datos); si todavía no los tiene, con los de su última orden. Lo demás se carga en cada orden.
   const u = (OS.ords && OS.ords[0]) || null, c = (OS.cob && OS.cob.aluId === OS.aluId && OS.cob.obra) ? OS.cob : null;
-  OS.f = { id: null, obra: c ? c.obra : (u ? u.obra_social_id : ''), plan: c ? (c.plan || '') : (u ? (u.plan || '') : ''), afiliado: '', medico: '', autorizacion: '', sesiones: '', desde: '', hasta: '', nota: '' };
+  OS.f = { id: null, obra: c ? c.obra : (u ? u.obra_social_id : ''), plan: c ? (c.plan || '') : (u ? (u.plan || '') : ''), afiliado: '', medico: '', autorizacion: '', sesiones: '', desde: '', hasta: '', nota: '', titular: titDefecto(), titular0: titDefecto() };
   osFichaPintar();
 }
 function osEditar(id){
   const o = (OS.ords || []).find(x => x.id === id); if (!o) return;
-  OS.f = { id: o.id, obra: o.obra_social_id, plan: o.plan || '', afiliado: o.afiliado || '', medico: o.medico || '', autorizacion: o.autorizacion || '', sesiones: o.sesiones || '', desde: o.desde || '', hasta: o.hasta || '', nota: o.nota || '' };
+  OS.f = { id: o.id, obra: o.obra_social_id, plan: o.plan || '', afiliado: o.afiliado || '', medico: o.medico || '', autorizacion: o.autorizacion || '', sesiones: o.sesiones || '', desde: o.desde || '', hasta: o.hasta || '', nota: o.nota || '', titular: (TIT.ords[o.id] && TIT.ords[o.id].titular_id) || '', titular0: (TIT.ords[o.id] && TIT.ords[o.id].titular_id) || '' };
   osFichaPintar();
 }
 function osCancelar(){ OS.f = null; osFichaPintar(); }
@@ -12532,7 +12639,7 @@ function osFormHtml(){
       ${inp('autorizacion', 'N° de autorización', 'text', 'maxlength="40"')}${inp('sesiones', 'Sesiones de la orden', 'number', 'min="1" max="200" inputmode="numeric"')}
       ${inp('desde', 'Vigente desde', 'date')}${inp('hasta', 'Vigente hasta', 'date')}
     </div>
-    <div class="field" style="margin-top:10px;"><label>Nota (opcional)</label><input type="text" maxlength="300" value="${xe(f.nota)}" oninput="osSet('nota', this.value)"></div>
+    ${titFormHtml(f)}<div class="field" style="margin-top:10px;"><label>Nota (opcional)</label><input type="text" maxlength="300" value="${xe(f.nota)}" oninput="osSet('nota', this.value)"></div>
     <div class="x-btns" style="margin-top:10px;"><button type="button" onclick="osGuardar()" ${OS.busy ? 'disabled' : ''}>Guardar</button><button type="button" class="ghost" onclick="osCancelar()">Cancelar</button></div></div>`;
 }
 async function osGuardar(){
@@ -12543,10 +12650,11 @@ async function osGuardar(){
   if (f.desde && f.hasta && f.hasta < f.desde){ toast('La vigencia termina antes de empezar.', true); return; }
   OS.busy = true; osFichaPintar();
   try{
-    await sb('rpc/os_orden_guardar', { method: 'POST', body: JSON.stringify({ p_id: f.id, p_alumno: OS.aluId, p_obra: f.obra, p_plan: f.plan || null, p_afiliado: f.afiliado || null, p_medico: f.medico || null,
+    const rg = await sb('rpc/os_orden_guardar', { method: 'POST', body: JSON.stringify({ p_id: f.id, p_alumno: OS.aluId, p_obra: f.obra, p_plan: f.plan || null, p_afiliado: f.afiliado || null, p_medico: f.medico || null,
       p_autorizacion: f.autorizacion || null, p_sesiones: ses, p_desde: f.desde || null, p_hasta: f.hasta || null, p_nota: f.nota || null }) });
+    if (titHay() && rg && rg.id && (f.titular || '') !== (f.titular0 || '')){ try{ await sb('rpc/os_orden_titular', { method: 'POST', body: JSON.stringify({ p_orden: rg.id, p_titular: f.titular || null }) }); }catch(e2){ toast(extraerMensajeError(e2), true); } }   // (v266)
     OS.f = null; OS.ords = await sb('rpc/os_ordenes', { method: 'POST', body: JSON.stringify({ p_alumno: OS.aluId }) }) || [];
-    toast('Orden guardada ✓');
+    await titOrdenesCargar(OS.aluId); toast('Orden guardada ✓');
   }catch(e){ toast(extraerMensajeError(e), true); }
   OS.busy = false; osFichaPintar();
 }
@@ -12575,7 +12683,7 @@ async function osGimEntrar(){
   if (!OS.exp.desde){ const d = new Date(); OS.exp.desde = fechaLocalISO(new Date(d.getFullYear(), d.getMonth(), 1)); OS.exp.hasta = fechaLocalISO(d); }
   osGimPintar();
   try{ osArCargar(); }catch(e){}   // (v252)
-  await osCfgCargar(); osGimPintar();
+  await Promise.all([osCfgCargar(), titCargar(), titCuentasCargar()]); osGimPintar();   // (v266)
 }
 function osTabHtml(){
   if (!OS.cfg) return OS.ok === null && !OS.err ? '<div class="card muted">Cargando…</div>' : `<div class="card">${osBanner()}</div>`;
@@ -12589,7 +12697,7 @@ function osTabHtml(){
       <div class="row" style="gap:8px;align-items:flex-end;margin-bottom:6px;"><div class="field" style="flex:1;min-width:180px;"><label>Nueva obra social</label><input id="osNuevaObra" maxlength="80" placeholder="Ej: OSDE" value="${xe(OS.nuevaObra)}" oninput="OS.nuevaObra=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();osObraAgregar();}"></div><button type="button" onclick="osObraAgregar()">Agregar</button></div>
       ${(OS.cfg.obras || []).length ? OS.cfg.obras.map(osObraFila).join('') : '<div class="muted">Todavía no cargaste ninguna.</div>'}</div>`
     : `<div class="card muted" style="font-size:13px;">Los datos que se piden y la lista de obras sociales los define el administrador general.</div>`;
-  return campos + osExpHtml();
+  return campos + osTitHtml() + osExpHtml();
 }
 function osObraFila(o){
   if (OS.edObra && OS.edObra.id === o.id) return `<div class="os-obra"><input style="flex:1;min-width:140px;" maxlength="80" value="${xe(OS.edObra.nombre)}" oninput="OS.edObra.nombre=this.value"><button type="button" onclick="osObraRenombrar()">Guardar</button><button type="button" class="ghost" onclick="OS.edObra=null;hsPintar()">Cancelar</button></div>`;
@@ -12654,6 +12762,7 @@ function osCsvArmar(filas, campos){
   const has = k => (campos || []).includes(k);
   const cols = [['Fecha', f => osFechaCsv(f.fecha)], ['Hora', f => f.hora], ['Sede', f => f.sede], ['Servicio', f => f.servicio], ['Profesional', f => f.profesional],
     ['Paciente', f => f.paciente], ['DNI', f => f.dni], ['Obra social', f => f.obra_social || 'Particular']];
+  if (filas.some(f => f.titular)) cols.push(['Titular', f => f.titular]);   // (v266)
   if (has('plan')) cols.push(['Plan', f => f.plan]);
   if (has('afiliado')) cols.push(['N° afiliado', f => f.afiliado]);
   if (has('medico')) cols.push(['Médico', f => f.medico]);
@@ -12672,21 +12781,33 @@ function osExpDescargar(){
 
 // ----- (v260) Obras sociales · Finanzas: "A facturar" (presentación por obra social) y "Cuándo entra" (proyección de cobro) -----
 // SQL: v260-os-facturar.sql. Solo administrador general. NO mueve plata de caja: marcar cobrada y conciliar con la liquidación del Colegio es la fase siguiente.
-const OSF = { vista: 'facturar', res: null, proy: null, ok: null, err: '', cargando: false, det: {}, abierto: null, pf: null, agendado: true, meses: 6, ultimo: '' };
+const OSF = { vista: 'facturar', res: null, proy: null, ok: null, err: '', cargando: false, det: {}, abierto: null, pf: null, agendado: true, meses: 6, ultimo: '', ft: '' };
 function osFinOk(){ return !!(osOn() && srvEsAdmin()); }
 function osFinTabSync(){ const b = document.getElementById('cobTabBtnOs'); if (b) b.style.display = osFinOk() ? '' : 'none'; }
 function osFinAbrir(){ osFinTabSync(); osFinCargar(); }
 function osFinPeso(n){ return formatearMonto(n); }
 function osFinMes(iso, corto){ if (!iso) return ''; const [y, m] = String(iso).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('es-AR', corto ? { month: 'short', year: '2-digit' } : { month: 'long', year: 'numeric' }); }
 function osFinPer(periodo, q){ const m = osFinMes(periodo); return m.charAt(0).toUpperCase() + m.slice(1) + (q ? (q === 1 ? ' · 1ª quincena' : ' · 2ª quincena') : ''); }
-function osFinKey(o, p, q){ return o + '|' + String(p).slice(0, 10) + '|' + (q || 0); }
+function osFinFt(){ return OSF.ft && OSF.ft !== 'null' ? OSF.ft : null; }
+function osFinTitSel(){
+  if (!titHay()) return '';
+  const mio = titMio();
+  if (mio) return `<div class="muted" style="margin-bottom:10px;">👤 Facturás como <b>${xe(mio.nombre)}</b>: ves y presentás solo lo tuyo.</div>`;
+  return `<div class="row" style="gap:8px;align-items:center;margin-bottom:10px;"><label style="text-transform:none;letter-spacing:0;color:var(--text);font-size:13px;">Titular <select onchange="osFinTit(this.value)"><option value="">Todos</option>${titOpciones(OSF.ft, false)}${OSF.vista === 'facturar' ? `<option value="null" ${OSF.ft === 'null' ? 'selected' : ''}>Sin titular</option>` : ''}</select></label></div>`;
+}
+async function osFinTit(v){ OSF.ft = v || ''; OSF.cargando = false; await osFinCargar(); }
+function osFinTitChip(g){
+  if (g.titular) return ` <span class="pill" style="margin-left:4px;">👤 ${xe(g.titular)}</span>`;
+  return titHay() ? ' <span class="pill" style="margin-left:4px;color:var(--warn-text,#e6a23c);">⚠️ Sin titular</span>' : '';
+}
+function osFinKey(o, p, q, t){ return o + '|' + String(p).slice(0, 10) + '|' + (q || 0) + '|' + (t || ''); }
 async function osFinCargar(){
   if (!osFinOk() || OSF.cargando) return;
   OSF.cargando = true; OSF.err = ''; osFinPintar();
   try{
     const [r, p] = await Promise.all([
       sb('rpc/os_facturar_resumen', { method: 'POST', body: JSON.stringify({ p_desde: null }) }),
-      sb('rpc/os_proyeccion', { method: 'POST', body: JSON.stringify({ p_meses: OSF.meses }) })]);
+      sb('rpc/os_proyeccion', { method: 'POST', body: JSON.stringify({ p_meses: OSF.meses, p_titular: osFinFt() || undefined }) }), titCargar()]);   // (v266)
     OSF.res = r || []; OSF.proy = p; OSF.ok = true; OSF.det = {};
   }catch(e){ OSF.res = null; OSF.proy = null; OSF.ok = osSinSql(e) ? false : null; OSF.err = extraerMensajeError(e); }
   OSF.cargando = false; osFinPintar();
@@ -12705,6 +12826,7 @@ function osFinPintar(){
   const chip = (v, t) => `<span class="chip-toggle ${OSF.vista === v ? 'active' : ''}" onclick="osFinVista('${v}')" style="cursor:pointer;">${t}</span>`;
   el.innerHTML = `<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">${chip('facturar', '📋 A facturar')}${chip('proyeccion', '📅 Cuándo entra')}
     <button type="button" onclick="osFinCargar()" style="margin-left:auto;">↻ Actualizar</button></div>
+    ${osFinTitSel()}
     ${OSF.ultimo ? `<div class="rpx-ban" style="margin-bottom:10px;">✅ ${xe(OSF.ultimo)}</div>` : ''}${cuerpo}</div>`;
 }
 // ---- A facturar ----
@@ -12713,7 +12835,7 @@ function osFinChips(g){
   return [c(g.pendientes, 'pendientes', 'var(--accent)'), c(g.presentadas, 'presentadas'), c(g.cobradas, 'cobradas', 'var(--ok,#4caf50)'), c(g.debitadas, 'debitadas', 'var(--bad,#e57373)')].filter(Boolean).join(' ');
 }
 function osFinFacturarHtml(){
-  const R = OSF.res || [];
+  const R = (OSF.res || []).filter(g => !OSF.ft || (OSF.ft === 'null' ? !g.titular_id : g.titular_id === OSF.ft));
   if (!R.length) return '<div class="muted">Todavía no hay prestaciones. Se generan solas cuando se marca la asistencia de un paciente con obra social y orden vigente.</div>';
   const pend = R.reduce((s, g) => s + Number(g.importe_pendiente || 0), 0), sin = R.reduce((s, g) => s + Number(g.sin_arancel || 0), 0);
   const kpi = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -12721,19 +12843,19 @@ function osFinFacturarHtml(){
     ${sin ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sin arancel (no suman)</div><div style="font-size:20px;font-weight:700;color:var(--bad,#e57373);">${sin}</div></div>` : ''}</div>`;
   let ult = '', h = '';
   for (const g of R){
-    const per = osFinPer(g.periodo, g.quincena), key = osFinKey(g.obra_social_id, g.periodo, g.quincena);
+    const per = osFinPer(g.periodo, g.quincena), key = osFinKey(g.obra_social_id, g.periodo, g.quincena, g.titular_id), tid = g.titular_id ? `'${g.titular_id}'` : 'null';
     if (per !== ult){ h += `<div style="font-weight:700;margin:14px 0 6px;">${xe(per)}</div>`; ult = per; }
     const abierto = OSF.abierto === key;
     h += `<div class="os-ord" style="margin-bottom:8px;">
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
-        <div style="flex:1;min-width:190px;"><b>${xe(g.nombre)}</b> <span class="muted" style="font-size:12px;">· ${g.presentacion === 'quincenal' ? 'quincenal' : 'mensual'}</span><div style="margin-top:4px;">${osFinChips(g)}</div></div>
+        <div style="flex:1;min-width:190px;"><b>${xe(g.nombre)}</b> <span class="muted" style="font-size:12px;">· ${g.presentacion === 'quincenal' ? 'quincenal' : 'mensual'}</span>${osFinTitChip(g)}<div style="margin-top:4px;">${osFinChips(g)}</div></div>
         <div style="text-align:right;"><div style="font-weight:700;">${osFinPeso(g.importe)}</div><div class="muted" style="font-size:12px;">Cierra ${xe(formatearFechaCorta(g.cierre))} · entra ~${xe(formatearFechaCorta(g.cobro_estimado))}</div></div>
       </div>
       ${(g.facturas || []).length ? `<div class="muted" style="font-size:12.5px;margin-top:6px;">${g.facturas.map(f => `🧾 Factura ${xe(f.nro_factura || 's/n')} · ${f.cantidad} prest. · ${osFinPeso(f.total)} · ${xe(formatearFechaCorta(f.fecha))} <a href="#" onclick="osFinDeshacer('${f.id}');return false;" style="margin-left:4px;">deshacer</a>`).join('<br>')}</div>` : ''}
-      ${g.sin_arancel ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_arancel} prestación(es) sin arancel. <a href="#" onclick="osFinCompletar('${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'});return false;"><b>Completar importes</b></a> (si ya cargaste el arancel de esta obra social) o cargalo en Mi gimnasio.</div>` : ''}
+      ${g.sin_arancel ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_arancel} prestación(es) sin arancel. <a href="#" onclick="osFinCompletar('${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid});return false;"><b>Completar importes</b></a> (si ya cargaste el arancel de esta obra social) o cargalo en Mi gimnasio.</div>` : ''}
       <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;">
-        <button type="button" onclick="osFinPlanilla('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'})">${abierto ? 'Ocultar planilla' : 'Ver planilla'}</button>
-        ${g.pendientes && !g.sin_arancel ? `<button type="button" onclick="osFinPresAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},'${xe(g.cierre)}')">📤 Presentar ${g.pendientes}</button>` : ''}
+        <button type="button" onclick="osFinPlanilla('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid})">${abierto ? 'Ocultar planilla' : 'Ver planilla'}</button>
+        ${g.pendientes && !g.sin_arancel ? ((!g.titular_id && titHay()) ? '<span class="muted" style="font-size:12.5px;">Asignale titular a las órdenes de estos pacientes para poder presentar.</span>' : `<button type="button" onclick="osFinPresAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},'${xe(g.cierre)}',${tid})">📤 Presentar ${g.pendientes}</button>`) : ''}
       </div>
       ${OSF.pf && OSF.pf.key === key ? osFinPresHtml() : ''}
       ${abierto ? `<div id="osFinPl">${osFinPlanillaHtml(key, g)}</div>` : ''}
@@ -12750,14 +12872,14 @@ function osFinPresHtml(){
     ${P.aviso ? `<div class="rpx-ban" style="margin-top:8px;">${xe(P.aviso)}</div>` : ''}
     <div class="row" style="gap:8px;margin-top:8px;"><button type="button" onclick="osFinPresConfirmar()" ${P.busy ? 'disabled' : ''}>${P.aviso ? 'Sí, presentar igual' : 'Confirmar presentación'}</button><button type="button" onclick="OSF.pf=null;osFinPintar()">Cancelar</button></div></div>`;
 }
-function osFinPresAbrir(key, obra, periodo, q, cierre){
+function osFinPresAbrir(key, obra, periodo, q, cierre, titular){
   const hoy = dateAIso(new Date());
-  OSF.pf = { key, obra, periodo, q, nro: '', fecha: hoy, nota: '', aviso: '', busy: false }; osFinPintar();
+  OSF.pf = { key, obra, periodo, q, titular: titular || null, nro: '', fecha: hoy, nota: '', aviso: '', busy: false }; osFinPintar();
 }
 async function osFinPresConfirmar(forzar){
   const P = OSF.pf; if (!P || P.busy) return; P.busy = true;
   try{
-    const j = await sb('rpc/os_presentar', { method: 'POST', body: JSON.stringify({ p_obra: P.obra, p_periodo: P.periodo, p_quincena: P.q, p_factura: P.nro || null, p_fecha: P.fecha || null, p_forzar: !!(forzar || P.aviso), p_nota: P.nota || null }) });
+    const j = await sb('rpc/os_presentar', { method: 'POST', body: JSON.stringify({ p_obra: P.obra, p_periodo: P.periodo, p_quincena: P.q, p_factura: P.nro || null, p_fecha: P.fecha || null, p_forzar: !!(forzar || P.aviso), p_nota: P.nota || null, p_titular: P.titular || undefined }) });
     if (j && j.ok === false && j.motivo === 'periodo_abierto'){ P.aviso = `El período todavía no cerró (cierra el ${formatearFechaCorta(j.cierre)}) y pueden entrar más sesiones. ¿Presentar igual lo que hay hasta hoy?`; P.busy = false; osFinPintar(); return; }
     OSF.ultimo = `Presentadas ${j.cantidad} prestaciones por ${osFinPeso(j.total)}.`; OSF.pf = null; toast('Presentación registrada ✓'); await osFinCargar();
   }catch(e){ P.busy = false; toast(extraerMensajeError(e), true); osFinPintar(); }
@@ -12767,16 +12889,16 @@ async function osFinDeshacer(id){
   try{ const j = await sb('rpc/os_presentacion_deshacer', { method: 'POST', body: JSON.stringify({ p_id: id }) }); OSF.ultimo = `Se devolvieron ${j.devueltas} prestaciones a pendientes.`; await osFinCargar(); }
   catch(e){ toast(extraerMensajeError(e), true); }
 }
-async function osFinCompletar(obra, periodo, q){
-  try{ const j = await sb('rpc/os_completar_importes', { method: 'POST', body: JSON.stringify({ p_obra: obra, p_periodo: periodo, p_quincena: q }) });
+async function osFinCompletar(obra, periodo, q, titular){
+  try{ const j = await sb('rpc/os_completar_importes', { method: 'POST', body: JSON.stringify({ p_obra: obra, p_periodo: periodo, p_quincena: q, p_titular: titular || undefined }) });
     OSF.ultimo = j.actualizadas ? `Se completaron ${j.actualizadas} importes.${j.sin_arancel ? ' Quedan ' + j.sin_arancel + ' sin arancel vigente para esa fecha.' : ''}` : 'No hay arancel vigente para esas fechas: cargalo primero en Mi gimnasio → Aranceles.';
     await osFinCargar(); }catch(e){ toast(extraerMensajeError(e), true); }
 }
-async function osFinPlanilla(key, obra, periodo, q){
+async function osFinPlanilla(key, obra, periodo, q, titular){
   if (OSF.abierto === key){ OSF.abierto = null; osFinPintar(); return; }
   OSF.abierto = key;
   if (!OSF.det[key]){
-    try{ OSF.det[key] = await sb('rpc/os_facturar_detalle', { method: 'POST', body: JSON.stringify({ p_obra: obra, p_periodo: periodo, p_quincena: q }) }); }
+    try{ OSF.det[key] = await sb('rpc/os_facturar_detalle', { method: 'POST', body: JSON.stringify({ p_obra: obra, p_periodo: periodo, p_quincena: q, p_titular: titular || undefined }) }); }
     catch(e){ OSF.abierto = null; toast(extraerMensajeError(e), true); }
   }
   osFinPintar();
@@ -12792,7 +12914,7 @@ function osFinPlanillaHtml(key, g){
 }
 function osFinCsv(key){
   const F = OSF.det[key] || []; if (!F.length) return;
-  const g = (OSF.res || []).find(x => osFinKey(x.obra_social_id, x.periodo, x.quincena) === key) || {};
+  const g = (OSF.res || []).find(x => osFinKey(x.obra_social_id, x.periodo, x.quincena, x.titular_id) === key) || {};
   const num = n => n == null ? '' : String(n).replace('.', ',');
   const cols = [['Fecha', f => osFechaCsv(f.fecha)], ['Hora', f => String(f.hora || '').slice(0, 5)], ['Paciente', f => f.paciente], ['DNI', f => f.dni], ['N° afiliado', f => f.afiliado], ['N° autorización', f => f.autorizacion],
     ['Plan', f => f.plan], ['Sesión N°', f => f.sesion], ['Sesiones de la orden', f => f.sesiones_orden], ['Servicio', f => f.servicio], ['Importe', f => num(f.importe)], ['Estado', f => f.estado]];
@@ -15756,6 +15878,7 @@ async function caj2Render(){
       sb('rpc/obtener_cajas_v2', { method:'POST', body: JSON.stringify({ p_gimnasio_id: gimId, p_mes: mesIso, p_sucursal_id: sede || null }) }),
       sb(`caja_movimientos?select=id,fecha,caja_origen_id,caja_destino_id,monto,nota&gimnasio_id=eq.${gimId}&fecha=gte.${mesIso}&fecha=lt.${fin}&order=fecha.desc,creado_en.desc`),
       (osOn() && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin') ? sb('rpc/os_ingresos_mes', { method:'POST', body: JSON.stringify({ p_mes: mesIso, p_sucursal: sede || null }) }).catch(() => null) : Promise.resolve(null),   // (v258)
+      (osOn() && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin') ? titCargar().catch(() => null) : Promise.resolve(null),   // (v266)
     ]);
     CAJ2.data = d; CAJ2.movs = movs || []; CAJ2.os = osd;
     cont.innerHTML = caj2Html(d, CAJ2.movs, sede);
@@ -15770,10 +15893,10 @@ function caj2OsSub(f, sinCaja){
   const partes = ['coseguro', 'estampillado'].filter(k => suma(k) > 0).map(k => `${TIPO[k].toLowerCase()} ${xe(caj2M(suma(k)))}`).join(' · ');
   const fila = x => {
     const ses = x.sesion_fecha ? `${x.servicio ? xe(x.servicio) + ' · ' : ''}${xe(formatearFechaCorta(x.sesion_fecha))}${x.sesion_hora ? ' ' + xe(String(x.sesion_hora).slice(0, 5)) : ''}${x.es_evaluacion ? ' · evaluación' : ''}` : '—';
-    return `<tr><td>${xe(formatearFechaCorta(x.fecha))}</td><td>${xe(x.alumno || '—')}</td><td>${xe(x.obra_social || '—')}</td><td><b>${xe(TIPO[x.tipo] || x.tipo)}</b></td><td>${ses}</td><td>${xe(MET[x.metodo] || x.metodo)}</td><td style="text-align:right; font-weight:700;">${xe(caj2M(x.monto))}</td></tr>`;
+    return `<tr><td>${xe(formatearFechaCorta(x.fecha))}</td><td>${xe(x.alumno || '—')}</td><td>${xe(x.obra_social || '—')}</td><td><b>${xe(TIPO[x.tipo] || x.tipo)}</b></td><td>${ses}</td><td>${xe(MET[x.metodo] || x.metodo)}</td>${titIngCelda(x)}<td style="text-align:right; font-weight:700;">${xe(caj2M(x.monto))}</td></tr>`;
   };
   return `<tr class="caj2-os"><td colspan="6"><details><summary>🏥 Obras sociales${sinCaja ? ' sin caja asignada' : ''}: ${partes} <span class="muted">· ${sinCaja ? 'no suman en ninguna caja' : 'ya incluido en Cobros'} · ver detalle</span></summary>
-    <div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Paciente</th><th>Obra social</th><th>Concepto</th><th>Sesión</th><th>Método</th><th style="text-align:right;">Monto</th></tr>${f.map(fila).join('')}</table></div></details></td></tr>`;
+    <div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Paciente</th><th>Obra social</th><th>Concepto</th><th>Sesión</th><th>Método</th>${titHay() ? '<th>Titular</th>' : ''}<th style="text-align:right;">Monto</th></tr>${f.map(fila).join('')}</table></div></details></td></tr>`;
 }
 function caj2OsFila(c){
   const d = CAJ2.os; if (!d || !d.filas) return '';
