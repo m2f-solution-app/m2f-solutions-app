@@ -2301,6 +2301,18 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .ip-att .ic{ width:36px; height:36px; border-radius:11px; flex:none; display:flex; align-items:center; justify-content:center; font-size:16px; }
   .ip-att .tx{ flex:1; min-width:0; } .ip-att .tx b{ display:block; font-size:14px; } .ip-att .tx span{ font-size:12px; color:var(--muted); }
   .ip-att .go{ color:var(--muted); font-size:18px; }
+  /* (v262) Inicio: cuotas vencidas / por vencer */
+  .ip-cuo{ padding:6px 18px 12px; border-top:1px solid var(--border); background:color-mix(in srgb, var(--panel2) 55%, transparent); }
+  .ip-cuo .ip-sem{ padding:8px 0; }
+  .ip-cuo input.ip-q{ width:100%; margin:0 0 6px; }
+  .ip-cuo-lista{ max-height:340px; overflow-y:auto; overscroll-behavior:contain; }
+  .ip-cr{ display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--border); }
+  .ip-cr:first-child{ border-top:0; }
+  .ip-cr .ip-nm span{ display:block; }
+  .ip-cr .ip-nm span.venc{ color:var(--danger-text); } .ip-cr .ip-nm span.pv{ color:var(--warn-text); }
+  .ip-cb{ display:flex; gap:6px; flex:0 0 auto; }
+  .ip-cuo-mas{ padding:8px 0 0; font-size:12.5px; color:var(--muted); }
+  .ip-att.open .go{ transform:rotate(90deg); }
   .ip-vacio{ padding:26px 18px; text-align:center; color:var(--muted); font-size:13.5px; }
   .ip-kpis{ display:grid; grid-template-columns:repeat(2,1fr); gap:10px; padding:0 18px 10px; }
   .ip-kpi{ background:var(--panel2); border-radius:14px; padding:10px 12px; }
@@ -6340,7 +6352,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 261;
+const APP_VERSION = 262;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -8044,7 +8056,7 @@ function cambiarVista(v){
 // propios. En el celu se apila; en la PC (>=1000px) son 4 paneles a la vez. Todo sale de
 // tablas que el profesor ya puede leer (turnos, horarios_trabajo, wellness_respuestas);
 // nada de finanzas ni de la RPC de alertas de admin.
-let INICIO = { alcance:'mio', verProf:null, sel:null, selW:null, filtroW:'todos', d:null };
+let INICIO = { alcance:'mio', verProf:null, sel:null, selW:null, filtroW:'todos', d:null, cuo:{ abierto:false, filtro:'vencido', q:'', datos:null, t:0, cargando:false, error:false } };
 const IP_CLS = { verde:'g', amarillo:'y', rojo:'rd' };
 
 const IP_CORTO = { fatiga:'Fatiga', sueno:'Sueño', dolor_muscular:'Dolor', estres:'Estrés', animo:'Ánimo' };
@@ -8903,8 +8915,71 @@ function ipIrAWell(f){
   document.getElementById('ipPnWell')?.scrollIntoView({ behavior:'smooth', block:'start' });
 }
 
+
+// ---------- (v262) Inicio: cuotas vencidas y por vencer, con filtros ----------
+// Solo administradores con Finanzas prendido. Lee v_plan_vigente_alumno (la misma fuente que Finanzas → Cobros), sin pasar ids por la URL.
+function ipCuotasOn(){ return !!(PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' && typeof modOn === 'function' && modOn('finanzas')); }
+async function ipCuotasCargar(forzar){
+  const C = INICIO.cuo;
+  if (C.cargando || !ipCuotasOn()) return;
+  if (!forzar && C.datos && Date.now() - C.t < 120000) return;
+  C.cargando = true;
+  try{
+    const gid = PERFIL_ACTUAL.gimnasio_id;
+    const vig = await sb('v_plan_vigente_alumno?select=alumno_id,plan_id,plan_nombre,precio_transferencia,vigencia_hasta,dias_para_vencer,estado_pago&estado_pago=in.(vencido,por_vencer)&limit=3000');
+    let als = (typeof ALUMNOS_CACHE !== 'undefined' && ALUMNOS_CACHE && ALUMNOS_CACHE.length) ? ALUMNOS_CACHE : null;
+    if (!als) als = await sb(`alumnos?select=id,nombre,telefono,foto_url${(typeof sucOn === 'function' && sucOn() && SUC.ok === true) ? ',sucursal_id' : ''}&gimnasio_id=eq.${gid}&activo=eq.true&limit=5000`);
+    const mapa = {}; (als || []).forEach(a => { if (a.activo !== false) mapa[a.id] = a; });
+    C.datos = (vig || []).filter(v => mapa[v.alumno_id]).map(v => Object.assign({}, v, { alumno: mapa[v.alumno_id] }));
+    C.error = false;
+  }catch(e){ C.error = true; C.datos = C.datos || []; console.error('No se pudo cargar las cuotas del Inicio:', e); }
+  C.t = Date.now(); C.cargando = false;
+  ipRenderAlertas();
+}
+function ipCuotasLista(){
+  const SD = (typeof sucSel === 'function') ? sucSel() : null;   // sede elegida arriba (o la del admin de sede)
+  return (INICIO.cuo.datos || []).filter(f => !SD || !f.alumno.sucursal_id || f.alumno.sucursal_id === SD)
+    .sort((a, b) => (a.estado_pago === b.estado_pago ? 0 : a.estado_pago === 'vencido' ? -1 : 1) || (Number(a.dias_para_vencer) - Number(b.dias_para_vencer)) || String(a.alumno.nombre || '').localeCompare(String(b.alumno.nombre || '')));
+}
+function ipCuotasToggle(){ INICIO.cuo.abierto = !INICIO.cuo.abierto; ipRenderAlertas(); }
+function ipCuotasFiltro(k){ INICIO.cuo.filtro = k; ipCuotasPintar(); }
+function ipCuotasBuscar(v){ INICIO.cuo.q = v || ''; ipCuotasPintar(true); }
+function ipCuotasPanel(){
+  const C = INICIO.cuo;
+  return `<div class="ip-cuo" id="ipCuoPanel"><div class="ip-sem" id="ipCuoChips"></div>
+    <input class="ip-q" id="ipCuoQ" type="search" placeholder="Buscar por nombre" value="${ipEsc(C.q)}" oninput="ipCuotasBuscar(this.value)">
+    <div class="ip-cuo-lista" id="ipCuoLista"></div></div>`;
+}
+function ipCuotasPintar(soloLista){
+  const C = INICIO.cuo, L = ipCuotasLista();
+  const nv = L.filter(f => f.estado_pago === 'vencido').length, np = L.length - nv;
+  const chips = document.getElementById('ipCuoChips'), lista = document.getElementById('ipCuoLista');
+  if (!chips || !lista) return;
+  const defs = [['vencido', 'Vencidos', nv], ['por_vencer', 'Por vencer', np], ['todos', 'Todos', L.length]];
+  chips.innerHTML = defs.map(d => `<button class="${C.filtro === d[0] ? 'on' : ''}" onclick="ipCuotasFiltro('${d[0]}')">${d[1]} <b>${d[2]}</b></button>`).join('');
+  const q = (typeof xNorm === 'function') ? xNorm(C.q || '') : String(C.q || '').toLowerCase();
+  const F = L.filter(f => (C.filtro === 'todos' || f.estado_pago === C.filtro) && (!q || ((typeof xNorm === 'function') ? xNorm(f.alumno.nombre || '') : String(f.alumno.nombre || '').toLowerCase()).includes(q)));
+  const MAX = 50;
+  lista.innerHTML = !F.length ? '<div class="ip-vacio">No hay alumnos con ese filtro.</div>'
+    : F.slice(0, MAX).map(f => {
+      const d = Number(f.dias_para_vencer), venc = f.estado_pago === 'vencido';
+      const cuando = venc ? `venció el ${formatearFechaCorta(f.vigencia_hasta)} · hace ${Math.abs(d)} ${Math.abs(d) === 1 ? 'día' : 'días'}`
+        : d === 0 ? 'vence hoy' : d === 1 ? 'vence mañana' : `vence el ${formatearFechaCorta(f.vigencia_hasta)} · en ${d} días`;
+      return `<div class="ip-cr"><div class="ip-nm"><b>${ipEsc(f.alumno.nombre || 'Alumno')}</b><span class="${venc ? 'venc' : 'pv'}">${ipEsc(cuando)}</span><span>${ipEsc(f.plan_nombre || 'Plan')}${f.precio_transferencia ? ' · ' + ipEsc(formatearMonto(f.precio_transferencia)) : ''}</span></div>
+        <div class="ip-cb">${f.alumno.telefono ? `<button class="ip-btn ghost" title="Recordatorio por WhatsApp" onclick="ipCuotaWhats('${f.alumno_id}')">💬</button>` : ''}<button class="ip-btn" onclick="ipCuotaCobrar('${f.alumno_id}')">💰 Cobrar</button></div></div>`;
+    }).join('') + (F.length > MAX ? `<div class="ip-cuo-mas">Se muestran ${MAX} de ${F.length}. Usá el buscador o entrá a <a href="#" onclick="cambiarSubvista('cobranzas'); osFinanzasInicio(); return false;">Finanzas → Cobros</a>.</div>` : '');
+}
+function ipCuotaWhats(id){
+  const f = (INICIO.cuo.datos || []).find(x => x.alumno_id === id); if (!f) return;
+  if (!(ALUMNOS_CACHE || []).some(a => a.id === id)){ toast('No se pudo preparar el mensaje. Probá desde Finanzas → Cobros.', true); return; }
+  COBRANZAS_CACHE[id] = Object.assign({}, COBRANZAS_CACHE[id] || {}, f);
+  xCobRecordatorio(id);
+}
+function ipCuotaCobrar(id){ INICIO.cuo.t = 0; abrirCobroAlumno(id); }
+
 function ipRenderAlertas(){
   const d = INICIO.d; if (!d) return;
+  if (ipCuotasOn()) ipCuotasCargar();   // (v262) no bloquea: cuando llega, vuelve a dibujar
   const cls = t => t.w ? (IP_CLS[t.w.semaforo] || 'n0') : 'n0';
   const nom = arr => { const n = arr.map(t => t.nombre); return n.slice(0, 3).join(', ') + (n.length > 3 ? ` y ${n.length - 3} más` : ''); };
   const items = [];
@@ -8947,12 +9022,21 @@ function ipRenderAlertas(){
   if (sinConf.length) items.push(['🕓', 'var(--accent)', `${ipPlural(sinConf.length, 'asistencia', 'asistencias')} sin confirmar`, `Turnos que ya pasaron · ${nom(sinConf)}`, "cambiarSubvista('agenda')"]);
   const ajus = d.turnos.filter(t => t.ajustada);
   if (ajus.length) items.push(['🔄', 'var(--accent)', `${ipPlural(ajus.length, 'sesión ajustada', 'sesiones ajustadas')} hoy`, nom(ajus), "cambiarSubvista('agenda')"]);
+  if (ipCuotasOn() && INICIO.cuo.datos){   // (v262) cuotas vencidas y por vencer
+    const Lc = ipCuotasLista();
+    if (Lc.length){
+      const nvc = Lc.filter(f => f.estado_pago === 'vencido').length, npc = Lc.length - nvc;
+      const partes = [nvc ? `${nvc} ${nvc === 1 ? 'cuota vencida' : 'cuotas vencidas'}` : '', npc ? `${npc} por vencer` : ''].filter(Boolean);
+      items.unshift(['💳', nvc ? 'var(--danger)' : 'var(--warn)', partes.join(' · '), nom(Lc.slice(0, 3).map(f => ({ nombre: f.alumno.nombre }))) + (Lc.length > 3 ? ` y ${Lc.length - 3} más` : ''), 'ipCuotasToggle()', 'cuo']);
+    }
+  }
   const cnt = document.getElementById('ipAlCount');
   cnt.textContent = items.length; cnt.className = 'ip-pill' + (items.length ? (rojos.length ? ' bad' : ' warn') : ' ok');
-  document.getElementById('ipAl').innerHTML = items.length ? items.map(i => `<div class="ip-att" onclick="${i[4]}">
+  document.getElementById('ipAl').innerHTML = (items.length ? items.map(i => `<div class="ip-att${i[5] === 'cuo' && INICIO.cuo.abierto ? ' open' : ''}" onclick="${i[4]}">
       <div class="ic" style="background:color-mix(in srgb, ${i[1]} 20%, transparent)">${i[0]}</div>
-      <div class="tx"><b>${ipEsc(i[2])}</b><span>${ipEsc(i[3])}</span></div><span class="go">›</span></div>`).join('')
-    : '<div class="ip-vacio">Todo en orden por hoy 👍</div>';
+      <div class="tx"><b>${ipEsc(i[2])}</b><span>${ipEsc(i[3])}</span></div><span class="go">›</span></div>${i[5] === 'cuo' && INICIO.cuo.abierto ? ipCuotasPanel() : ''}`).join('')
+    : '<div class="ip-vacio">Todo en orden por hoy 👍</div>');
+  if (INICIO.cuo.abierto) ipCuotasPintar();
 }
 
 function ipRenderNumeros(){
@@ -17241,6 +17325,7 @@ async function cmGimEntrar(){
   const gid = PERFIL_ACTUAL && PERFIL_ACTUAL.gimnasio_id;
   try{
     sb('cm_creditos?select=id&limit=1').then(() => { CM.cred = true; cmGimPintar(); }).catch(() => { CM.cred = false; });   // (v226) ¿ya está el SQL de saldo?
+    sb('cm_config?select=aviso_venc_activo&limit=1').then(() => { CM.aviso = true; cmGimPintar(); }).catch(() => { CM.aviso = false; });   // (v262) ¿ya está el SQL del aviso de vencimiento?
     const [c, f] = await Promise.all([
       sb(`cm_config?select=*&gimnasio_id=eq.${gid}`),
       sb(`cm_feriados?select=fecha,nombre,abre,origen&fecha=gte.${cmHoy()}&order=fecha.asc&limit=200`)
@@ -17250,6 +17335,46 @@ async function cmGimEntrar(){
   }catch(e){ CM.ok = false; }
   cmGimPintar();
   cmPendCargar();
+}
+
+// ---------- (v262) Mi gimnasio → Cuota mensual: aviso automático de vencimiento ----------
+const CM_AV_DEF = 'Hola {nombre}! Tu cuota de {mes} vence el {limite}. Si la pagás después de esa fecha se suma un recargo del {recargo}%.';
+const CM_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const CM_AV_DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+// Mismo cálculo que la base: último día hábil (sin sábado, domingo ni feriado que no abre) antes del día límite. Devuelve { aviso, limite, periodo } o null.
+function cmAvisoProximo(dia, fer, hoyISO){
+  const hoy = hoyISO || cmHoy(), noAbre = new Set((fer || []).filter(f => f.abre === false).map(f => f.fecha));
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const h = new Date(hoy + 'T12:00:00');
+  for (let k = 0; k < 3; k++){
+    const lim = new Date(h.getFullYear(), h.getMonth() + k, dia, 12);
+    const av = new Date(lim.getFullYear(), lim.getMonth(), lim.getDate() - 1, 12);
+    while (av.getDay() === 0 || av.getDay() === 6 || noAbre.has(iso(av))) av.setDate(av.getDate() - 1);
+    if (iso(av) >= hoy) return { aviso: iso(av), limite: iso(lim), periodo: new Date(h.getFullYear(), h.getMonth() + k, 1, 12) };
+  }
+  return null;
+}
+function cmAvisoTexto(tpl, nombre, mes, limiteISO, recargo){
+  const r = String(+recargo).replace(/\.0+$/, '');
+  return String(tpl || CM_AV_DEF).replace(/\{nombre\}/g, nombre).replace(/\{mes\}/g, mes).replace(/\{limite\}/g, limiteISO.slice(8, 10) + '/' + limiteISO.slice(5, 7)).replace(/\{recargo\}/g, r);
+}
+function cmAvisoHtml(c, adm){
+  return `<div class="x-sec">🔔 Aviso automático de cuota</div>
+    <div class="field"><label class="promo-opt" style="padding:0;"><input type="checkbox" id="cmAvOn" ${c.aviso_venc_activo ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="cmAvisoPrev()"> <span>Avisar a los socios con la app el último día hábil antes del día límite (10:00)</span></label></div>
+    <div class="field"><label>Mensaje <span class="muted" style="font-weight:400;">(opcional · hasta 300 caracteres)</span></label><textarea id="cmAvMsg" rows="3" maxlength="300" placeholder="${xe(CM_AV_DEF)}" ${adm ? '' : 'disabled'} oninput="cmAvisoPrev()">${xe(c.aviso_venc_msg || '')}</textarea></div>
+    <div class="x-sub" style="margin:2px 0 6px;">Podés usar <b>{nombre}</b>, <b>{mes}</b>, <b>{limite}</b> y <b>{recargo}</b>. Vacío = mensaje de por defecto. No le llega a quien ya tiene la cuota del mes pagada, a quien nunca pagó ni a quien no tiene la app.</div>
+    <div class="x-sub" id="cmAvPrev" style="margin-bottom:12px;"></div>`;
+}
+function cmAvisoPrev(){
+  const box = document.getElementById('cmAvPrev'); if (!box) return;
+  const on = document.getElementById('cmAvOn'), msg = document.getElementById('cmAvMsg'), dia = parseInt((document.getElementById('cmDiaLimite') || {}).value, 10) || (CM.cfg && +CM.cfg.dia_limite) || 10;
+  const rec = parseFloat((document.getElementById('cmRecargo') || {}).value); const recargo = isNaN(rec) ? ((CM.cfg && +CM.cfg.recargo_pct) || 0) : rec;
+  if (!on || !on.checked){ box.innerHTML = 'Apagado: no se manda ningún aviso.'; return; }
+  const p = cmAvisoProximo(dia, CM.fer);
+  if (!p){ box.innerHTML = ''; return; }
+  const d = new Date(p.aviso + 'T12:00:00');
+  const tpl = (msg && msg.value.trim()) ? msg.value : (recargo > 0 ? CM_AV_DEF : 'Hola {nombre}! Tu cuota de {mes} vence el {limite}. Recordá abonarla antes de esa fecha.');
+  box.innerHTML = `Próximo aviso: <b>${xe(CM_AV_DIAS[d.getDay()])} ${d.getDate()}/${d.getMonth() + 1}</b> a las 10:00 (vence el ${p.limite.slice(8, 10)}/${p.limite.slice(5, 7)}).<br><i>Ejemplo: “${xe(cmAvisoTexto(tpl, 'Laura', CM_MESES[p.periodo.getMonth()], p.limite, recargo))}”</i>`;
 }
 function cmGimPintar(){
   const box = document.getElementById('cmGimBox'); if (!box) return;
@@ -17262,12 +17387,13 @@ function cmGimPintar(){
   box.innerHTML = `
     <div class="x-sec">Reglas</div>
     <div class="row">
-      <div class="field" style="width:150px;"><label>Día límite del mes</label><input id="cmDiaLimite" inputmode="numeric" type="number" min="1" max="28" value="${xe(c.dia_limite)}" ${adm ? '' : 'disabled'}></div>
-      <div class="field" style="width:170px;"><label>Recargo por pago tardío (%)</label><input id="cmRecargo" inputmode="decimal" type="number" min="0" max="100" step="0.1" value="${xe(c.recargo_pct)}" ${adm ? '' : 'disabled'}></div>
+      <div class="field" style="width:150px;"><label>Día límite del mes</label><input id="cmDiaLimite" inputmode="numeric" type="number" min="1" max="28" oninput="if (CM.aviso === true) cmAvisoPrev()" value="${xe(c.dia_limite)}" ${adm ? '' : 'disabled'}></div>
+      <div class="field" style="width:170px;"><label>Recargo por pago tardío (%)</label><input id="cmRecargo" inputmode="decimal" type="number" min="0" max="100" step="0.1" oninput="if (CM.aviso === true) cmAvisoPrev()" value="${xe(c.recargo_pct)}" ${adm ? '' : 'disabled'}></div>
       <div class="field" style="width:150px;"><label>Semanas base</label><input id="cmSemanas" inputmode="numeric" type="number" min="1" max="6" value="${xe(c.semanas_base)}" ${adm ? '' : 'disabled'}></div>
     </div>
     ${CM.cred ? `<div class="field"><label>Clase que cae en feriado o con clase suspendida</label><select id="cmRecup" ${adm ? '' : 'disabled'}><option value="semana" ${(c.recupera_feriado || 'semana') === 'semana' ? 'selected' : ''}>El alumno la recupera esa misma semana (hasta el domingo)</option><option value="mes" ${c.recupera_feriado === 'mes' ? 'selected' : ''}>La recupera hasta fin de mes</option><option value="no" ${c.recupera_feriado === 'no' ? 'selected' : ''}>No se recupera</option></select></div>` : ''}
     <div class="field"><label class="promo-opt" style="padding:0;"><input type="checkbox" id="cmProp" ${c.proporcional ? 'checked' : ''} ${adm ? '' : 'disabled'}> <span>Cobrar proporcional si se anota después del día límite</span></label></div>
+    ${CM.aviso === true ? cmAvisoHtml(c, adm) : ''}
     ${adm ? '<div class="x-btns" style="margin-top:0;"><button onclick="cmCfgGuardar()">Guardar reglas</button></div>' : ''}
     <div class="x-sub" style="margin:6px 0 14px;">El día límite también dispara la alerta de Recepción. Después de ese día, el cobro suma el recargo; y si es la primera cuota, cobra proporcional (según las semanas base y los turnos fijos del alumno).</div>
     <div class="x-sec">📅 Feriados <span class="muted" style="font-weight:400;">(de hoy en adelante)</span></div>
@@ -17283,16 +17409,20 @@ function cmGimPintar(){
     <div class="x-btns" style="margin-top:0;"><button class="ghost" onclick="cmReservarMes(0)">Reservar el mes actual</button><button class="ghost" onclick="cmReservarMes(1)">Reservar el mes que viene</button></div>
     <div class="x-sec">⚠️ Pendientes para Recepción</div>
     <div id="cmPendBox" class="muted">Cargando…</div>`;
+  if (CM.aviso === true) cmAvisoPrev();   // (v262)
 }
 async function cmCfgGuardar(){
   const dia = parseInt(document.getElementById('cmDiaLimite').value, 10), rec = parseFloat(document.getElementById('cmRecargo').value), sem = parseInt(document.getElementById('cmSemanas').value, 10);
   if (!(dia >= 1 && dia <= 28)){ toast('El día límite tiene que estar entre 1 y 28.', true); return; }
   if (isNaN(rec) || rec < 0 || rec > 100){ toast('El recargo tiene que estar entre 0 y 100 %.', true); return; }
   if (!(sem >= 1 && sem <= 6)){ toast('Las semanas base van de 1 a 6.', true); return; }
+  const avOn = document.getElementById('cmAvOn'), avMsg = document.getElementById('cmAvMsg');
+  if (CM.aviso === true && avMsg && avMsg.value.trim().length > 300){ toast('El mensaje del aviso puede tener hasta 300 caracteres.', true); return; }
+  const av = (CM.aviso === true && avOn) ? { aviso_venc_activo: avOn.checked, aviso_venc_msg: (avMsg && avMsg.value.trim()) || null } : {};   // (v262)
   try{
     const recup = (CM.cred && document.getElementById('cmRecup')) ? document.getElementById('cmRecup').value : null;   // (v226)
-    await cvUpsert('cm_config', 'gimnasio_id', Object.assign({ gimnasio_id: PERFIL_ACTUAL.gimnasio_id, dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}));
-    CM.cfg = Object.assign({}, CM.cfg, { dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {});
+    await cvUpsert('cm_config', 'gimnasio_id', Object.assign({ gimnasio_id: PERFIL_ACTUAL.gimnasio_id, dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av));
+    CM.cfg = Object.assign({}, CM.cfg, { dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av);
     toast('Reglas guardadas ✓'); cmPendCargar();
   }catch(e){ toast('Error guardando: ' + extraerMensajeError(e), true); }
 }
