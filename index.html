@@ -2922,7 +2922,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
     <button class="tt-btn" id="ttServicios" onclick="cambiarSubvista('servicios')" style="display:none;" title="Servicios"><span class="tt-ico">🩺</span><span class="tt-lbl">Servicios</span></button>   <!-- (v187) -->
     <button class="tt-btn" id="ttMisHorarios" onclick="cambiarSubvista('servicios')" style="display:none;" title="Mis horarios"><span class="tt-ico">🕒</span><span class="tt-lbl">Mis horarios</span></button>   <!-- (v188) -->
     <button class="tt-btn" id="ttPlanes" onclick="cambiarSubvista('planes')" style="display:none;" title="Planes"><span class="tt-ico">💳</span><span class="tt-lbl">Planes</span></button>
-    <button class="tt-btn" id="ttCobranzas" onclick="cambiarSubvista('cobranzas')" style="display:none;" title="Finanzas"><span class="tt-ico">💰</span><span class="tt-lbl">Finanzas</span></button>
+    <button class="tt-btn" id="ttCobranzas" onclick="cambiarSubvista('cobranzas'); osFinanzasInicio();" style="display:none;" title="Finanzas"><span class="tt-ico">💰</span><span class="tt-lbl">Finanzas</span></button>
     <button class="tt-btn" id="ttAlertas" onclick="cambiarSubvista('alertas')" style="display:none;" title="Alertas"><span class="tt-ico">🔔</span><span class="tt-lbl">Alertas</span></button>
     <button class="tt-btn" id="ttEjercicios" onclick="cambiarSubvista('ejercicios')" title="Ejercicios"><span class="tt-ico">🆕</span><span class="tt-lbl">Ejercicios</span></button>
     <button class="tt-btn" id="ttGimnasio" onclick="cambiarSubvista('gimnasio')" style="display:none;" title="Mi gimnasio"><span class="tt-ico">🏢</span><span class="tt-lbl">Mi gimnasio</span></button>
@@ -2987,7 +2987,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
     <div class="side-item" id="menuServicios" onclick="cambiarSubvista('servicios')" style="display:none;" title="Servicios"><span class="side-ico">🩺</span><span class="side-label">Servicios</span></div>   <!-- (v187) -->
     <div class="side-item" id="menuMisHorarios" onclick="cambiarSubvista('servicios')" style="display:none;" title="Mis horarios"><span class="side-ico">🕒</span><span class="side-label">Mis horarios</span></div>   <!-- (v188) -->
     <div class="side-item" id="menuPlanes" onclick="cambiarSubvista('planes')" title="Planes"><span class="side-ico">💳</span><span class="side-label">Planes</span></div>
-    <div class="side-item" id="menuCobranzas" onclick="cambiarSubvista('cobranzas')" title="Finanzas"><span class="side-ico">💰</span><span class="side-label">Finanzas</span></div>
+    <div class="side-item" id="menuCobranzas" onclick="cambiarSubvista('cobranzas'); osFinanzasInicio();" title="Finanzas"><span class="side-ico">💰</span><span class="side-label">Finanzas</span></div>
     <div class="side-item" id="menuAlertas" onclick="cambiarSubvista('alertas')" title="Alertas"><span class="side-ico">🔔</span><span class="side-label">Alertas</span></div>
     <div class="side-item" id="menuEjercicios" onclick="cambiarSubvista('ejercicios')" title="Ejercicios"><span class="side-ico">🆕</span><span class="side-label">Ejercicios</span></div>
     <div class="side-item" id="menuGimnasio" onclick="cambiarSubvista('gimnasio')" title="Mi gimnasio"><span class="side-ico">🏢</span><span class="side-label">Mi gimnasio</span></div>
@@ -6332,7 +6332,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 257;
+const APP_VERSION = 258;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12315,6 +12315,8 @@ const OS_CAMPOS = [['plan', 'Plan'], ['afiliado', 'N° de afiliado'], ['medico',
 function osOn(){ return !!(MOD_MAP && MOD_MAP.obras_sociales === true && MOD_MAP.servicios === true); }
 function osRolOk(){ const r = PERFIL_ACTUAL && PERFIL_ACTUAL.rol; return r === 'admin' || r === 'recepcion' || r === 'profesor'; }
 function osCampo(k){ return !!(OS.cfg && Array.isArray(OS.cfg.campos) && OS.cfg.campos.includes(k)); }
+// (v258) con Obras sociales (Arche, Viofit) tocar Finanzas en el menú abre directo en Cajas; los atajos que piden Cobros siguen yendo a Cobros
+function osFinanzasInicio(){ try{ const b = document.getElementById('cobTabBtnCajas'); if (osOn() && b && b.offsetParent !== null) cobCambiarTab('cajas'); }catch(e){} }
 function osEsAdmin(){ return !!(OS.cfg && OS.cfg.es_admin); }
 function osPuedeEscribir(){ return !!(OS.cfg && OS.cfg.puede_escribir); }
 function osSinSql(e){ return /Could not find|PGRST202|404|not found/i.test((e && e.message) || ''); }
@@ -15503,14 +15505,33 @@ async function caj2Render(){
   const fin = CAJAS_MES.m === 11 ? (CAJAS_MES.y + 1) + '-01-01' : CAJAS_MES.y + '-' + String(CAJAS_MES.m + 2).padStart(2, '0') + '-01';
   if (!cont.innerHTML.trim()) cont.innerHTML = '<div class="card muted">Cargando…</div>';
   try{
-    const [d, movs] = await Promise.all([
+    const [d, movs, osd] = await Promise.all([
       sb('rpc/obtener_cajas_v2', { method:'POST', body: JSON.stringify({ p_gimnasio_id: gimId, p_mes: mesIso, p_sucursal_id: sede || null }) }),
       sb(`caja_movimientos?select=id,fecha,caja_origen_id,caja_destino_id,monto,nota&gimnasio_id=eq.${gimId}&fecha=gte.${mesIso}&fecha=lt.${fin}&order=fecha.desc,creado_en.desc`),
+      (osOn() && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin') ? sb('rpc/os_ingresos_mes', { method:'POST', body: JSON.stringify({ p_mes: mesIso, p_sucursal: sede || null }) }).catch(() => null) : Promise.resolve(null),   // (v258)
     ]);
-    CAJ2.data = d; CAJ2.movs = movs || [];
+    CAJ2.data = d; CAJ2.movs = movs || []; CAJ2.os = osd;
     cont.innerHTML = caj2Html(d, CAJ2.movs, sede);
     const f = document.getElementById('c2MovFecha'); if (f && !f.value) f.value = dateAIso(new Date());
   }catch(e){ cont.innerHTML = `<div class="card muted">Error cargando las cajas: ${xe(e.message)}</div>`; }
+}
+// (v258) 🏥 detalle de los cobros de obras sociales del mes (coseguro / estampillado), dentro de Finanzas → Cajas. Solo administración, solo con el módulo.
+function caj2OsHtml(){
+  const d = CAJ2.os; if (!d) return '';
+  const f = d.filas || [];
+  const TIPO = { coseguro: 'Coseguro', estampillado: 'Estampillado' };
+  const MET = { efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', tarjeta_credito: 'Tarjeta de crédito', tarjeta_debito: 'Tarjeta de débito' };
+  const suma = k => f.filter(x => x.tipo === k).reduce((s, x) => s + Number(x.monto || 0), 0);
+  const tot = f.reduce((s, x) => s + Number(x.monto || 0), 0);
+  const fila = x => {
+    const ses = x.sesion_fecha ? `${x.servicio ? xe(x.servicio) + ' · ' : ''}${xe(formatearFechaCorta(x.sesion_fecha))}${x.sesion_hora ? ' ' + xe(String(x.sesion_hora).slice(0, 5)) : ''}${x.es_evaluacion ? ' · evaluación' : ''}` : '—';
+    return `<tr><td>${xe(formatearFechaCorta(x.fecha))}</td><td>${xe(x.alumno || '—')}</td><td>${xe(x.obra_social || '—')}</td><td><b>${xe(TIPO[x.tipo] || x.tipo)}</b></td><td>${ses}</td><td>${xe(MET[x.metodo] || x.metodo)}${x.caja ? ' <span class="muted">· ' + xe(x.caja) + '</span>' : ''}</td><td style="text-align:right; font-weight:700;">${xe(caj2M(x.monto))}</td></tr>`;
+  };
+  return `<div class="card"><h2 style="margin-top:0;">🏥 Cobros de obras sociales del mes</h2>
+    <div class="muted" style="font-size:12.5px; margin-bottom:8px;">Es lo que se le cobra al paciente cuando se atiende por obra social: el <b>coseguro</b> y el <b>estampillado</b> (una vez por orden, en su primera sesión). Ya está sumado en las cajas de arriba, en la columna Cobros. Lo que paga la obra social después no entra acá.</div>
+    ${f.length ? `<div class="row" style="gap:14px; flex-wrap:wrap; margin-bottom:8px;"><span><b>Total ${xe(caj2M(tot))}</b></span><span class="muted">Coseguro ${xe(caj2M(suma('coseguro')))}</span><span class="muted">Estampillado ${xe(caj2M(suma('estampillado')))}</span></div>
+    <div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Paciente</th><th>Obra social</th><th>Concepto</th><th>Sesión</th><th>Método · caja</th><th style="text-align:right;">Monto</th></tr>${f.map(fila).join('')}</table></div>`
+      : '<div class="empty">No hay cobros de obras sociales este mes.</div>'}</div>`;
 }
 function caj2Html(d, movs, sede){
   const mes = `${CAJAS_MESES[CAJAS_MES.m]} ${CAJAS_MES.y}`, multi = sucMulti();
@@ -15573,6 +15594,7 @@ function caj2Html(d, movs, sede){
       <div class="muted" style="font-size:12px; margin-top:12px;">Tocá una caja para cambiar su nombre, su saldo inicial o desactivarla. Saldo = saldo inicial + cobros − gastos ± movimientos, desde la fecha de corte de cada caja. Cada cobro entra solo a la caja del mismo método en la sede del alumno (si no tiene sede, en la principal).</div>
     </div>
     <div class="card"><h2 style="margin-top:0;">Resumen del mes por caja</h2>${resumen}</div>
+    ${caj2OsHtml()}
     <details class="plegable card"><summary>＋ Agregar caja</summary><div class="plg-body">
       <div class="row">
         ${multi ? `<div class="field" style="min-width:150px;"><label>📍 Sede</label><select id="c2NuevaSede">${sucOpts(defSede)}</select></div>` : ''}
