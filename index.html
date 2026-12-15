@@ -6369,7 +6369,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 271;
+const APP_VERSION = 272;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12739,10 +12739,10 @@ function osTabHtml(){
       <div class="muted" style="font-size:12.5px;">La obra social siempre se pide. Marcá lo que necesitás para facturar; lo que no marques no aparece ni se guarda.</div>
       <div class="os-campos">${OS_CAMPOS.map(c => `<label><input type="checkbox" ${OS.edCampos && OS.edCampos.has(c[0]) ? 'checked' : ''} onchange="osCampoTog('${c[0]}', this.checked)"> ${c[1]}</label>`).join('')}</div>
       <button type="button" onclick="osCamposGuardar()">Guardar datos</button></div>
-    <div class="card"><h3 style="margin:0 0 4px;">Lista de obras sociales</h3>
+    <details class="plegable card" ${OS.listaAbierta ? 'open' : ''} ontoggle="OS.listaAbierta=this.open"><summary>Lista de obras sociales (${(OS.cfg.obras || []).length})</summary><div class="plg-body">
       <div class="muted" style="font-size:12.5px;margin-bottom:8px;">Los pacientes se asignan eligiendo de esta lista (así el CSV no trae el mismo nombre escrito de varias formas). Una obra social con órdenes no se borra: se desactiva.</div>
       <div class="row" style="gap:8px;align-items:flex-end;margin-bottom:6px;"><div class="field" style="flex:1;min-width:180px;"><label>Nueva obra social</label><input id="osNuevaObra" maxlength="80" placeholder="Ej: OSDE" value="${xe(OS.nuevaObra)}" oninput="OS.nuevaObra=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();osObraAgregar();}"></div><button type="button" onclick="osObraAgregar()">Agregar</button></div>
-      ${(OS.cfg.obras || []).length ? OS.cfg.obras.map(osObraFila).join('') : '<div class="muted">Todavía no cargaste ninguna.</div>'}</div>`
+      ${(OS.cfg.obras || []).length ? OS.cfg.obras.map(osObraFila).join('') : '<div class="muted">Todavía no cargaste ninguna.</div>'}</div></details>`
     : `<div class="card muted" style="font-size:13px;">Los datos que se piden y la lista de obras sociales los define el administrador general.</div>`;
   return campos + osTitHtml() + osExpHtml();
 }
