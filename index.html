@@ -6369,7 +6369,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 268;
+const APP_VERSION = 269;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9199,7 +9199,7 @@ async function rcAbrir(alumnoId, ingreso){
   const mio = RC.abre = (RC.abre || 0) + 1;   // (v106) si entra otro socio mientras carga, queda a la vista el último
   if (ingreso === undefined){ RC.buf = ''; rcPintar(); }   // viniendo del DNI el visor ya se limpió al dar Enter
   rcEl('rcQ').value = '';
-  RC.dia = 0; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.verMas = false; RC.disp = null; RC.dispKey = ''; try{ srvRcReset(); }catch(e){}
+  RC.dia = 0; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.verMas = false; RC.tab = null; RC.disp = null; RC.dispKey = ''; try{ srvRcReset(); }catch(e){}
   const ing = ingreso ? await rcIngreso(alumnoId) : null;   // (v106)
   if (mio !== RC.abre){ if (ing) rcCargarLlegadas(); return; }
   RC.ing = ing;
@@ -9221,7 +9221,7 @@ async function rcRefrescar(msg, alumnoId){
     rcCargarLlegadas();
   }catch(e){ toast(extraerMensajeError(e), true); }
 }
-function rcVolver(){ RC.ficha = null; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.ing = null; RC.clases = []; rcVacio(); }
+function rcVolver(){ RC.ficha = null; RC.tab = null; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.ing = null; RC.clases = []; rcVacio(); }
 
 function rcPill(f){
   const e = f.estado_pago;
@@ -9265,6 +9265,9 @@ function rcRender(msg){
   const claseHoy = (RC.clases || []).some(c => c.inscripcion_id && c.estado === 'anotado');
   const tHoy = f.turnos.find(t => t.fecha === f.hoy);
   const presHoy = tHoy && tHoy.asistio === true;
+  const cmOk = cmOn() && cmPuedeOperar();   // (v269) con cuota mensual hay dos pestañas: turnos fijos del plan y turno suelto o serie
+  if (!RC.tab) RC.tab = (cmOk && f.plan_nombre) ? 'fijos' : 'turno';
+  const tab = (cmOk && RC.tab === 'fijos') ? 'fijos' : 'turno';
   if (bloqueado){
     h += `<div class="rc-msg bad">La cuota está vencida: no se puede marcar la llegada ni sacar turnos nuevos (sí se pueden deshacer y cancelar los que ya hay). ${esAdmin ? `<button class="secondary rc-mini" style="margin-top:8px; display:block;" onclick="cambiarSubvista('cobranzas')">💰 Ir a cobrar</button>` : (cmOn() && cmPuedeCobrar() ? `<button class="secondary rc-mini" style="margin-top:8px; display:block;" onclick="rcCmCobroAbrir('${f.alumno_id}')">💰 Cobrar cuota</button>` : 'Que pase por administración para regularizarla.')}</div>`;
   } else {
@@ -9272,20 +9275,37 @@ function rcRender(msg){
     if (tHoy && presHoy && !ingOk) h += `<div class="rc-msg ok" style="font-size:16px;">✅ <b>Llegada registrada</b> · turno ${escaparHtml(tHoy.hora)}</div>`;
     if (!tHoy) h += claseHoy ? `<div class="rc-hint">Hoy no tiene turno reservado (sí clase). Si también lo necesita, sacale uno acá abajo.</div>`
       : `<div class="rc-msg warn">Hoy no tiene turno reservado. Sacale uno acá abajo y queda marcada la llegada.</div>`;
-    if (srvUsa()) h += srvRcProxBtn(f);   // (v148) agendar el próximo turno
-    if (tHoy && !RC.verMas){
-      h += `<button class="secondary rc-wide" onclick="RC.verMas=true; rcRender()">＋ Sacarle otro turno (otro día u horario)</button>`;
-    } else {
-      h += (srvUsa() ? srvRcHtml(f, tHoy) : rcReservaHtml(f, tHoy));
-    }
+    h += rcTurnosTarjeta(f, tHoy, tab, cmOk);   // (v269) tarjeta única de turnos
   }
   try{ h += rcOsBloque(f, tHoy); }catch(e){}   // (v253) 🏥 coseguro y estampillado
-  h += rcCmBloque(f);   // (v228) cuota mensual
+  if (bloqueado) h += rcCmBloque(f);   // (v228) con la cuota vencida solo se puede cobrar
   if (msg) h += `<div class="rc-msg ok">${escaparHtml(msg)}${RC.ultimo ? ` <button class="${btnMini}" style="display:block; margin-top:8px;" onclick="rcDeshacerUltimo()">↩ Deshacer</button>` : ''}</div>`;
   rcEl('rcRes').innerHTML = h;
-  if (!bloqueado && (!tHoy || RC.verMas)){ if (srvUsa()) srvRcAsegurar(); else rcAsegurarDisp(); }
+  if (!bloqueado && tab !== 'fijos' && (!tHoy || RC.verMas)){ if (srvUsa()) srvRcAsegurar(); else rcAsegurarDisp(); }
 }
 
+// (v269) Tarjeta única "📅 Turnos": se adapta al socio. Con plan de cuota mensual abre en 📌 Turnos fijos del mes; si no, en turno suelto o serie.
+function rcTab(t){ RC.tab = t; rcRender(RC.msg); }
+function rcTurnosTarjeta(f, tHoy, tab, cmOk){
+  let h = '';
+  if (cmOk){
+    const conPlan = !!f.plan_nombre;
+    h += `<h2 style="margin:18px 0 6px;">📅 Turnos</h2>
+      <div class="srv-chips"><button type="button" class="srv-chip ${tab === 'fijos' ? 'on' : ''}" onclick="rcTab('fijos')">📌 Turnos fijos del mes</button><button type="button" class="srv-chip ${tab === 'turno' ? 'on' : ''}" onclick="rcTab('turno')">📅 Sacar turno o serie</button></div>`;
+    if (tab === 'fijos') h += `<div class="rc-hint" style="margin:6px 0 0;">Para quien paga un plan mensual: elegís los días y horarios de las clases, se reservan todo el mes y se renuevan solos. Desde acá también se cobra la cuota.</div>`;
+    else h += conPlan
+      ? `<div class="rc-hint" style="margin:6px 0 0;">Este socio paga un plan mensual (${escaparHtml(f.plan_nombre)}): sus días fijos se eligen en <a href="#" onclick="rcTab('fijos'); return false;">📌 Turnos fijos del mes</a>. Acá se agenda un turno suelto o un servicio con profesional.</div>`
+      : `<div class="rc-hint" style="margin:6px 0 0;">Para servicios con profesional (Kinesiología, Quiropraxia, Entrenamiento) y turnos sueltos. Podés agendar varios días de la semana a la vez.</div>`;
+  }
+  if (tab === 'fijos') return h + rcCmBloque(f, true);
+  if (srvUsa()) h += srvRcProxBtn(f);   // (v148) agendar el próximo turno
+  if (tHoy && !RC.verMas){
+    h += `<button class="secondary rc-wide" onclick="RC.verMas=true; rcRender()">＋ Sacarle otro turno (otro día u horario)</button>`;
+  } else {
+    h += (srvUsa() ? srvRcHtml(f, tHoy) : rcReservaHtml(f, tHoy));
+  }
+  return h;
+}
 function rcReservaHtml(f, tHoy){
   const fecha = rcSumarDias(f.hoy, RC.dia);
   let h = `<h2 style="margin:18px 0 0;">Sacarle turno <span class="muted" style="font-weight:400; font-size:12px;">(como si fuera el alumno)</span></h2>
@@ -12061,7 +12081,7 @@ async function sucActivoToggle(id, activo){
 // SQL: v148-servicios.sql. Módulo 'servicios' (apagado por defecto: lo prende Martin en 🧩 Accesos).
 // Gimnasio sin el módulo → la app se ve y anda EXACTAMENTE igual que antes (ningún pedido nuevo, ninguna columna nueva).
 const SRV = { lista: null, ok: null, profs: {}, edit: null, busy: false, maxDia: 1,
-  rc: { sel: null, pid: '', fecha: null, slots: null, key: '', slot: null, rep: 1, res: null, cargando: null, prefHora: null },
+  rc: { sel: null, pid: '', fecha: null, slots: null, key: '', slot: null, rep: 1, dias: [], res: null, cargando: null, prefHora: null },
   alu: { sel: null } };
 const SRV_EJEMPLOS = [['Quiropraxia', 15, '🦴'], ['Kinesiología', 60, '🦵'], ['Depilación', 30, '✨'], ['Consulta', 30, '🩺']];
 function srvOn(){ return !!(MOD_MAP && MOD_MAP.servicios === true); }
@@ -14146,7 +14166,7 @@ async function srvMaxDiaGuardar(){
 }
 
 // ----- Recepción: sacar turno con servicio, "agendar próximo turno" y repetir cada semana -----
-function srvRcReset(){ SRV.rc = { sel: SRV.rc && SRV.rc.sel, pid: '', fecha: null, slots: null, key: '', slot: null, rep: 1, res: null, cargando: null, prefHora: null }; RC.prox = null; }
+function srvRcReset(){ SRV.rc = { sel: SRV.rc && SRV.rc.sel, pid: '', fecha: null, slots: null, key: '', slot: null, rep: 1, dias: [], res: null, cargando: null, prefHora: null }; RC.prox = null; }
 function srvRcKey(){ const R = SRV.rc; return `${R.sel}|${R.pid}|${R.fecha}`; }
 function srvRcTag(turnoId){   // etiqueta de servicio en la lista "Turnos reservados"
   const x = RC.prox && (RC.prox.futuros || []).find(t => t.turno_id === turnoId);
@@ -14176,9 +14196,22 @@ function srvRcSet(k, v){
   if (k === 'rep') R.rep = parseInt(v, 10) || 1;
   else{
     R[k] = v; R.slot = null; R.slots = null; R.key = ''; R.res = null; R.prefHora = null;
-    if (k === 'sel'){ R.pid = ''; R.ev = null; R.evKey = ''; R.evSel = null; }
+    if (k === 'sel'){ R.pid = ''; R.ev = null; R.evKey = ''; R.evSel = null; R.dias = []; }
   }
   rcRender(RC.msg);
+}
+// (v269) varios días de la semana a la misma hora en una sola operación (lun, mié y vie 15:00)
+function srvDiaSem(iso){ return new Date(iso + 'T12:00:00').getDay(); }   // 0 = domingo
+function srvProxDia(desde, d){ return rcSumarDias(desde, (d - srvDiaSem(desde) + 7) % 7); }   // primera fecha desde 'desde' que cae en el día d
+function srvDiasOrden(desde, arr){ const a = srvDiaSem(desde); return arr.slice().sort((p, q) => ((p - a + 7) % 7) - ((q - a + 7) % 7)); }
+function srvDiasTxt(arr, desde){
+  const n = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], o = srvDiasOrden(desde, arr).map(d => n[d]);
+  return o.length < 2 ? (o[0] || '') : o.slice(0, -1).join(', ') + ' y ' + o[o.length - 1];
+}
+function srvRcDiaTilde(d){
+  const R = SRV.rc; R.dias = R.dias || [];
+  const i = R.dias.indexOf(d); if (i >= 0) R.dias.splice(i, 1); else R.dias.push(d);
+  R.res = null; rcRender(RC.msg);
 }
 function srvRcDia(n){ const f = RC.ficha; if (!f) return; srvRcSet('fecha', rcSumarDias(f.hoy, n)); }
 function srvRcElegir(pid, hora){ SRV.rc.slot = { pid, hora }; rcRender(RC.msg); }
@@ -14217,16 +14250,22 @@ function srvRcHtml(f, tHoy){
     return `<div class="rc-slot ${cls}" ${click} title="hasta ${xe(okEv && libre ? evSuma(rcHora(libre.hora), nEv * s.duracion_min) : rcHora((libre || rs[0]).hora_fin))}"><b>${xe(hora)}</b><span>${sub}</span></div>`;
   }).join('') + '</div>';
   const rep = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 26];
-  h += `<div class="field" style="margin-top:12px;"><label>Repetir</label><select onchange="srvRcSet('rep', this.value)">${rep.map(n => `<option value="${n}" ${R.rep === n ? 'selected' : ''}>${n === 1 ? 'Solo este día' : `Cada semana, el mismo día y hora · ${n} turnos`}</option>`).join('')}</select></div>`;
+  R.dias = (R.dias || []).filter(d => d !== srvDiaSem(R.fecha));   // el día de la fecha elegida ya cuenta
+  const multi = R.dias.length > 0, wd0 = srvDiaSem(R.fecha), nomD = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  h += `<div class="field" style="margin-top:12px;"><label>Días de la semana <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0;">(a la misma hora)</span></label><div class="srv-chips">${[1, 2, 3, 4, 5, 6, 0].map(d => d === wd0 ? `<button type="button" class="srv-chip on" style="cursor:default;" title="Es el día de la fecha elegida arriba" aria-pressed="true">${nomD[d]}</button>` : `<button type="button" class="srv-chip ${R.dias.includes(d) ? 'on' : ''}" onclick="srvRcDiaTilde(${d})">${nomD[d]}</button>`).join('')}</div><div class="muted" style="font-size:12.5px;margin-top:4px;">Tocá más días para agendarlos juntos, por ejemplo lunes, miércoles y viernes. Si no tocás ninguno, es solo el día de la fecha.</div></div>`;
+  h += `<div class="field" style="margin-top:12px;"><label>${multi ? 'Duración' : 'Repetir'}</label><select onchange="srvRcSet('rep', this.value)">${rep.map(n => `<option value="${n}" ${R.rep === n ? 'selected' : ''}>${multi ? (n === 1 ? 'Solo esta semana' : `${n} semanas · ${n * (R.dias.length + 1)} turnos`) : (n === 1 ? 'Solo este día' : `Cada semana, el mismo día y hora · ${n} turnos`)}</option>`).join('')}</select></div>`;
   const etiqueta = R.slot ? ` ${rcEtiquetaDia(R.fecha, f.hoy).toLowerCase()} ${R.slot.hora}` : '';
   const off = (R.slot && !RC.ocupado) ? '' : 'disabled';
-  if (R.rep > 1) h += `<button class="rc-wide" ${off} onclick="srvRcReservar(false)">📅 Agendar ${R.rep} turnos${etiqueta} (cada semana)</button>`;
+  if (R.rep > 1 || multi){
+    const tot = R.rep * (R.dias.length + 1), dtxt = srvDiasTxt([wd0].concat(R.dias), R.fecha);
+    h += `<button class="rc-wide" ${off} onclick="srvRcReservar(false)">📅 Agendar ${tot} turnos${R.slot ? ' · ' + xe(dtxt) + ' ' + xe(R.slot.hora) : etiqueta}${R.rep > 1 ? ' · ' + R.rep + ' semanas' : ''}</button>`;
+  }
   else if (R.fecha === f.hoy && !tHoy) h += `<button class="rc-wide" ${off} onclick="srvRcReservar(true)">📅 Sacar turno${etiqueta} y marcar llegada</button>
     <button class="secondary rc-wide" ${off} onclick="srvRcReservar(false)" style="margin-top:8px;">Solo sacar el turno (todavía no llegó)</button>`;
   else h += `<button class="rc-wide" ${off} onclick="srvRcReservar(false)">📅 Sacar turno${etiqueta}</button>`;
   const previo = SRV.maxDia === 1 ? f.turnos.find(t => t.fecha === R.fecha) : null;
-  if (previo && R.slot && R.rep === 1) h += `<div class="rc-hint">Ya tiene turno ese día (${xe(rcHora(previo.hora))}): al confirmar, se cambia por este y se libera su lugar.</div>`;
-  if (previo && R.rep > 1) h += `<div class="rc-hint">Ya tiene turno el ${xe(rcEtiquetaDia(R.fecha, f.hoy).toLowerCase())} y el límite es 1 por día: esa fecha va a quedar sin agendar y te lo aviso.</div>`;
+  if (previo && R.slot && R.rep === 1 && !multi) h += `<div class="rc-hint">Ya tiene turno ese día (${xe(rcHora(previo.hora))}): al confirmar, se cambia por este y se libera su lugar.</div>`;
+  if (previo && (R.rep > 1 || multi)) h += `<div class="rc-hint">Ya tiene turno el ${xe(rcEtiquetaDia(R.fecha, f.hoy).toLowerCase())} y el límite es 1 por día: esa fecha va a quedar sin agendar y te lo aviso.</div>`;
   return h + srvRcResHtml(f);
 }
 function srvRcResHtml(f){
@@ -14264,10 +14303,25 @@ async function srvRcReservar(marcar){
   RC.ocupado = true;
   const sv = srvPorId(R.sel), fecha = R.fecha, hora = s.hora;
   try{
-    if (R.rep > 1){
-      const r = await sb('rpc/recepcion_agendar_serie', { method: 'POST', body: JSON.stringify({ p_alumno_id: f.alumno_id, p_profesor_id: s.pid, p_servicio_id: R.sel, p_fecha_inicio: fecha, p_hora: hora, p_semanas: R.rep }) });
-      R.res = r; R.horaSerie = hora; R.slot = null; R.slots = null; R.key = ''; R.rep = 1; RC.ocupado = false; R.ev = null; R.evKey = ''; R.evSel = null;
-      await rcRefrescar(r.fallidos ? `Se agendaron ${r.creados} de ${r.creados + r.fallidos} turnos de ${sv ? sv.nombre : 'servicio'} para ${f.nombre}.` : `📅 ${r.creados} turnos de ${sv ? sv.nombre : 'servicio'} agendados para ${f.nombre}, cada semana a las ${hora}.`);
+    if (R.rep > 1 || (R.dias && R.dias.length)){
+      const sem = R.rep, dias = srvDiasOrden(fecha, [srvDiaSem(fecha)].concat(R.dias || []));   // (v269) el día elegido va primero: si es una persona nueva, ahí cae la evaluación
+      const r = { creados: 0, fallidos: 0, resultados: [] };
+      for (const d of dias){
+        const fi = srvProxDia(fecha, d);
+        try{
+          const x = await sb('rpc/recepcion_agendar_serie', { method: 'POST', body: JSON.stringify({ p_alumno_id: f.alumno_id, p_profesor_id: s.pid, p_servicio_id: R.sel, p_fecha_inicio: fi, p_hora: hora, p_semanas: sem }) });
+          r.creados += x.creados || 0; r.fallidos += x.fallidos || 0; r.resultados = r.resultados.concat(x.resultados || []);
+        }catch(e2){
+          if (d === dias[0]) throw e2;   // el primero falló del todo: no se agendó nada
+          const msg = extraerMensajeError(e2);
+          for (let k = 0; k < sem; k++) r.resultados.push({ fecha: rcSumarDias(fi, 7 * k), ok: false, error: msg, alternativas: [] });
+          r.fallidos += sem;
+        }
+      }
+      r.resultados.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+      const dtxt = srvDiasTxt(dias, fecha), cuando = dias.length > 1 ? `${dtxt} a las ${hora}${sem > 1 ? ' durante ' + sem + ' semanas' : ''}` : `cada semana a las ${hora}`;
+      R.res = r; R.horaSerie = hora; R.slot = null; R.slots = null; R.key = ''; R.rep = 1; R.dias = []; RC.ocupado = false; R.ev = null; R.evKey = ''; R.evSel = null;
+      await rcRefrescar(r.fallidos ? `Se agendaron ${r.creados} de ${r.creados + r.fallidos} turnos de ${sv ? sv.nombre : 'servicio'} para ${f.nombre}.` : `📅 ${r.creados} turnos de ${sv ? sv.nombre : 'servicio'} agendados para ${f.nombre}: ${cuando}.`);
       return;
     }
     const previo = SRV.maxDia === 1 ? f.turnos.find(t => t.fecha === fecha) : null;
@@ -18327,11 +18381,11 @@ async function cmRepDatos(alumnoId, desde, hasta){
   return { cl: cl || [], ocu, nofer: new Set((fer || []).map(f => f.fecha)) };
 }
 // ----- Recepción: bloque "Cuota mensual" en la ficha del socio + cobro + pendientes -----
-function rcCmBloque(f){
+function rcCmBloque(f, sinTitulo){
   if (!cmOn() || !cmPuedeOperar() || !f || !f.alumno_id) return '';
   const id = f.alumno_id;
   setTimeout(() => { try{ cmTurnosCargar(id, null); cmMesCargar(id); cmSaldoCargar(id); }catch(e){} }, 30);
-  return `<h2 style="margin:18px 0 4px;">📌 Cuota mensual</h2><div id="cmTurnosBox${id}" class="muted">Cargando…</div><div id="cmMesBox${id}"></div><div id="cmSaldoBox${id}"></div>
+  return `${sinTitulo ? '' : '<h2 style="margin:18px 0 4px;">📌 Cuota mensual</h2>'}<div id="cmTurnosBox${id}" class="muted">Cargando…</div><div id="cmMesBox${id}"></div><div id="cmSaldoBox${id}"></div>
     ${cmPuedeCobrar() ? `<button class="secondary rc-wide" style="margin-top:10px;" onclick="rcCmCobroAbrir('${id}')">💰 Cobrar cuota</button><div id="rcCmCobro${id}"></div>` : ''}`;
 }
 function rcCmPendHtml(){
@@ -18343,7 +18397,7 @@ function rcCmPendToggle(){
   if (b.dataset.open === '1'){ b.dataset.open = ''; b.innerHTML = ''; return; }
   b.dataset.open = '1'; b.innerHTML = '<div class="muted">Cargando…</div>'; cmPendCargar('rcCmPendBox', true);
 }
-async function rcCmPendCobrar(id){ await rcAbrir(id); rcCmCobroAbrir(id); }
+async function rcCmPendCobrar(id){ await rcAbrir(id); RC.tab = 'fijos'; rcRender(RC.msg); rcCmCobroAbrir(id); }
 function rcCmIrTurnos(id){
   const h = document.getElementById('rcCmCobro' + id); if (h && h.dataset.open === '1') rcCmCobroAbrir(id);
   const b = document.getElementById('cmTurnosBox' + id); if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
