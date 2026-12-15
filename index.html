@@ -6369,7 +6369,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 270;
+const APP_VERSION = 271;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12965,9 +12965,16 @@ async function liqMatch(primera){
       p_matricula: p.matricula || null, p_titular: (!mio && LIQ.titular) ? LIQ.titular : null }) });
     p.facturas.forEach((f, i) => {
       const r = (prev.items || [])[i] || {}, pr = r.presentacion || null;
-      f.obra_social_id = r.obra_social_id || null; f.obra_social = r.obra_social || ''; f.pres = pr; f.varias = Number(r.varias || 0);
+      f.obra_social_id = r.obra_social_id || null; f.obra_social = r.obra_social || ''; f.pres = pr; f.auto = pr ? pr.id : null; f.varias = Number(r.varias || 0);
       f.modo = pr ? (f.importe + 0.05 >= Number(pr.total) ? 'completa' : 'parcial') : 'sin_match';
     });
+    { const vistos = new Set(); p.facturas.forEach(f => {
+        if (f.pres && vistos.has(f.pres.id)){
+          const c = (prev.pendientes || []).find(x => x.obra_social_id === f.obra_social_id && x.periodo === f.periodo && x.quincena === f.quincena && !vistos.has(x.id));
+          f.pres = c ? { id: c.id, nro_factura: c.nro_factura, total: c.total, cantidad: c.cantidad, pendientes: c.pendientes, fecha: c.fecha } : null;
+          f.modo = f.pres ? (f.importe + 0.05 >= Number(f.pres.total) ? 'completa' : 'parcial') : 'sin_match'; f.auto = f.pres ? f.pres.id : null;
+        }
+        if (f.pres) vistos.add(f.pres.id); }); }
     L.prev = prev;
     if (prev.titular){ LIQ.titular = prev.titular.id; if (!LIQ.caja) LIQ.caja = prev.titular.caja_id || ''; }
     LIQ.ok = true;
@@ -12985,6 +12992,108 @@ function liqImp(kind, i, v){
 }
 function liqQuitar(kind, i){ LIQ.pre.p[kind].splice(i, 1); osFinPintar(); }
 function liqModo(i, v){ LIQ.pre.p.facturas[i].modo = v; osFinPintar(); }
+// ---- (v271) Subir el PDF de la Orden de pago + elegir a mano la factura presentada + resumen global ----
+const LIQ_PDFJS = { js: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js' };
+const liqErr = m => Object.assign(new Error(m), { liq: true });
+function liqCargarPdfJs(){
+  return new Promise((ok, mal) => {
+    if (window.pdfjsLib){ try{ if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) window.pdfjsLib.GlobalWorkerOptions.workerSrc = LIQ_PDFJS.worker; }catch(e){} return ok(); }
+    const s = document.createElement('script'); s.src = LIQ_PDFJS.js; s.async = true;
+    s.onload = () => { try{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = LIQ_PDFJS.worker; ok(); }catch(e){ mal(new Error('pdfjs')); } };
+    s.onerror = () => mal(new Error('pdfjs'));
+    document.head.appendChild(s);
+    setTimeout(() => mal(new Error('pdfjs')), 15000);
+  });
+}
+// junta los fragmentos de texto de una página en renglones (por altura) y los ordena de izquierda a derecha
+function liqPdfLineas(items){
+  const it = items.filter(x => x && typeof x.str === 'string' && x.str.trim() !== '' && x.transform)
+                  .map(x => ({ s: x.str, x: x.transform[4], y: x.transform[5], w: x.width || 0 }));
+  it.sort((a, b) => b.y - a.y || a.x - b.x);
+  const lineas = [];
+  for (const t of it){
+    const l = lineas.length ? lineas[lineas.length - 1] : null;
+    if (l && Math.abs(l.y - t.y) <= 3) l.t.push(t); else lineas.push({ y: t.y, t: [t] });
+  }
+  return lineas.map(l => {
+    l.t.sort((a, b) => a.x - b.x);
+    let s = '', fin = null;
+    for (const t of l.t){ s += (fin !== null && t.x - fin > 0.8 ? ' ' : '') + t.s; fin = t.x + t.w; }
+    return s;
+  });
+}
+async function liqPdfTexto(file){
+  if (!/\.pdf$/i.test(file.name || '') && file.type !== 'application/pdf') throw liqErr('El archivo tiene que ser un PDF.');
+  if (file.size > 5 * 1024 * 1024) throw liqErr('El PDF es demasiado grande para una orden de pago (más de 5 MB).');
+  await liqCargarPdfJs();
+  const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  if (pdf.numPages > 12) throw liqErr('El PDF tiene demasiadas páginas para una orden de pago.');
+  const out = [];
+  for (let n = 1; n <= pdf.numPages; n++){ const pg = await pdf.getPage(n); const tc = await pg.getTextContent(); out.push(...liqPdfLineas(tc.items)); }
+  return out.join('\n');
+}
+// el archivo se lee en este dispositivo (no se sube a ningún servidor): el texto pasa por el mismo lector que el texto pegado
+async function liqPdf(inp){
+  const f = inp && inp.files && inp.files[0]; if (inp) inp.value = ''; if (!f || LIQ.busy) return;
+  LIQ.msg = ''; LIQ.busy = true; osFinPintar();
+  let txt = '';
+  try{ txt = await liqPdfTexto(f); }
+  catch(e){
+    LIQ.busy = false;
+    LIQ.msg = e && e.liq ? e.message : e && e.name === 'PasswordException' ? 'El PDF tiene contraseña: abrilo, copiá el texto y pegalo acá.'
+      : e && e.name === 'InvalidPDFException' ? 'El archivo no es un PDF válido.' : e && e.message === 'pdfjs' ? 'No pude cargar el lector de PDF (revisá la conexión). Podés copiar el texto del PDF y pegarlo acá.'
+      : 'No pude leer el PDF. Podés copiar el texto y pegarlo acá.';
+    osFinPintar(); return;
+  }
+  LIQ.busy = false;
+  if (txt.replace(/\s/g, '').length < 40){ LIQ.msg = 'El PDF no tiene texto que pueda leer (puede ser una foto o un escaneo). Copiá el texto y pegalo acá.'; osFinPintar(); return; }
+  LIQ.txt = txt; await liqLeer();
+}
+// facturas presentadas que todavía tienen prestaciones pendientes, entre las que se puede elegir a mano (la misma obra social; si no se reconoció, todas)
+function liqOpciones(f){
+  const pend = (LIQ.pre && LIQ.pre.prev && LIQ.pre.prev.pendientes) || [];
+  return pend.filter(c => !f.obra_social_id || c.obra_social_id === f.obra_social_id);
+}
+function liqOpcTxt(c){ return `${c.nro_factura ? 'N° ' + c.nro_factura + ' · ' : ''}${c.obra_social ? c.obra_social + ' · ' : ''}${c.periodo ? osFinPer(c.periodo, c.quincena) + ' · ' : ''}${liqPeso(c.total)} · ${c.pendientes} ${Number(c.pendientes) === 1 ? 'prestación' : 'prestaciones'}`; }
+function liqElegir(i, id){
+  const L = LIQ.pre; if (!L) return; const f = L.p.facturas[i]; if (!f) return;
+  if (!id){ f.pres = null; f.modo = 'sin_match'; }
+  else {
+    const c = ((L.prev && L.prev.pendientes) || []).find(x => x.id === id); if (!c) return;
+    f.pres = { id: c.id, nro_factura: c.nro_factura, total: c.total, cantidad: c.cantidad, pendientes: c.pendientes, fecha: c.fecha };
+    f.modo = f.importe + 0.05 >= Number(c.total) ? 'completa' : 'parcial';
+  }
+  osFinPintar();
+}
+function liqSelHtml(f, i){
+  if (!Array.isArray(LIQ.pre && LIQ.pre.prev && LIQ.pre.prev.pendientes)) return '';   // la base todavía no tiene la v271: sin selector
+  const ops = liqOpciones(f).slice();
+  if (f.pres && !ops.some(c => c.id === f.pres.id)) ops.unshift({ id: f.pres.id, nro_factura: f.pres.nro_factura, total: f.pres.total, pendientes: f.pres.pendientes });
+  if (!ops.length) return '';
+  const usadas = new Set(LIQ.pre.p.facturas.filter((g, j) => j !== i && g.pres).map(g => g.pres.id));
+  return `<div style="margin-top:6px;"><label style="text-transform:none;letter-spacing:0;font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">Factura presentada <select style="max-width:100%;" onchange="liqElegir(${i}, this.value)"><option value="">— Ninguna (solo registrar el importe) —</option>${ops.map(c => `<option value="${xe(c.id)}" ${f.pres && f.pres.id === c.id ? 'selected' : ''} ${usadas.has(c.id) && !(f.pres && f.pres.id === c.id) ? 'disabled' : ''}>${xe(liqOpcTxt(c))}</option>`).join('')}</select></label></div>`;
+}
+// lo global primero: facturado, presentado, diferencia, descuentos y neto; el detalle por factura viene después
+function liqResumenHtml(p, prev, T){
+  const P = liqPeso, r2 = n => Math.round(n * 100) / 100, fs = p.facturas, con = fs.filter(f => f.pres), sin = fs.filter(f => !f.pres);
+  const pres = r2(con.reduce((s, f) => s + Number(f.pres.total), 0)), liqCon = r2(con.reduce((s, f) => s + f.importe, 0)), dif = r2(liqCon - pres), sinImp = r2(sin.reduce((s, f) => s + f.importe, 0));
+  const hay = p.total != null && isFinite(p.total), cierra = hay ? Math.abs(T.neto - p.total) <= 0.05 : null, neto = cierra === true ? p.total : T.neto;
+  const cel = (t, v, nota, color) => `<div style="padding:8px 10px;border:1px solid var(--border,#333);border-radius:8px;"><div class="muted" style="font-size:11.5px;">${t}</div><div style="font-size:16px;font-weight:700;${color ? 'color:' + color + ';' : ''}">${v}</div>${nota ? `<div class="muted" style="font-size:11.5px;">${nota}</div>` : ''}</div>`;
+  let queda = '';
+  if (prev && Array.isArray(prev.pendientes)){
+    const lib = con.filter(f => f.modo === 'completa').reduce((s, f) => { const c = prev.pendientes.find(x => x.id === f.pres.id); return s + (c ? Number(c.pendiente_importe || 0) : 0); }, 0), antes = Number(prev.pendiente_total || 0);
+    queda = ` · Presentado y todavía sin liquidar: <b>${xe(P(antes))}</b> antes de cargar, <b>${xe(P(Math.max(0, r2(antes - lib))))}</b> después`;
+  }
+  return `<div style="margin:6px 0 12px;"><div class="muted" style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Resumen de esta liquidación</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+      ${cel('Facturado por el Colegio', xe(P(T.bruto)), fs.length + (fs.length === 1 ? ' factura' : ' facturas'))}
+      ${cel('Presentado por vos', xe(P(pres)), con.length ? 'de ' + con.length + (con.length === 1 ? ' factura reconocida' : ' facturas reconocidas') : 'ninguna reconocida')}
+      ${cel('Diferencia', (dif > 0 ? '+' : '') + xe(P(dif)), 'liquidado − presentado', Math.abs(dif) <= 0.05 ? '' : dif < 0 ? 'var(--warn-text,#e6a23c)' : '')}
+      ${cel('Descuentos y cuotas', '−' + xe(P(r2(T.descuentos + T.otros))), 'Colegio + cuotas sociales')}
+      ${cel('Depósito neto', xe(P(neto)), cierra === true ? 'coincide con el PDF' : cierra === false ? 'no coincide con el PDF' : '')}
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:6px;">${sin.length ? `Sin reconocer: ${sin.length} ${sin.length === 1 ? 'factura' : 'facturas'} por <b>${xe(P(sinImp))}</b> (entran en el depósito, sin marcar prestaciones)` : 'Todas las facturas del PDF están reconocidas'}${queda}</div></div>`;
+}
 function liqPreHtml(){
   const { p, prev } = LIQ.pre, T = liqTotales(p), tit = prev && prev.titular, mio = titMio(), cajas = (TIT.cobro && TIT.cobro.cajas) || [], P = liqPeso;
   const hay = p.total != null && isFinite(p.total), cierra = hay ? Math.abs(T.neto - p.total) <= 0.05 : null;
@@ -12997,19 +13106,20 @@ function liqPreHtml(){
   const fila = (f, i) => {
     let est;
     if (!f.obra_social_id) est = `<span style="color:var(--warn-text,#e6a23c);">⚠️ No reconocí el código ${xe(f.codigo)}: cargalo en la obra social (Código de entidad)</span>`;
-    else if (!f.pres) est = '<span style="color:var(--warn-text,#e6a23c);">⚠️ No hay una factura presentada de ese período: se registra el importe pero no se marca ninguna prestación</span>';
+    else if (!f.pres) est = `<span style="color:var(--warn-text,#e6a23c);">⚠️ No hay una factura presentada de ese período: ${liqOpciones(f).length ? 'elegí abajo a cuál corresponde, o ' : ''}se registra el importe sin marcar ninguna prestación</span>`;
     else {
       const d = Math.round((f.importe - Number(f.pres.total)) * 100) / 100;
       est = Math.abs(d) <= 0.05 ? `✅ Coincide con la factura ${xe(f.pres.nro_factura || '(sin N°)')} (${f.pres.pendientes} ${f.pres.pendientes === 1 ? 'prestación' : 'prestaciones'})`
         : d < 0 ? `<span style="color:var(--warn-text,#e6a23c);">⚠️ Liquidó ${xe(P(-d))} menos que lo presentado (${xe(P(f.pres.total))}, factura ${xe(f.pres.nro_factura || '—')})</span>`
         : `ℹ️ Liquidó ${xe(P(d))} más que lo presentado (${xe(P(f.pres.total))})`;
-      if (f.varias > 1) est += ' · hay otra factura del mismo período: se toma la más antigua';
+      if (f.varias > 1) est += ' · hay más de una factura de ese período: elegí abajo cuál es (por defecto, la más antigua)';
+      if (f.auto !== undefined && f.pres.id !== f.auto) est = '✋ Elegida a mano · ' + est;
     }
     const acc = f.pres ? `<select onchange="liqModo(${i}, this.value)"><option value="completa" ${f.modo === 'completa' ? 'selected' : ''}>Marcar todas cobradas</option><option value="parcial" ${f.modo === 'parcial' ? 'selected' : ''}>Dejar sin liquidar</option></select>` : '—';
     return `<div style="padding:10px 0;border-bottom:1px solid var(--border,#333);"><div><b>${xe(f.obra_social || f.nombre)}</b> <span class="muted" style="font-size:12.5px;">(${xe(f.codigo)}) ${xe(osFinPer(f.periodo, f.quincena))}</span></div>
       ${f.pacientes ? `<details><summary class="muted" style="font-size:12px;cursor:pointer;">Pacientes</summary><div style="font-size:12px;">${xe(f.pacientes)}</div></details>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px;"><label style="text-transform:none;letter-spacing:0;font-size:12.5px;display:flex;align-items:center;gap:6px;">Liquidado <input style="width:130px;text-align:right;" value="${xe(String(f.importe).replace('.', ','))}" onchange="liqImp('facturas', ${i}, this.value)"></label>
-        <div style="flex:1;min-width:210px;font-size:12.5px;">${est}</div><div>${acc}</div></div></div>`;
+        <div style="flex:1;min-width:210px;font-size:12.5px;">${est}</div><div>${acc}</div></div>${liqSelHtml(f, i)}</div>`;
   };
   const filaDo = (kind, x, i) => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border,#333);"><span style="flex:1;min-width:0;font-size:13.5px;">${xe(x.concepto)}${x.porcentaje != null ? ` <span class="muted">(${xe(String(x.porcentaje).replace('.', ','))}%)</span>` : ''}</span>
     <input style="width:110px;flex:none;text-align:right;" value="${xe(String(x.importe).replace('.', ','))}" onchange="liqImp('${kind}', ${i}, this.value)"><button type="button" class="ghost" style="flex:none;" title="Quitar este renglón" onclick="liqQuitar('${kind}', ${i})">✕</button></div>`;
@@ -13019,6 +13129,7 @@ function liqPreHtml(){
       <div class="field" style="margin:0;"><label>Fecha de acreditación</label><input type="date" value="${xe(LIQ.fecha)}" onchange="LIQ.fecha=this.value"></div>${cajaSel}
       <div class="field" style="margin:0;flex:1;min-width:160px;"><label>Nota (opcional)</label><input value="${xe(LIQ.nota)}" oninput="LIQ.nota=this.value" maxlength="200"></div></div>
     <div class="muted" style="font-size:12.5px;margin-bottom:6px;">Orden de pago del ${xe(p.fecha_liq ? formatearFechaCorta(p.fecha_liq) : '—')} · matrícula ${xe(p.matricula || '—')}. Revisá cada renglón: podés corregir importes o quitar un renglón.</div>
+    ${liqResumenHtml(p, prev, T)}
     <div class="muted" style="font-size:12.5px;font-weight:700;">Facturas liquidadas</div>${p.facturas.map(fila).join('')}
     ${p.descuentos.length ? `<div class="muted" style="font-size:12.5px;font-weight:700;margin-top:12px;">Descuentos del Colegio</div>${p.descuentos.map((x, i) => filaDo('descuentos', x, i)).join('')}` : ''}
     ${p.otros.length ? `<div class="muted" style="font-size:12.5px;font-weight:700;margin-top:12px;">Cuotas sociales y otros débitos (no son un gasto: solo bajan el depósito)</div>${p.otros.map((x, i) => filaDo('otros', x, i)).join('')}` : ''}
@@ -13085,7 +13196,8 @@ function liqFilaHtml(l){
 }
 function liqHtml(){
   if (LIQ.ok === false) return '<div class="rpx-ban">⚠️ Falta activar esta pantalla en la base de datos. Corré <b>v270-os-liquidaciones.sql</b> en Supabase (SQL Editor) y recargá la app.</div>';
-  const carga = LIQ.pre ? liqPreHtml() : `<div class="muted" style="font-size:12.5px;margin-bottom:8px;">Abrí la <b>Orden de pago</b> que te manda el Colegio (PDF), seleccioná todo el texto (Ctrl+A), copialo (Ctrl+C) y pegalo acá. Antes de guardar vas a ver lo que entendió. Se concilia por factura: el Colegio no informa el importe de cada paciente.</div>
+  const carga = LIQ.pre ? liqPreHtml() : `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;"><input type="file" id="liqPdfIn" accept="application/pdf,.pdf" style="display:none" onchange="liqPdf(this)"><button type="button" onclick="document.getElementById('liqPdfIn').click()" ${LIQ.busy ? 'disabled' : ''}>📄 Subir el PDF de la Orden de pago</button><span class="muted" style="font-size:12.5px;">El archivo se lee en este dispositivo: no se sube a ningún lado.</span></div>
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px;">Si el PDF no se puede leer, abrilo, seleccioná todo el texto (Ctrl+A), copialo (Ctrl+C) y pegalo acá. Antes de guardar vas a ver lo que entendió. Se concilia por factura: el Colegio no informa el importe de cada paciente ni el N° de factura.</div>
     <textarea rows="6" style="width:100%;" placeholder="Pegá acá el texto de la Orden de pago…" oninput="LIQ.txt=this.value">${xe(LIQ.txt)}</textarea>
     ${LIQ.msg ? `<div class="rpx-ban" style="margin-top:8px;">${xe(LIQ.msg)}</div>` : ''}
     <div class="row" style="gap:8px;margin-top:8px;"><button type="button" onclick="liqLeer()" ${LIQ.busy ? 'disabled' : ''}>${LIQ.busy ? 'Leyendo…' : 'Leer liquidación'}</button></div>`;
