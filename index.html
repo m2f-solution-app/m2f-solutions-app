@@ -6369,7 +6369,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 269;
+const APP_VERSION = 270;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12473,7 +12473,7 @@ function titHay(){ return TIT.ok === true && titActivos().length > 0; }
 function titMio(){ return (TIT.lista || []).find(t => t.mio) || null; }
 async function titCargar(){
   if (!osOn() || !osRolOk()) return null;
-  try{ TIT.lista = await sb('rpc/os_titulares_listar', { method: 'POST', body: '{}' }) || []; TIT.ok = true; TIT.err = ''; }
+  try{ TIT.lista = await sb('rpc/os_titulares_listar', { method: 'POST', body: '{}' }) || []; TIT.ok = true; TIT.err = ''; await titCobroCargar(); }
   catch(e){ TIT.lista = null; TIT.ok = osSinSql(e) ? false : null; TIT.err = extraerMensajeError(e); }
   return TIT.lista;
 }
@@ -12519,12 +12519,12 @@ function osTitHtml(){
   if (!osGimVer() || TIT.ok === false) return '';
   if (!TIT.lista) return TIT.err ? `<div class="card"><div class="rpx-ban">${xe(TIT.err)}</div></div>` : '<div class="card muted">Cargando titulares…</div>';
   const mio = titMio(), cab = '<h3 style="margin:0 0 4px;">Titulares de facturación</h3>';
-  if (mio) return `<div class="card">${cab}<div class="muted" style="font-size:12.5px;">Tu cuenta factura como <b>${xe(mio.nombre)}</b>: en Finanzas ves y presentás solo lo tuyo.</div></div>`;
+  if (mio) return `<div class="card">${cab}<div class="muted" style="font-size:12.5px;">Tu cuenta factura como <b>${xe(mio.nombre)}</b>: en Finanzas ves y presentás solo lo tuyo.</div>${titCobroFila(mio)}</div>`;
   const L = TIT.lista, sinTit = L.length ? Number(L[0].ordenes_sin_titular || 0) : 0, act = titActivos();
   const masivo = (sinTit > 0 && act.length) ? `<div class="rpx-ban" style="margin-top:10px;">${sinTit} ${sinTit === 1 ? 'orden' : 'órdenes'} sin titular. <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap;"><select onchange="TIT.masivo=this.value"><option value="">Asignar todas a…</option>${titOpciones(TIT.masivo, false)}</select><button type="button" class="secondary" onclick="titMasivo()">Asignar</button></div></div>` : '';
   return `<div class="card">${cab}
     <div class="muted" style="font-size:12.5px;margin-bottom:8px;">Quién factura a las obras sociales (por ejemplo, cada dueño). Se elige en la orden del paciente, no depende de quién atiende. Un administrador general <b>vinculado</b> a un titular ve y presenta solo lo suyo; tu cuenta, sin vincular, ve todo. El coseguro y el estampillado entran a la caja del gimnasio.</div>
-    ${L.length ? L.map(titFilaHtml).join('') : '<div class="muted">Todavía no cargaste ninguno. Sin titulares todo funciona como antes.</div>'}
+    ${L.length ? L.map(t => titFilaHtml(t) + titCobroFila(t)).join('') : '<div class="muted">Todavía no cargaste ninguno. Sin titulares todo funciona como antes.</div>'}
     <div class="row" style="gap:8px;align-items:flex-end;margin:10px 0 6px;flex-wrap:wrap;"><div class="field" style="flex:1;min-width:160px;"><label>Nuevo titular</label><input maxlength="80" placeholder="Ej: Dr. Pérez" value="${xe(TIT.nuevo.nombre)}" oninput="TIT.nuevo.nombre=this.value"></div>
       <div class="field" style="flex:1;min-width:180px;"><label>Cuenta que lo ve (opcional)</label><select onchange="TIT.nuevo.perfil=this.value">${titCuentasOpc(TIT.nuevo.perfil, null)}</select></div>
       <button type="button" onclick="titNuevoGuardar()">Agregar</button></div>
@@ -12565,6 +12565,7 @@ async function titIngAsignar(id, v){
 }
 function titIngCelda(x){
   if (!titHay()) return '';
+  if (x.tipo === 'obra_social') return `<td>${xe(x.titular || 'Gimnasio')}</td>`;   // (v270) el depósito del Colegio no se reasigna
   const puede = srvEsAdmin(), mio = titMio();
   if (!puede || (mio && x.titular_id && x.titular_id !== mio.id)) return `<td>${xe(x.titular || 'Gimnasio')}</td>`;
   const opts = mio ? [mio] : titActivos();
@@ -12858,22 +12859,261 @@ async function osFinCargar(){
   }catch(e){ OSF.res = null; OSF.proy = null; OSF.ok = osSinSql(e) ? false : null; OSF.err = extraerMensajeError(e); }
   OSF.cargando = false; osFinPintar();
 }
-function osFinVista(v){ OSF.vista = v; osFinPintar(); }
+function osFinVista(v){ OSF.vista = v; if (v === 'liq') liqIniciar(); osFinPintar(); }
 function osFinAgendado(on){ OSF.agendado = !!on; osFinPintar(); }
 async function osFinMeses(n){ OSF.meses = Number(n) || 6; OSF.cargando = false; await osFinCargar(); }
 function osFinPintar(){
   const el = document.getElementById('cobTabOs'); if (!el) return;
   if (!osFinOk()){ el.innerHTML = ''; return; }
   let cuerpo;
-  if (OSF.ok === false) cuerpo = '<div class="rpx-ban">⚠️ Falta activar esta pantalla en la base de datos. Corré <b>v260-os-facturar.sql</b> en Supabase (SQL Editor) y recargá la app.</div>';
+  if (OSF.vista === 'liq') cuerpo = liqHtml();   // (v270)
+  else if (OSF.ok === false) cuerpo = '<div class="rpx-ban">⚠️ Falta activar esta pantalla en la base de datos. Corré <b>v260-os-facturar.sql</b> en Supabase (SQL Editor) y recargá la app.</div>';
   else if (OSF.err) cuerpo = `<div class="rpx-ban">${xe(OSF.err)}</div><button type="button" onclick="osFinCargar()" style="margin-top:8px;">Reintentar</button>`;
   else if (!OSF.res || !OSF.proy) cuerpo = '<div class="muted">Cargando…</div>';
   else cuerpo = OSF.vista === 'facturar' ? osFinFacturarHtml() : osFinProyeccionHtml();
   const chip = (v, t) => `<span class="chip-toggle ${OSF.vista === v ? 'active' : ''}" onclick="osFinVista('${v}')" style="cursor:pointer;">${t}</span>`;
-  el.innerHTML = `<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">${chip('facturar', '📋 A facturar')}${chip('proyeccion', '📅 Cuándo entra')}
+  el.innerHTML = `<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">${chip('facturar', '📋 A facturar')}${chip('proyeccion', '📅 Cuándo entra')}${chip('liq', '🧾 Liquidaciones')}
     <button type="button" onclick="osFinCargar()" style="margin-left:auto;">↻ Actualizar</button></div>
-    ${osFinTitSel()}
+    ${OSF.vista === 'liq' ? '' : osFinTitSel()}
     ${OSF.ultimo ? `<div class="rpx-ban" style="margin-bottom:10px;">✅ ${xe(OSF.ultimo)}</div>` : ''}${cuerpo}</div>`;
+}
+// ----- (v270) Obras sociales · 🧾 Liquidaciones: se pega el texto de la "Orden de pago" del Colegio, se revisa y se concilia POR FACTURA -----
+// SQL: v270-os-liquidaciones.sql. Solo administrador general (cada dueño ve solo lo suyo). El depósito entra NETO a la caja Banco del titular.
+// (v270) Lee el texto de la "Orden de pago" del Colegio (pegado desde el PDF). Devuelve lo que entendió; la pantalla lo muestra para corregir antes de guardar.
+function liqNum(s){
+  s = String(s == null ? '' : s).replace(/[$\s]/g, '');
+  const neg = /^-/.test(s); s = s.replace(/^-/, '');
+  let v;
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) v = s.replace(/,/g, '');
+  else if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) v = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d+([.,]\d+)?$/.test(s)) v = s.replace(',', '.');
+  else return NaN;
+  const n = Number(v); return neg ? -n : n;
+}
+function liqParse(raw){
+  const flat = String(raw || '').replace(/\r/g, ' ').replace(/[\s ]+/g, ' ').trim();
+  const out = { matricula: '', fecha_liq: '', fecha_acred: '', facturas: [], descuentos: [], otros: [], total: null, errores: [], avisos: [] };
+  const MES = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
+  const iso = (d, m, y) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  if (flat.length < 40){ out.errores.push('Pegá el texto de la orden de pago del Colegio.'); return out; }
+  if ((flat.match(/Profesional:\s*\(/gi) || []).length > 1) out.errores.push('El texto tiene más de una orden de pago (más de un profesional). Pegá una por vez.');
+  let m;
+  if ((m = flat.match(/Profesional:\s*\(\s*([A-Za-z0-9.\-]+)\s*\)/i))) out.matricula = m[1];
+  if ((m = flat.match(/liquidaci[oó]n efectuada el:?\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i))) out.fecha_liq = iso(m[1], m[2], m[3]);
+  if ((m = flat.match(/acreditaci[oó]n:?\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i))) out.fecha_acred = iso(m[1], m[2], m[3]);
+  const reF = /Factura a\s+[^()$]*?\(\s*(\d{2,6})\s*\)\s*(.+?)\s+(?:(1ra|1era|1°|1º|1ª|2da|2a|2°|2º|2ª|primera|segunda)\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\s+(\d{4})\s*\$\s*(-?[\d.,]+)/gi;
+  const monedas = [];
+  while ((m = reF.exec(flat))){
+    const q = m[3] ? (/^(1|prim)/i.test(m[3]) ? 1 : 2) : null, rest = m[2], k = rest.indexOf(' - ');
+    const imp = Math.abs(liqNum(m[6]));
+    out.facturas.push({ codigo: m[1], nombre: (k >= 0 ? rest.slice(0, k) : rest).trim(), pacientes: k >= 0 ? rest.slice(k + 3).trim() : '', periodo: iso(1, MES[m[4].toLowerCase()], m[5]), quincena: q, importe: imp });
+    monedas.push(m.index + m[0].lastIndexOf('$'));
+  }
+  const reD = /([A-Za-zÁÉÍÓÚÑáéíóúñ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9 .\/-]*?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)\s*\$\s*(-?[\d.,]+)/g;
+  while ((m = reD.exec(flat))){
+    out.descuentos.push({ concepto: m[1].trim(), porcentaje: Number(String(m[2]).replace(',', '.')), importe: Math.abs(liqNum(m[3])) });
+    monedas.push(m.index + m[0].lastIndexOf('$'));
+  }
+  // resto de los montos negativos que no son porcentaje (cuotas sociales y otros débitos del Colegio)
+  const reM = /\$\s*(-?[\d.,]+)/g; let prev = 0;
+  while ((m = reM.exec(flat))){
+    const ini = m.index, neg = /^-/.test(m[1]), v = Math.abs(liqNum(m[1]));
+    if (neg && v > 0 && !monedas.includes(ini)){
+      let c = flat.slice(prev, ini).replace(/^\s*(Subtotal|Importe)\b\s*/i, '').replace(/\bDbitos\b/g, 'Débitos').replace(/\s+/g, ' ').trim();
+      out.otros.push({ concepto: c || 'Otro descuento del Colegio', importe: v });
+    }
+    prev = ini + m[0].length;
+  }
+  let tm = null; const reT = /TOTAL\b[^$]*\$\s*(-?[\d.,]+)/g; while ((m = reT.exec(flat))) tm = m;
+  if (tm) out.total = liqNum(tm[1]);
+  if (!out.facturas.length) out.errores.push('No encontré facturas en el texto. Revisá que hayas copiado la orden de pago completa.');
+  if (out.facturas.some(f => !isFinite(f.importe)) || out.descuentos.some(f => !isFinite(f.importe)) || out.otros.some(f => !isFinite(f.importe))) out.errores.push('Hay un importe que no pude leer.');
+  if (!out.matricula) out.avisos.push('No encontré la matrícula del profesional.');
+  if (!out.fecha_acred) out.avisos.push('No encontré la fecha de acreditación: poné la del depósito.');
+  if (out.total == null || !isFinite(out.total)) out.avisos.push('No encontré el TOTAL del PDF: no puedo comprobar que cierre.');
+  return out;
+}
+function liqTotales(p){
+  const r2 = n => Math.round(n * 100) / 100;
+  const b = r2(p.facturas.reduce((s, x) => s + x.importe, 0)), d = r2(p.descuentos.reduce((s, x) => s + x.importe, 0)), o = r2(p.otros.reduce((s, x) => s + x.importe, 0));
+  return { bruto: b, descuentos: d, otros: o, neto: r2(b - d - o) };
+}
+
+function liqPeso(n){ const v = Number(n); return isFinite(v) ? '$' + v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; }   // con centavos: la liquidación se concilia al centavo
+const LIQ = { ok: null, err: '', hist: null, txt: '', pre: null, msg: '', busy: false, abierto: null, titular: '', caja: '', fecha: '', nota: '', anul: null, guardando: false };
+function liqIniciar(){ titCargar().then(() => { liqHistCargar(); }); }
+async function liqHistCargar(){
+  try{ LIQ.hist = await sb('rpc/os_liq_listar', { method: 'POST', body: JSON.stringify({ p_limite: 50 }) }) || []; LIQ.ok = true; LIQ.err = ''; }
+  catch(e){ LIQ.hist = null; LIQ.ok = osSinSql(e) ? false : null; LIQ.err = osSinSql(e) ? '' : extraerMensajeError(e); }
+  osFinPintar();
+}
+function liqReset(){ LIQ.txt = ''; LIQ.pre = null; LIQ.msg = ''; LIQ.titular = ''; LIQ.caja = ''; LIQ.fecha = ''; LIQ.nota = ''; LIQ.guardando = false; }
+function liqCajaDe(tid){ const c = TIT.cobro && (TIT.cobro.titulares || []).find(x => x.id === tid); return c && c.caja_id ? c.caja_id : ''; }
+async function liqLeer(){
+  LIQ.msg = ''; const p = liqParse(LIQ.txt);
+  if (p.errores.length){ LIQ.pre = null; LIQ.msg = p.errores.join(' '); osFinPintar(); return; }
+  LIQ.pre = { p, prev: null }; LIQ.titular = ''; LIQ.caja = ''; LIQ.fecha = p.fecha_acred || dateAIso(new Date()); LIQ.nota = '';
+  await liqMatch(true);
+}
+// relaciona cada factura del PDF con la factura presentada (obra social + período + quincena + titular)
+async function liqMatch(primera){
+  const L = LIQ.pre; if (!L) return; const p = L.p; LIQ.busy = true; LIQ.msg = ''; osFinPintar();
+  try{
+    const mio = titMio();
+    const prev = await sb('rpc/os_liq_preview', { method: 'POST', body: JSON.stringify({
+      p_items: p.facturas.map(f => ({ tipo: 'factura', concepto: f.nombre, codigo: f.codigo, periodo: f.periodo, quincena: f.quincena, importe: f.importe })),
+      p_matricula: p.matricula || null, p_titular: (!mio && LIQ.titular) ? LIQ.titular : null }) });
+    p.facturas.forEach((f, i) => {
+      const r = (prev.items || [])[i] || {}, pr = r.presentacion || null;
+      f.obra_social_id = r.obra_social_id || null; f.obra_social = r.obra_social || ''; f.pres = pr; f.varias = Number(r.varias || 0);
+      f.modo = pr ? (f.importe + 0.05 >= Number(pr.total) ? 'completa' : 'parcial') : 'sin_match';
+    });
+    L.prev = prev;
+    if (prev.titular){ LIQ.titular = prev.titular.id; if (!LIQ.caja) LIQ.caja = prev.titular.caja_id || ''; }
+    LIQ.ok = true;
+  }catch(e){
+    if (osSinSql(e)){ LIQ.ok = false; LIQ.pre = null; } else { LIQ.msg = extraerMensajeError(e); if (primera) LIQ.pre = null; }
+  }
+  LIQ.busy = false; osFinPintar();
+}
+async function liqTitCambio(v){ LIQ.titular = v || ''; LIQ.caja = liqCajaDe(LIQ.titular) || LIQ.caja; await liqMatch(false); }
+function liqImp(kind, i, v){
+  const x = LIQ.pre.p[kind][i]; const n = liqNum(String(v).replace(/^\$/, '')); if (!isFinite(n) || n <= 0){ toast('Poné un importe mayor que cero.', true); osFinPintar(); return; }
+  x.importe = Math.round(n * 100) / 100;
+  if (kind === 'facturas' && x.pres && x.modo !== 'sin_match') x.modo = (x.importe + 0.05 >= Number(x.pres.total)) ? 'completa' : 'parcial';
+  osFinPintar();
+}
+function liqQuitar(kind, i){ LIQ.pre.p[kind].splice(i, 1); osFinPintar(); }
+function liqModo(i, v){ LIQ.pre.p.facturas[i].modo = v; osFinPintar(); }
+function liqPreHtml(){
+  const { p, prev } = LIQ.pre, T = liqTotales(p), tit = prev && prev.titular, mio = titMio(), cajas = (TIT.cobro && TIT.cobro.cajas) || [], P = liqPeso;
+  const hay = p.total != null && isFinite(p.total), cierra = hay ? Math.abs(T.neto - p.total) <= 0.05 : null;
+  let titH;
+  if (mio) titH = `<div style="font-size:13.5px;">👤 Titular: <b>${xe(mio.nombre)}</b></div>`;
+  else if (titHay()) titH = `<div class="field" style="margin:0;min-width:200px;"><label>Titular de esta liquidación</label><select onchange="liqTitCambio(this.value)"><option value="">— Elegí —</option>${titOpciones(LIQ.titular, false)}</select></div>`;
+  else titH = '';
+  const avisoMat = prev && prev.matricula_coincide === false ? `<div class="rpx-ban" style="margin-bottom:8px;">⚠️ La matrícula del PDF (${xe(p.matricula)}) no es la de tu titular${tit && tit.matricula ? ' (' + xe(tit.matricula) + ')' : ''}. Revisá que sea tu liquidación.</div>`
+    : (prev && !prev.titular && titHay() && !mio ? `<div class="rpx-ban" style="margin-bottom:8px;">No reconocí al titular${p.matricula ? ' con la matrícula ' + xe(p.matricula) : ''}. Elegilo a mano${p.matricula ? ' (podés cargar su matrícula en Mi gimnasio → Titulares para que la próxima vez lo reconozca solo)' : ''}.</div>` : '');
+  const fila = (f, i) => {
+    let est;
+    if (!f.obra_social_id) est = `<span style="color:var(--warn-text,#e6a23c);">⚠️ No reconocí el código ${xe(f.codigo)}: cargalo en la obra social (Código de entidad)</span>`;
+    else if (!f.pres) est = '<span style="color:var(--warn-text,#e6a23c);">⚠️ No hay una factura presentada de ese período: se registra el importe pero no se marca ninguna prestación</span>';
+    else {
+      const d = Math.round((f.importe - Number(f.pres.total)) * 100) / 100;
+      est = Math.abs(d) <= 0.05 ? `✅ Coincide con la factura ${xe(f.pres.nro_factura || '(sin N°)')} (${f.pres.pendientes} ${f.pres.pendientes === 1 ? 'prestación' : 'prestaciones'})`
+        : d < 0 ? `<span style="color:var(--warn-text,#e6a23c);">⚠️ Liquidó ${xe(P(-d))} menos que lo presentado (${xe(P(f.pres.total))}, factura ${xe(f.pres.nro_factura || '—')})</span>`
+        : `ℹ️ Liquidó ${xe(P(d))} más que lo presentado (${xe(P(f.pres.total))})`;
+      if (f.varias > 1) est += ' · hay otra factura del mismo período: se toma la más antigua';
+    }
+    const acc = f.pres ? `<select onchange="liqModo(${i}, this.value)"><option value="completa" ${f.modo === 'completa' ? 'selected' : ''}>Marcar todas cobradas</option><option value="parcial" ${f.modo === 'parcial' ? 'selected' : ''}>Dejar sin liquidar</option></select>` : '—';
+    return `<div style="padding:10px 0;border-bottom:1px solid var(--border,#333);"><div><b>${xe(f.obra_social || f.nombre)}</b> <span class="muted" style="font-size:12.5px;">(${xe(f.codigo)}) ${xe(osFinPer(f.periodo, f.quincena))}</span></div>
+      ${f.pacientes ? `<details><summary class="muted" style="font-size:12px;cursor:pointer;">Pacientes</summary><div style="font-size:12px;">${xe(f.pacientes)}</div></details>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px;"><label style="text-transform:none;letter-spacing:0;font-size:12.5px;display:flex;align-items:center;gap:6px;">Liquidado <input style="width:130px;text-align:right;" value="${xe(String(f.importe).replace('.', ','))}" onchange="liqImp('facturas', ${i}, this.value)"></label>
+        <div style="flex:1;min-width:210px;font-size:12.5px;">${est}</div><div>${acc}</div></div></div>`;
+  };
+  const filaDo = (kind, x, i) => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border,#333);"><span style="flex:1;min-width:0;font-size:13.5px;">${xe(x.concepto)}${x.porcentaje != null ? ` <span class="muted">(${xe(String(x.porcentaje).replace('.', ','))}%)</span>` : ''}</span>
+    <input style="width:110px;flex:none;text-align:right;" value="${xe(String(x.importe).replace('.', ','))}" onchange="liqImp('${kind}', ${i}, this.value)"><button type="button" class="ghost" style="flex:none;" title="Quitar este renglón" onclick="liqQuitar('${kind}', ${i})">✕</button></div>`;
+  const cajaSel = cajas.length ? `<div class="field" style="margin:0;min-width:220px;flex:1;"><label>Caja Banco donde se acreditó</label><select onchange="LIQ.caja=this.value"><option value="">— Elegí —</option>${cajas.map(k => `<option value="${k.id}" ${k.id === LIQ.caja ? 'selected' : ''}>${xe(k.nombre)}${k.sede ? ' · ' + xe(k.sede) : ''}</option>`).join('')}</select></div>` : '';
+  return `${avisoMat}${p.avisos.length ? `<div class="rpx-ban" style="margin-bottom:8px;">${p.avisos.map(xe).join('<br>')}</div>` : ''}
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">${titH}
+      <div class="field" style="margin:0;"><label>Fecha de acreditación</label><input type="date" value="${xe(LIQ.fecha)}" onchange="LIQ.fecha=this.value"></div>${cajaSel}
+      <div class="field" style="margin:0;flex:1;min-width:160px;"><label>Nota (opcional)</label><input value="${xe(LIQ.nota)}" oninput="LIQ.nota=this.value" maxlength="200"></div></div>
+    <div class="muted" style="font-size:12.5px;margin-bottom:6px;">Orden de pago del ${xe(p.fecha_liq ? formatearFechaCorta(p.fecha_liq) : '—')} · matrícula ${xe(p.matricula || '—')}. Revisá cada renglón: podés corregir importes o quitar un renglón.</div>
+    <div class="muted" style="font-size:12.5px;font-weight:700;">Facturas liquidadas</div>${p.facturas.map(fila).join('')}
+    ${p.descuentos.length ? `<div class="muted" style="font-size:12.5px;font-weight:700;margin-top:12px;">Descuentos del Colegio</div>${p.descuentos.map((x, i) => filaDo('descuentos', x, i)).join('')}` : ''}
+    ${p.otros.length ? `<div class="muted" style="font-size:12.5px;font-weight:700;margin-top:12px;">Cuotas sociales y otros débitos (no son un gasto: solo bajan el depósito)</div>${p.otros.map((x, i) => filaDo('otros', x, i)).join('')}` : ''}
+    <div style="margin:12px 0;font-size:14px;line-height:1.7;">Facturas liquidadas: <b>${xe(P(T.bruto))}</b> · Descuentos: <b>−${xe(P(T.descuentos))}</b> · Cuotas y otros: <b>−${xe(P(T.otros))}</b><br>
+      <span style="font-size:16px;">Depósito neto a registrar: <b>${xe(P(cierra === true ? p.total : T.neto))}</b></span>
+      ${cierra === true ? ` <span style="color:var(--ok-text,#2e9e5b);">✅ coincide con el TOTAL del PDF (${xe(P(p.total))})</span>` : cierra === false ? ` <span style="color:var(--warn-text,#e6a23c);">⚠️ el TOTAL del PDF es ${xe(P(p.total))}: no coincide (diferencia ${xe(P(Math.abs(T.neto - p.total)))}). Revisá los renglones.</span>` : ''}</div>
+    ${LIQ.msg ? `<div class="rpx-ban" style="margin-bottom:8px;">${xe(LIQ.msg)}</div>` : ''}
+    <div class="row" style="gap:8px;flex-wrap:wrap;"><button type="button" onclick="liqConfirmar(false)" ${LIQ.guardando || LIQ.busy ? 'disabled' : ''}>${LIQ.guardando ? 'Guardando…' : 'Confirmar y registrar el depósito'}</button><button type="button" class="ghost" onclick="liqReset();osFinPintar();">Cancelar</button></div>
+    <div class="muted" style="font-size:12px;margin-top:8px;">Al confirmar: las facturas marcadas pasan a <b>cobradas</b>, las demás quedan <b>sin liquidar</b> (pendientes de una próxima liquidación) y el neto entra a la caja Banco en la fecha de acreditación.</div>`;
+}
+async function liqConfirmar(forzar){
+  const L = LIQ.pre; if (!L || LIQ.guardando) return; const p = L.p, mio = titMio();
+  const titular = mio ? mio.id : (LIQ.titular || (L.prev && L.prev.titular ? L.prev.titular.id : ''));
+  if (titHay() && !titular){ toast('Elegí a qué titular corresponde la liquidación.', true); return; }
+  if (!LIQ.fecha){ toast('Poné la fecha de acreditación.', true); return; }
+  const cajas = (TIT.cobro && TIT.cobro.cajas) || [];
+  if (cajas.length && !LIQ.caja){ toast('Elegí en qué caja Banco se acreditó el depósito.', true); return; }
+  if (!p.facturas.length){ toast('No queda ninguna factura.', true); return; }
+  const items = [
+    ...p.facturas.map(f => ({ tipo: 'factura', concepto: `${f.nombre} · ${osFinPer(f.periodo, f.quincena)}`, codigo: f.codigo, obra_social_id: f.obra_social_id, periodo: f.periodo, quincena: f.quincena, importe: f.importe, presentacion_id: f.pres ? f.pres.id : null, modo: f.pres ? f.modo : 'sin_match', pacientes: f.pacientes || null })),
+    ...p.descuentos.map(x => ({ tipo: 'descuento', concepto: x.concepto, porcentaje: x.porcentaje, importe: x.importe })),
+    ...p.otros.map(x => ({ tipo: 'otro', concepto: x.concepto, importe: x.importe }))];
+  LIQ.guardando = true; osFinPintar();
+  try{
+    const r = await sb('rpc/os_liq_confirmar', { method: 'POST', body: JSON.stringify({ p_titular: titular || null, p_matricula: p.matricula || null, p_fecha_liq: p.fecha_liq || null, p_fecha_acred: LIQ.fecha,
+      p_caja: LIQ.caja || null, p_items: items, p_total_pdf: hay2(p), p_nota: LIQ.nota || null, p_forzar: !!forzar }) });
+    LIQ.guardando = false;
+    if (r && r.ok){
+      const n = r.cobradas || 0; OSF.ultimo = `Liquidación cargada: depósito de ${liqPeso(r.neto)} registrado en la caja Banco${n ? ` · ${n} ${n === 1 ? 'prestación cobrada' : 'prestaciones cobradas'}` : ''}.`;
+      liqReset(); toast('Liquidación cargada ✓'); await liqHistCargar(); OSF.cargando = false; osFinCargar(); return;
+    }
+    const m = r && r.motivo;
+    if (m === 'no_cierra' && confirm(`El TOTAL del PDF (${liqPeso(r.informado)}) no coincide con lo calculado (${liqPeso(r.calculado)}). ¿Cargarla igual?`)) return liqConfirmar(true);
+    if (m === 'repetida' && confirm('Ya hay una liquidación igual cargada (mismo titular, fecha y montos). ¿Cargarla de todos modos?')) return liqConfirmar(true);
+    if (m === 'otra_matricula' && confirm(`La matrícula del PDF no es la de tu titular (${r.matricula || '—'}). ¿Cargarla igual?`)) return liqConfirmar(true);
+  }catch(e){ LIQ.guardando = false; toast(extraerMensajeError(e), true); }
+  osFinPintar();
+}
+function hay2(p){ return p.total != null && isFinite(p.total) ? p.total : null; }
+function liqAbrir(id){ LIQ.abierto = LIQ.abierto === id ? null : id; osFinPintar(); }
+function liqAnularAbrir(id){ LIQ.anul = LIQ.anul && LIQ.anul.id === id ? null : { id, motivo: '', busy: false }; osFinPintar(); }
+async function liqAnular(){
+  const A = LIQ.anul; if (!A || A.busy) return; if (String(A.motivo || '').trim().length < 3){ toast('Escribí el motivo de la anulación.', true); return; }
+  A.busy = true; osFinPintar();
+  try{ const r = await sb('rpc/os_liq_anular', { method: 'POST', body: JSON.stringify({ p_id: A.id, p_motivo: A.motivo }) });
+    LIQ.anul = null; toast(`Liquidación anulada ✓${r && r.devueltas ? ` · ${r.devueltas} prestaciones vuelven a "presentada"` : ''}`); await liqHistCargar(); OSF.cargando = false; osFinCargar();
+  }catch(e){ A.busy = false; toast(extraerMensajeError(e), true); osFinPintar(); }
+}
+function liqDetalleHtml(l){
+  const MODO = { completa: 'Prestaciones cobradas', parcial: 'Quedó sin liquidar', sin_match: 'Sin factura asociada' };
+  const fila = i => `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;padding:6px 0;border-bottom:1px solid var(--border,#333);"><div style="flex:1;min-width:180px;">${i.tipo === 'factura' ? '🧾' : i.tipo === 'descuento' ? '➖' : '💳'} ${xe(i.concepto)}${i.porcentaje != null ? ` <span class="muted">(${xe(String(i.porcentaje).replace('.', ','))}%)</span>` : ''}
+      ${i.nro_factura ? `<div class="muted" style="font-size:12px;">Factura ${xe(i.nro_factura)}${i.presentado != null ? ' · presentado ' + xe(liqPeso(i.presentado)) : ''}</div>` : ''}${i.tipo === 'factura' && MODO[i.modo] ? `<div class="muted" style="font-size:12px;">${xe(MODO[i.modo])}</div>` : ''}</div>
+      <div style="font-weight:700;">${i.tipo === 'factura' ? '' : '−'}${xe(liqPeso(i.importe))}</div></div>`;
+  return `<div style="margin:4px 0 10px;">${(l.items || []).map(fila).join('')}
+    <div class="muted" style="font-size:12.5px;margin-top:6px;">Matrícula ${xe(l.matricula || '—')} · Orden de pago del ${xe(l.fecha_liquidacion ? formatearFechaCorta(l.fecha_liquidacion) : '—')} · Neto ${xe(liqPeso(l.neto))} (bruto ${xe(liqPeso(l.bruto))}, descuentos ${xe(liqPeso(l.descuentos))}, cuotas y otros ${xe(liqPeso(l.otros))})${l.nota ? ' · ' + xe(l.nota) : ''}${l.anulada ? ' · Anulada: ' + xe(l.anulada_motivo || '') : ''}</div></div>`;
+}
+function liqFilaHtml(l){
+  const nf = (l.items || []).filter(i => i.tipo === 'factura').length, ab = LIQ.abierto === l.id, A = LIQ.anul && LIQ.anul.id === l.id ? LIQ.anul : null;
+  return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border,#333);${l.anulada ? 'opacity:.6;' : ''}"><b>🧾 Acreditada el ${xe(formatearFechaCorta(l.fecha_acreditacion))}</b>${l.titular ? `<span class="pill">👤 ${xe(l.titular)}</span>` : ''}
+    <span class="muted" style="font-size:12.5px;">${nf} ${nf === 1 ? 'factura' : 'facturas'} · neto <b>${xe(liqPeso(l.neto))}</b>${l.caja ? ' · 🏦 ' + xe(l.caja) : ''}${l.anulada ? ' · <b>ANULADA</b>' : ''}</span>
+    <span style="margin-left:auto;display:flex;gap:6px;"><button type="button" class="ghost" onclick="liqAbrir('${l.id}')">${ab ? 'Ocultar' : 'Ver detalle'}</button>${l.anulada ? '' : `<button type="button" class="ghost" onclick="liqAnularAbrir('${l.id}')">Anular</button>`}</span></div>${ab ? liqDetalleHtml(l) : ''}
+    ${A ? `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin:6px 0 10px;"><div class="field" style="margin:0;flex:1;min-width:200px;"><label>Motivo de la anulación</label><input maxlength="120" value="${xe(A.motivo)}" oninput="LIQ.anul.motivo=this.value" placeholder="Ej.: se cargó dos veces"></div><button type="button" onclick="liqAnular()" ${A.busy ? 'disabled' : ''}>Confirmar anulación</button><button type="button" class="ghost" onclick="LIQ.anul=null;osFinPintar();">Cancelar</button></div>
+      <div class="muted" style="font-size:12px;margin-bottom:8px;">Se anula el depósito de la caja y las facturas vuelven a "presentada".</div>` : ''}`;
+}
+function liqHtml(){
+  if (LIQ.ok === false) return '<div class="rpx-ban">⚠️ Falta activar esta pantalla en la base de datos. Corré <b>v270-os-liquidaciones.sql</b> en Supabase (SQL Editor) y recargá la app.</div>';
+  const carga = LIQ.pre ? liqPreHtml() : `<div class="muted" style="font-size:12.5px;margin-bottom:8px;">Abrí la <b>Orden de pago</b> que te manda el Colegio (PDF), seleccioná todo el texto (Ctrl+A), copialo (Ctrl+C) y pegalo acá. Antes de guardar vas a ver lo que entendió. Se concilia por factura: el Colegio no informa el importe de cada paciente.</div>
+    <textarea rows="6" style="width:100%;" placeholder="Pegá acá el texto de la Orden de pago…" oninput="LIQ.txt=this.value">${xe(LIQ.txt)}</textarea>
+    ${LIQ.msg ? `<div class="rpx-ban" style="margin-top:8px;">${xe(LIQ.msg)}</div>` : ''}
+    <div class="row" style="gap:8px;margin-top:8px;"><button type="button" onclick="liqLeer()" ${LIQ.busy ? 'disabled' : ''}>${LIQ.busy ? 'Leyendo…' : 'Leer liquidación'}</button></div>`;
+  const hist = LIQ.err ? `<div class="rpx-ban" style="margin-top:12px;">${xe(LIQ.err)}</div>` : !LIQ.hist ? '<div class="muted" style="margin-top:12px;">Cargando liquidaciones…</div>'
+    : `<h3 style="margin:18px 0 6px;">Liquidaciones cargadas</h3>${LIQ.hist.length ? LIQ.hist.map(liqFilaHtml).join('') : '<div class="muted">Todavía no cargaste ninguna.</div>'}`;
+  return carga + hist;
+}
+// matrícula y caja Banco de cada titular (Mi gimnasio → Titulares)
+async function titCobroCargar(){
+  if (!osOn() || !srvEsAdmin()){ TIT.cobro = null; return; }
+  try{ TIT.cobro = await sb('rpc/os_titulares_cobro', { method: 'POST', body: '{}' }); TIT.cobroOk = true; }
+  catch(e){ TIT.cobro = null; TIT.cobroOk = osSinSql(e) ? false : null; }
+}
+function titCobroEditar(id){ const c = TIT.cobro && (TIT.cobro.titulares || []).find(x => x.id === id); if (!c) return; TIT.cb = { id, mat: c.matricula || '', caja: c.caja_id || '' }; hsPintar(); }
+async function titCobroGuardar(){
+  const E = TIT.cb; if (!E) return;
+  try{ await sb('rpc/os_titular_cobro_guardar', { method: 'POST', body: JSON.stringify({ p_id: E.id, p_matricula: E.mat || null, p_caja: E.caja || null }) }); TIT.cb = null; await titCobroCargar(); toast('Guardado ✓'); }
+  catch(e){ toast(extraerMensajeError(e), true); }
+  hsPintar();
+}
+function titCobroFila(t){
+  if (!TIT.cobro || TIT.cobroOk === false) return '';
+  const c = (TIT.cobro.titulares || []).find(x => x.id === t.id); if (!c) return '';
+  const E = TIT.cb && TIT.cb.id === t.id ? TIT.cb : null;
+  if (E) return `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin:4px 0 10px;"><div class="field" style="margin:0;min-width:140px;"><label>Matrícula (como figura en el Colegio)</label><input maxlength="30" value="${xe(E.mat)}" oninput="TIT.cb.mat=this.value" placeholder="Ej.: 28762"></div>
+    <div class="field" style="margin:0;min-width:200px;flex:1;"><label>Caja Banco donde cobra</label><select onchange="TIT.cb.caja=this.value"><option value="">— Sin caja —</option>${(TIT.cobro.cajas || []).map(k => `<option value="${k.id}" ${k.id === E.caja ? 'selected' : ''}>${xe(k.nombre)}${k.sede ? ' · ' + xe(k.sede) : ''}</option>`).join('')}</select></div>
+    <button type="button" onclick="titCobroGuardar()">Guardar</button><button type="button" class="ghost" onclick="TIT.cb=null;hsPintar();">Cancelar</button></div>`;
+  return `<div class="muted" style="font-size:12.5px;margin:2px 0 10px;">🆔 Matrícula: <b>${xe(c.matricula || 'sin cargar')}</b> · 🏦 Cobra en: <b>${xe(c.caja || 'sin caja')}</b> <button type="button" class="ghost" onclick="titCobroEditar('${t.id}')">Editar</button></div>`;
 }
 // ---- A facturar ----
 function osFinChips(g){
@@ -16240,10 +16480,10 @@ async function caj2Render(){
 }
 // (v259) 🏥 los cobros de obras sociales (coseguro / estampillado) se ven DENTRO del "Resumen del mes por caja": debajo de la caja donde entraron, con el detalle plegable. Solo administración, solo con el módulo.
 function caj2OsSub(f, sinCaja){
-  const TIPO = { coseguro: 'Coseguro', estampillado: 'Estampillado' };
+  const TIPO = { coseguro: 'Coseguro', estampillado: 'Estampillado', obra_social: 'Liquidación del Colegio' };
   const MET = { efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', tarjeta_credito: 'Tarjeta de crédito', tarjeta_debito: 'Tarjeta de débito' };
   const suma = k => f.filter(x => x.tipo === k).reduce((s, x) => s + Number(x.monto || 0), 0);
-  const partes = ['coseguro', 'estampillado'].filter(k => suma(k) > 0).map(k => `${TIPO[k].toLowerCase()} ${xe(caj2M(suma(k)))}`).join(' · ');
+  const partes = ['coseguro', 'estampillado', 'obra_social'].filter(k => suma(k) > 0).map(k => `${TIPO[k].toLowerCase()} ${xe(caj2M(suma(k)))}`).join(' · ');
   const fila = x => {
     const ses = x.sesion_fecha ? `${x.servicio ? xe(x.servicio) + ' · ' : ''}${xe(formatearFechaCorta(x.sesion_fecha))}${x.sesion_hora ? ' ' + xe(String(x.sesion_hora).slice(0, 5)) : ''}${x.es_evaluacion ? ' · evaluación' : ''}` : '—';
     return `<tr><td>${xe(formatearFechaCorta(x.fecha))}</td><td>${xe(x.alumno || '—')}</td><td>${xe(x.obra_social || '—')}</td><td><b>${xe(TIPO[x.tipo] || x.tipo)}</b></td><td>${ses}</td><td>${xe(MET[x.metodo] || x.metodo)}</td>${titIngCelda(x)}<td style="text-align:right; font-weight:700;">${xe(caj2M(x.monto))}</td></tr>`;
