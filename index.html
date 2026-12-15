@@ -3187,7 +3187,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
       <!-- ---- SUBVISTA: RECEPCIÓN (v85) — check-in y turnos por el alumno (administrador y usuario de recepción) ---- -->
       <div id="subvistaRecepcion" style="display:none;">
         <div class="vista-eyebrow">Check-in</div>
-        <div class="vista-titulo rc-tit"><span>Recepción <span class="pill suc" id="rcSede" style="display:none;"></span></span><button type="button" class="secondary" id="rcOrdenBtn" style="display:none;" onclick="osqAbrir()">🏥 Cargar orden</button><button type="button" class="secondary" id="rcQrBtn" style="display:none;" onclick="qrAbrir()">🔳 QR de asistencia</button><button type="button" class="secondary" id="rcCierreBtn" style="display:none;" onclick="cjAbrir()">🧾 Cierre de caja</button><button type="button" class="secondary" id="rcServBtn" style="display:none;" onclick="cambiarSubvista('servicios')">🩺 Servicios y horarios</button></div>
+        <div class="vista-titulo rc-tit"><span>Recepción <span class="pill suc" id="rcSede" style="display:none;"></span></span><button type="button" class="secondary" id="rcAltaBtn" style="display:none;" onclick="altaAbrir()">➕ Nuevo paciente</button><button type="button" class="secondary" id="rcOrdenBtn" style="display:none;" onclick="osqAbrir()">🏥 Cargar orden</button><button type="button" class="secondary" id="rcQrBtn" style="display:none;" onclick="qrAbrir()">🔳 QR de asistencia</button><button type="button" class="secondary" id="rcCierreBtn" style="display:none;" onclick="cjAbrir()">🧾 Cierre de caja</button><button type="button" class="secondary" id="rcServBtn" style="display:none;" onclick="cambiarSubvista('servicios')">🩺 Servicios y horarios</button></div>
         <div class="rc-grid">
           <div class="card">
             <h2 style="margin-top:0">Buscar socio</h2>
@@ -4784,6 +4784,13 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalAltaRapida" onclick="if(event.target===this)altaCerrar()">
+  <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="altaCerrar()">✕</button></div>
+    <div id="altaBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalNotificacionesStaff">
   <div class="modal-box">
     <h3>Novedades <span id="modalNotifStaffCuenta" class="muted"></span></h3>
@@ -6362,11 +6369,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 267;
+const APP_VERSION = 268;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-14';
+const APP_FECHA = '2026-12-15';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -13395,13 +13402,108 @@ function osqBannerSinOrden(turnoId, e){
   if (al.serv) return `<div class="muted" style="font-size:12.5px;margin:8px 0;">🏥 ¿Viene por obra social? <a href="#" onclick="osqAbrir('${al.id}', '${turnoId}'); return false;">Cargar orden</a></div>`;
   return '';
 }
+// ===== (v268) Nuevo paciente desde Recepción =====
+// Recepción da de alta pacientes sin pasar por el administrador: botón "➕ Nuevo paciente" a la izquierda de "🏥 Cargar orden", mismo estilo de popup.
+// SQL: v268-recepcion-alta-paciente.sql (función recepcion_alumno_crear: pide DNI, evita duplicados y respeta la sede de la cuenta).
+const ALTA = { abierto: false, modo: 'form', f: null, planes: null, busy: false, err: '', dup: null, res: null };
+function altaPuede(){ return !!(PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion')); }
+function altaBotonSync(){ const b = document.getElementById('rcAltaBtn'); if (b) b.style.display = altaPuede() ? '' : 'none'; }
+function altaEl(){ return document.getElementById('altaBody'); }
+function altaFormVacio(){ return { nombre: '', dni: '', tel: '', mail: '', nac: '', plan: '', suc: sucAdminSede() || sucSel() || '' }; }
+async function altaPlanesCargar(){
+  if (ALTA.planes) return;
+  try{ ALTA.planes = await sb(`planes?select=id,nombre&gimnasio_id=eq.${PERFIL_ACTUAL.gimnasio_id}&activo=eq.true&order=nombre`) || []; }
+  catch(e){ ALTA.planes = []; }
+}
+function altaPlanOpts(){ return '<option value="">— sin plan por ahora —</option>' + (ALTA.planes || []).map(p => `<option value="${p.id}" ${p.id === (ALTA.f || {}).plan ? 'selected' : ''}>${xe(p.nombre)}</option>`).join(''); }
+async function altaAbrir(){
+  if (!altaPuede() || ALTA.abierto) return;
+  ALTA.abierto = true; ALTA.modo = 'form'; ALTA.f = altaFormVacio(); ALTA.err = ''; ALTA.dup = null; ALTA.res = null; ALTA.busy = false;
+  xAbrirModal('modalAltaRapida'); altaPintar();
+  setTimeout(() => { const i = document.getElementById('alta_nombre'); if (i) i.focus(); }, 80);
+  await altaPlanesCargar();
+  const s = document.getElementById('alta_plan'); if (s && ALTA.abierto) s.innerHTML = altaPlanOpts();   // solo la lista: no se pisa lo que ya se escribió
+}
+function altaCerrar(){
+  if (!ALTA.abierto) return;
+  ALTA.abierto = false; xCerrarModal('modalAltaRapida');
+}
+function altaFormHtml(){
+  const f = ALTA.f, fija = sucAdminSede(), multi = sucMulti();
+  const inp = (k, lbl, tipo, extra) => `<div class="field"><label>${lbl}</label><input type="${tipo || 'text'}" id="alta_${k}" value="${xe(f[k])}" ${extra || ''} oninput="ALTA.f.${k} = this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();altaGuardar();}"></div>`;
+  const sede = !multi ? '' : (fija
+    ? `<div class="field"><label>Sede</label><div style="padding:9px 0;font-weight:600;">📍 ${xe(sucNombre(fija))}</div></div>`
+    : `<div class="field"><label>Sede *</label><select id="alta_suc" onchange="ALTA.f.suc = this.value"><option value="">— elegir —</option>${sucActivas().map(s => `<option value="${s.id}" ${s.id === f.suc ? 'selected' : ''}>${xe(s.nombre)}</option>`).join('')}</select></div>`);
+  return `<div class="card" style="margin:0 0 12px;"><div class="x-sec" style="margin-top:0;">Datos del paciente</div>
+    <div class="os-grid">
+      ${inp('nombre', 'Nombre y apellido *', 'text', 'maxlength="120" autocomplete="off" placeholder="Ej: Juan Pérez"')}${inp('dni', 'DNI *', 'text', 'maxlength="14" inputmode="numeric" autocomplete="off" placeholder="Ej: 30123456"')}
+      ${inp('tel', 'Teléfono (WhatsApp)', 'text', 'maxlength="30" inputmode="tel" autocomplete="off" placeholder="Ej: 11 2345 6789"')}${inp('nac', 'Fecha de nacimiento', 'date')}
+      ${inp('mail', 'Email', 'email', 'maxlength="120" autocomplete="off" placeholder="paciente@mail.com"')}
+      <div class="field"><label>Plan</label><select id="alta_plan" onchange="ALTA.f.plan = this.value">${altaPlanOpts()}</select></div>
+      ${sede}
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:8px;">* Obligatorio. Si viene por obra social podés dejarlo sin plan y cargar su orden después.</div>
+    <div class="x-btns" style="margin-top:10px;"><button type="button" onclick="altaGuardar()" ${ALTA.busy ? 'disabled' : ''}>${ALTA.busy ? 'Guardando…' : 'Guardar paciente'}</button><button type="button" class="ghost" onclick="altaCerrar()">Cancelar</button></div></div>`;
+}
+function altaDupHtml(){
+  const d = ALTA.dup; if (!d) return '';
+  const n = xe(d.nombre || '');
+  if (d.motivo === 'dni_repetido') return `<div class="rpx-ban" style="margin-bottom:10px;">Ese DNI ya está cargado: <b>${n}</b>. No hace falta darlo de alta de nuevo.<div class="x-btns"><button type="button" onclick="altaAbrirFicha('${d.alumno_id}')">Abrir su ficha en Recepción</button></div></div>`;
+  if (d.motivo === 'dni_baja') return `<div class="rpx-ban" style="margin-bottom:10px;">Ese DNI es de <b>${n}</b>, que está dado de baja (sus datos y su historial siguen guardados). Pedile al administrador que lo reactive.</div>`;
+  return '<div class="rpx-ban" style="margin-bottom:10px;">Ese DNI ya está cargado en otra sede. Pedile al administrador que lo revise.</div>';
+}
+function altaPintar(){
+  const el = altaEl(); if (!el) return;
+  if (ALTA.modo === 'ok' && ALTA.res){
+    const r = ALTA.res;
+    el.innerHTML = `<h3 style="margin-top:0;">✅ Paciente agregado</h3>
+      <div style="font-size:16px;"><b>${xe(r.nombre)}</b></div>
+      <div class="muted" style="font-size:13px;margin:2px 0 10px;">DNI ${xe(r.dni)}${r.sede ? ' · 📍 ' + xe(r.sede) : ''}${r.plan ? ' · ' + xe(r.plan) : ' · sin plan'}</div>
+      <div class="muted" style="font-size:13px;">Ya lo podés buscar en Recepción para sacarle turnos y cobrarle.</div>
+      <div class="x-btns" style="margin-top:12px;"><button type="button" style="white-space:nowrap;" onclick="altaAbrirFicha('${r.alumno_id}')">Abrir en Recepción</button>${osqPuede() ? `<button type="button" class="secondary" style="white-space:nowrap;" onclick="altaCargarOrden()">🏥 Cargar orden</button>` : ''}<button type="button" class="secondary" style="white-space:nowrap;" onclick="altaOtro()">➕ Cargar otro</button><button type="button" class="ghost" style="white-space:nowrap;" onclick="altaCerrar()">Listo</button></div>`;
+    return;
+  }
+  el.innerHTML = `<h3 style="margin-top:0;">➕ Nuevo paciente</h3><div class="muted" style="font-size:13px;margin-bottom:8px;">Cargá los datos básicos. El resto lo completa el administrador desde la ficha.</div>
+    ${ALTA.err ? `<div class="rpx-ban" style="margin-bottom:10px;">${xe(ALTA.err)}</div>` : ''}${altaDupHtml()}${altaFormHtml()}`;
+}
+function altaOtro(){ ALTA.modo = 'form'; ALTA.f = altaFormVacio(); ALTA.err = ''; ALTA.dup = null; ALTA.res = null; altaPintar(); setTimeout(() => { const i = document.getElementById('alta_nombre'); if (i) i.focus(); }, 60); }
+function altaAbrirFicha(id){ altaCerrar(); try{ rcAbrir(id); }catch(e){} }
+function altaCargarOrden(){ const r = ALTA.res; if (!r) return; altaCerrar(); osqAbrir(r.alumno_id, null, r.nombre); }
+async function altaGuardar(){
+  const f = ALTA.f; if (!f || ALTA.busy) return;
+  const nombre = String(f.nombre || '').replace(/\s+/g, ' ').trim(), dni = String(f.dni || '').replace(/\D/g, '');
+  const falta = (m, id) => { ALTA.err = m; ALTA.dup = null; altaPintar(); const e = document.getElementById(id); if (e) e.focus(); };
+  if (nombre.length < 3) return falta('Cargá el nombre y apellido del paciente.', 'alta_nombre');
+  if (dni.length < 6 || dni.length > 12) return falta('Cargá el DNI del paciente: solo números, entre 6 y 12 dígitos.', 'alta_dni');
+  if (f.mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(f.mail).trim())) return falta('El email no parece válido.', 'alta_mail');
+  if (f.nac && f.nac > fechaLocalISO()) return falta('La fecha de nacimiento no puede ser futura.', 'alta_nac');
+  const sede = sucMulti() ? (sucAdminSede() || f.suc || '') : '';
+  if (sucMulti() && !sede) return falta('Elegí la sede del paciente.', 'alta_suc');
+  ALTA.busy = true; ALTA.err = ''; ALTA.dup = null; altaPintar();
+  try{
+    const r = await sb('rpc/recepcion_alumno_crear', { method: 'POST', body: JSON.stringify({ p_nombre: nombre, p_dni: dni, p_telefono: String(f.tel || '').trim() || null, p_email: String(f.mail || '').trim() || null,
+      p_fecha_nacimiento: f.nac || null, p_plan_id: f.plan || null, p_sucursal_id: sede || null }) });
+    if (r && r.ok){
+      const pl = (ALTA.planes || []).find(p => p.id === f.plan);
+      ALTA.res = { alumno_id: r.alumno_id, nombre: r.nombre, dni: r.dni, sede: r.sucursal_id ? sucNombre(r.sucursal_id) : '', plan: pl ? pl.nombre : '' };
+      ALTA.modo = 'ok'; ALTA.busy = false; altaPintar();
+      try{ if (PERFIL_ACTUAL.rol === 'admin' && typeof cargarPersonas === 'function') Promise.resolve(cargarPersonas()).catch(() => {}); }catch(e){}   // el administrador refresca sus listas
+      toast('Paciente agregado ✓');
+      return;
+    }
+    ALTA.dup = r && r.motivo ? r : { motivo: 'dni_repetido', nombre: '' };
+  }catch(e){
+    ALTA.err = osSinSql(e) ? 'Falta instalar una actualización de la base (v268). Avisale al administrador.' : extraerMensajeError(e);
+  }
+  ALTA.busy = false; altaPintar();
+}
 // ===== (v267) Cargar orden rápida (desde el turno, con buscador) y aviso de órdenes por renovar =====
 // Recepción carga órdenes casi todos los días: acá hay un popup propio que se abre desde el turno, desde un botón fijo (Agenda y Recepción)
 // o desde el aviso de órdenes por renovar. Reusa el formulario y el guardado de la ficha (osFormHtml / osGuardar).
 const OSQ = { abierto: false, modo: '', volver: '', q: '', res: null, buscando: false, tmr: null, busq: 0, aluId: null, nombre: '', turnoId: null, cargando: false, err: '', prev: null,
               renov: null, renovT: 0, renovCargando: false, renovSql: true };
 function osqPuede(){ return !!(osOn() && PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion')); }
-function osqBotonesSync(){ const on = osqPuede(); ['rcOrdenBtn', 'agOrdenBtn'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = on ? '' : 'none'; }); }
+function osqBotonesSync(){ const on = osqPuede(); ['rcOrdenBtn', 'agOrdenBtn'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = on ? '' : 'none'; }); try{ altaBotonSync(); }catch(e){} }   // (v268) también el botón ➕ Nuevo paciente
 function osqNombreDe(id, turnoId){
   const a = turnoId && OSC.alu[turnoId]; if (a && a.id === id && a.nombre) return a.nombre;
   const r = (OSQ.res || []).find(x => x.id === id) || (OSQ.renov || []).find(x => x.alumno_id === id);
@@ -13410,12 +13512,12 @@ function osqNombreDe(id, turnoId){
 }
 function osqEl(){ return document.getElementById('osqBody'); }
 function osqFecha(iso){ return iso ? formatearFechaCorta(String(iso).slice(0, 10)) : ''; }
-async function osqAbrir(aluId, turnoId){
+async function osqAbrir(aluId, turnoId, nombreIni){   // (v268) nombreIni: el paciente recién creado todavía no está en ninguna lista
   if (!osqPuede() || OSQ.abierto) return;
   OSQ.abierto = true; OSQ.turnoId = turnoId || null; OSQ.err = ''; OSQ.volver = ''; OSQ.res = null; OSQ.q = '';
   OSQ.prev = { aluId: OS.aluId, f: OS.f, ords: OS.ords, cob: OS.cob, busy: OS.busy };   // no pisar la ficha que pueda estar abierta
   xAbrirModal('modalOrdenRapida');
-  if (aluId){ await osqElegir(aluId, osqNombreDe(aluId, turnoId)); return; }
+  if (aluId){ await osqElegir(aluId, nombreIni || osqNombreDe(aluId, turnoId)); return; }
   OSQ.modo = 'buscar'; osqPintar(); setTimeout(() => { const i = document.getElementById('osqQ'); if (i) i.focus(); }, 80);
 }
 async function osqAbrirRenov(){
