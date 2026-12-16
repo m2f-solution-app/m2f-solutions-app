@@ -6369,7 +6369,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 272;
+const APP_VERSION = 274;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -6871,6 +6871,44 @@ async function resetearAcceso(accion){
 // Reemplazá este número por el tuyo (con código de país, sin +, sin espacios ni guiones,
 // ej: Argentina 11-1234-5678 -> "5491112345678"). Con esto el botón "💬 Soporte" del
 // topbar (visible siempre, staff o alumno, logueado o no) ya queda funcionando.
+// ---------- (v274) WhatsApp: en la compu va directo a WhatsApp Web y reusa SIEMPRE la misma pestaña ----------
+// Antes cada enlace wa.me abría una pestaña nueva con una página intermedia ("Continuar al chat"). El navegador no deja ver si WhatsApp Web ya
+// está abierto en otra pestaña, así que se reusa una pestaña con nombre fijo: 50 recordatorios no abren 50 pestañas. En el celular queda wa.me (abre la app).
+// Por dispositivo se puede cambiar en ⚙️ → WhatsApp (se guarda en este navegador).
+const WA_PESTANIA = 'm2f_whatsapp';
+const WA_MODOS = ['auto', 'web', 'app', 'wame'];
+const _waWinOpen = window.open.bind(window);
+function waModo(){ try{ const v = localStorage.getItem('m2f_wa_modo'); return WA_MODOS.includes(v) ? v : 'auto'; }catch(e){ return 'auto'; } }
+function waEsCelu(){ try{ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (matchMedia('(pointer:coarse)').matches && !matchMedia('(hover:hover)').matches); }catch(e){ return false; } }
+function waEtiqueta(){ return { auto: 'Automático: Web en la compu, app en el celular', web: 'Siempre WhatsApp Web (misma pestaña)', app: 'App de WhatsApp de escritorio', wame: 'Enlace común (abre pestaña nueva)' }[waModo()]; }
+function waCiclarModo(){ const i = WA_MODOS.indexOf(waModo()); try{ localStorage.setItem('m2f_wa_modo', WA_MODOS[(i + 1) % WA_MODOS.length]); }catch(e){} }
+function waDestino(href){
+  const m = /^https:\/\/wa\.me\/(\d+)(?:\?(.*))?$/.exec(String(href || ''));
+  const modo = waModo();
+  if (modo === 'wame' || (modo === 'auto' && waEsCelu())) return { url: href, reusar: false };
+  if (!m) return { url: href, reusar: true };   // sin teléfono (compartir un texto): wa.me, pero en la misma pestaña
+  const q = m[2] ? '&' + m[2] : '';
+  if (modo === 'app') return { url: 'whatsapp://send?phone=' + m[1] + q, app: true };
+  return { url: 'https://web.whatsapp.com/send?phone=' + m[1] + q, reusar: true };
+}
+function waVentana(url, nombre){ return _waWinOpen(url, nombre); }
+function waNavegar(url){ try{ const f = document.createElement('iframe'); f.style.display = 'none'; f.src = url; document.body.appendChild(f); setTimeout(() => f.remove(), 1500); }catch(e){} }
+function waAbrir(href, target, feat){
+  const d = waDestino(href);
+  if (d.app){ waNavegar(d.url); return null; }
+  return d.reusar ? waVentana(d.url, WA_PESTANIA) : _waWinOpen(d.url, target, feat);
+}
+window.open = function(url, target, feat){
+  if (typeof url === 'string' && /^https:\/\/wa\.me\//.test(url)) return waAbrir(url, target, feat);
+  return _waWinOpen(url, target, feat);
+};
+document.addEventListener('click', e => {
+  if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const a = e.target && e.target.closest ? e.target.closest('a[href^="https://wa.me/"]') : null; if (!a) return;
+  const d = waDestino(a.getAttribute('href'));
+  if (!d.app && !d.reusar) return;   // celular o enlace común: queda el comportamiento normal del enlace
+  e.preventDefault(); waAbrir(a.getAttribute('href'), '_blank');
+}, true);
 const SOPORTE_WHATSAPP_NUMERO = '5493417219828';
 function abrirSoporteWhatsapp(mensajePersonalizado){
   if (!SOPORTE_WHATSAPP_NUMERO || SOPORTE_WHATSAPP_NUMERO === 'PONE_TU_NUMERO_ACA'){
@@ -13259,7 +13297,25 @@ function osFinFacturarHtml(){
       ${abierto ? `<div id="osFinPl">${osFinPlanillaHtml(key, g)}</div>` : ''}
     </div>`;
   }
-  return kpi + h + '<div class="muted" style="font-size:12px;margin-top:12px;">La fecha de cobro es estimada: cierre del período + el plazo de la obra social (hoy 90 días). El pago real se registra con la liquidación del Colegio (próxima fase).</div>';
+  return kpi + osFinResTitHtml() + h + '<div class="muted" style="font-size:12px;margin-top:12px;">La fecha de cobro es estimada: cierre del período + el plazo de la obra social (hoy 90 días). El pago real se registra con la liquidación del Colegio (próxima fase).</div>';
+}
+// (v273) Resumen por titular (A facturar). Solo el administrador sin titular vinculado y con 2 o más titulares activos; un dueño vinculado ve solo lo suyo y la base ya le filtra el resto.
+function osFinResTitHtml(){
+  if (!titHay() || titMio() || titActivos().length < 2 || OSF.ft || !(OSF.res || []).length) return '';
+  const M = {};
+  for (const g of OSF.res){
+    const k = g.titular_id || '';
+    const T = M[k] = M[k] || { nombre: g.titular || 'Sin titular', sin: !g.titular_id, p: 0, f: 0, os: {} };
+    const p = Number(g.importe_pendiente || 0), f = (g.facturas || []).reduce((s, x) => s + Number(x.total || 0), 0);
+    const O = T.os[g.nombre] = T.os[g.nombre] || { p: 0, f: 0 };
+    T.p += p; T.f += f; O.p += p; O.f += f;
+  }
+  const L = Object.values(M).sort((a, b) => (a.sin - b.sin) || a.nombre.localeCompare(b.nombre, 'es'));
+  const filas = L.map(T => `<tr><td><b>${T.sin ? '⚠️ ' : ''}${xe(T.nombre)}</b></td><td class="r">${osFinPeso(T.p)}</td><td class="r">${osFinPeso(T.f)}</td><td class="r"><b>${osFinPeso(T.p + T.f)}</b></td></tr>`
+    + Object.keys(T.os).sort((a, b) => a.localeCompare(b, 'es')).map(n => `<tr class="muted"><td style="padding-left:16px;">${xe(n)}</td><td class="r">${osFinPeso(T.os[n].p)}</td><td class="r">${osFinPeso(T.os[n].f)}</td><td class="r">${osFinPeso(T.os[n].p + T.os[n].f)}</td></tr>`).join('')).join('');
+  return `<details class="plegable card" id="osFinResTit" ${OSF.resAb === false ? '' : 'open'} ontoggle="OSF.resAb=this.open" style="margin:0 0 12px;"><summary>👥 Resumen por titular</summary><div class="plg-body">
+    <div class="muted" style="font-size:12.5px;margin-bottom:6px;">Lo ves vos porque tu cuenta no está vinculada a ningún titular. Facturado = suma de las facturas ya presentadas.</div>
+    <div style="overflow-x:auto;"><table class="caj2-tab" style="min-width:480px;"><thead><tr><th>Titular / obra social</th><th class="r">Para presentar</th><th class="r">Facturado</th><th class="r">Total</th></tr></thead><tbody>${filas}</tbody></table></div></div></details>`;
 }
 function osFinPresHtml(){
   const P = OSF.pf;
@@ -34474,6 +34530,7 @@ function abrirConfiguracion(){
     <div class="cfg-sec">Preferencias</div>
     ${it('🔔', 'Notificaciones', cerrarY('activarNotificacionesPush()'), { id:'cfgPush', sub:'Cargando...', subId:'cfgPushLbl' })}
     ${it('🌗', 'Tema', "ciclarTema(); document.getElementById('cfgTemaLbl').textContent = cfgEtiquetaTema();", { sub: cfgEtiquetaTema(), subId:'cfgTemaLbl' })}
+    ${!esAlu ? it('💬', 'WhatsApp', "waCiclarModo(); document.getElementById('cfgWaLbl').textContent = waEtiqueta();", { sub: waEtiqueta(), subId:'cfgWaLbl' }) : ''}
     ${esAlu ? it('📷', 'Cambiar foto de perfil', cerrarY("document.getElementById('miFotoInputAlu')?.click()")) : ''}
 
     ${(!esAlu && esAdmin) || esSuper ? '<div class="cfg-sec">Gimnasio</div>' : ''}
