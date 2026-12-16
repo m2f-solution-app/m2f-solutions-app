@@ -213,6 +213,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .rc-dia{margin-top:10px;} .rc-dia-t{font-weight:700; font-size:13.5px; margin:0 0 6px; text-transform:capitalize;}
   .rc-dia .rc-slots{grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:6px;} .rc-dia .rc-slot{padding:7px 4px; border-radius:10px;} .rc-dia .rc-slot b{font-size:15px;}
   .rc-msg{border-radius:12px; padding:12px; margin-top:12px; font-size:14px; border:1px solid var(--border);}
+  .rc-ord{padding:9px 12px; margin-top:8px; font-size:13.5px;}
   .rc-msg.ok{background:rgba(47,210,122,.12); border-color:var(--accent2);} .rc-msg.bad{background:rgba(255,93,93,.1); border-color:var(--danger);} .rc-msg.warn{background:rgba(255,200,74,.1); border-color:var(--warn);}
   .rc-vacio{text-align:center; color:var(--muted); padding:36px 10px;} .rc-vacio .big{font-size:46px;}
   .btn-tema{background:var(--panel); border:1px solid var(--border); color:var(--text); width:38px; height:38px; min-width:38px; padding:0; border-radius:999px; font-size:17px; line-height:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;}
@@ -3197,8 +3198,9 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <h2 style="margin-top:0">Buscar socio</h2>
             <div class="rc-disp" id="rcDisp">&nbsp;</div>
             <div class="rc-pad" id="rcPad"></div>
-            <input id="rcQ" placeholder="…o buscá por nombre / apellido" autocomplete="off" oninput="rcBuscarNombreDebounce()" />
+            <input id="rcQ" placeholder="…o escribí el nombre y/o el apellido" autocomplete="off" oninput="rcBuscarNombreDebounce()" />
             <div class="rc-hint" id="rcHintIng">Con el teclado de la pantalla o un teclado numérico USB: escribí el DNI y Enter.</div>
+            <div class="rc-hint" id="rcHintNom" style="margin-top:4px;">Por nombre: apellido y nombre en cualquier orden, sin tildes. Alcanzan las primeras letras ("per ju").</div>
           </div>
           <div class="card" id="rcRes"></div>
           <div class="card rc-full" id="osRenovRecep" style="display:none;"></div>
@@ -6373,7 +6375,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 277;
+const APP_VERSION = 279;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9169,7 +9171,7 @@ function ipDibujarBarras(d){
 // adentro y dejan registro en recepcion_log); el usuario de Recepción no lee tablas directamente.
 // Reglas: si tiene turno hoy => "Marcar llegada"; si no => se le saca uno (con cupo);
 // cuota vencida => no se marca ni se saca turno (sí se puede deshacer/cancelar lo que ya había).
-const RC = { buf:'', ficha:null, dia:0, slot:null, disp:null, dispKey:'', ultimo:null, confirmar:null, verMas:false, busq:0, tmr:null, ocupado:false };
+const RC = { ords:null, ordsId:null, verProx:false, verClases:false, buf:'', ficha:null, dia:0, slot:null, disp:null, dispKey:'', ultimo:null, confirmar:null, verMas:false, busq:0, tmr:null, ocupado:false };
 const rcEl = id => document.getElementById(id);
 const rcIso = d => dateAIso(d);
 function rcSumarDias(iso, n){ const [y,m,d] = iso.split('-').map(Number); return rcIso(new Date(y, m-1, d+n)); }
@@ -9224,7 +9226,7 @@ async function rcBuscar(texto, ingreso){
   const mio = ++RC.busq;
   rcEl('rcRes').innerHTML = '<div class="rc-vacio">Buscando…</div>';
   try{
-    const rows = await sb('rpc/recepcion_buscar_socios', { method:'POST', body: JSON.stringify({ p_texto: texto }) });
+    const rows = await rcBuscarRpc(texto);   // (v279)
     // (v106) solo con el DNI completo y exacto se toma la asistencia; por nombre o con el DNI a medias se abre la ficha y nada más
     const exacto = !!ingreso && rows.length === 1 && String(rows[0].dni || '') === String(texto).trim();
     // si mientras tanto entró otro DNI, la asistencia de este se toma igual (queda a la vista la ficha del último)
@@ -9232,16 +9234,14 @@ async function rcBuscar(texto, ingreso){
     if (!rows.length){ RC.ficha = null; rcEl('rcRes').innerHTML = '<div class="rc-vacio"><div class="big">❓</div><p>No encontramos ' + (/^\d+$/.test(String(texto).trim()) ? 'el DNI <b>' + escaparHtml(String(texto).trim()) + '</b>' : 'ese socio') + '. Revisá el DNI o probá por nombre.</p></div>'; return; }
     if (rows.length === 1) return rcAbrir(rows[0].alumno_id, ingreso ? exacto : undefined);
     RC.ficha = null;
-    rcEl('rcRes').innerHTML = `<h2 style="margin-top:0">Coincidencias</h2>` + rows.map(r => `
-      <div class="rc-row"><span>${escaparHtml(r.nombre)} <span class="muted">· DNI ${escaparHtml(r.dni || '-')}</span></span>
-      <button class="secondary rc-mini" onclick="rcAbrir('${r.alumno_id}')">Elegir</button></div>`).join('');
+    rcEl('rcRes').innerHTML = rcCoincidenciasHtml(rows);   // (v279)
   }catch(e){ rcEl('rcRes').innerHTML = `<div class="rc-vacio">Error: ${escaparHtml(extraerMensajeError(e))}</div>`; }
 }
 async function rcAbrir(alumnoId, ingreso){
   const mio = RC.abre = (RC.abre || 0) + 1;   // (v106) si entra otro socio mientras carga, queda a la vista el último
   if (ingreso === undefined){ RC.buf = ''; rcPintar(); }   // viniendo del DNI el visor ya se limpió al dar Enter
   rcEl('rcQ').value = '';
-  RC.dia = 0; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.verMas = false; RC.tab = null; RC.disp = null; RC.dispKey = ''; try{ srvRcReset(); }catch(e){}
+  RC.dia = 0; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.verMas = false; RC.verProx = false; RC.verClases = false; RC.ords = null; RC.ordsId = null; RC.tab = null; RC.disp = null; RC.dispKey = ''; try{ srvRcReset(); }catch(e){}
   const ing = ingreso ? await rcIngreso(alumnoId) : null;   // (v106)
   if (mio !== RC.abre){ if (ing) rcCargarLlegadas(); return; }
   RC.ing = ing;
@@ -9252,18 +9252,19 @@ async function rcRefrescar(msg, alumnoId){
   const mio = RC.abre;
   try{
     if (msg !== undefined) RC.ing = null;   // (v106) después de una acción manual, el cartel del ingreso ya no vale
-    const [ficha, clases, prox] = await Promise.all([
+    const [ficha, clases, prox, ords] = await Promise.all([
       sb('rpc/recepcion_ficha_socio', { method:'POST', body: JSON.stringify({ p_alumno_id: id }) }),
       rcClasesHoy(id),   // (v106) clases de hoy
       srvUsa() ? sb('rpc/recepcion_proximo_turno_sugerido', { method:'POST', body: JSON.stringify({ p_alumno_id: id }) }).catch(() => null) : null,   // (v148) último turno y servicios de los turnos
+      osCobPuede() ? sb('rpc/os_ordenes', { method:'POST', body: JSON.stringify({ p_alumno: id }) }).catch(() => null) : null,   // (v278) orden de obra social vigente
     ]);
     if (mio !== RC.abre) return;   // mientras cargaba se abrió otro socio
-    RC.ficha = ficha; RC.clases = clases; RC.prox = prox;
+    RC.ficha = ficha; RC.clases = clases; RC.prox = prox; RC.ords = Array.isArray(ords) ? ords : null; RC.ordsId = id;
     rcRender(msg);
     rcCargarLlegadas();
   }catch(e){ toast(extraerMensajeError(e), true); }
 }
-function rcVolver(){ RC.ficha = null; RC.tab = null; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.ing = null; RC.clases = []; rcVacio(); }
+function rcVolver(){ RC.ords = null; RC.ordsId = null; RC.verProx = false; RC.verClases = false; RC.ficha = null; RC.tab = null; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.ing = null; RC.clases = []; rcVacio(); }
 
 function rcPill(f){
   const e = f.estado_pago;
@@ -9283,26 +9284,11 @@ function rcRender(msg){
   const btnMini = 'secondary rc-mini';
   let h = `<button class="secondary rc-mini" style="margin-bottom:12px;" onclick="rcVolver()">← Volver a buscar</button>
     <div class="rc-who"><div class="rc-av">${escaparHtml(ini)}</div><div><h3>${escaparHtml(f.nombre)}</h3><small>DNI ${escaparHtml(f.dni || '-')}${f.plan_nombre ? ' · ' + escaparHtml(f.plan_nombre) : ''}</small></div></div>${rcPill(f)}`;
+  h += rcOrdenLinea(f);   // (v278) orden de obra social vigente, si tiene
   h += rcIngresoHtml();   // (v106) qué se marcó al ingresar el DNI
 
-  // Turnos reservados (se pueden deshacer/cancelar aunque la cuota esté vencida, para corregir errores)
-  h += `<h2 style="margin:16px 0 4px;">Turnos reservados</h2>`;
-  if (!f.turnos.length) h += `<div class="rc-hint" style="margin:0 0 6px;">No tiene turnos reservados.</div>`;
-  f.turnos.forEach(t => {
-    const pres = t.asistio === true;
-    h += `<div class="rc-row"><span><b>${escaparHtml(rcEtiquetaDia(t.fecha, f.hoy))} ${escaparHtml(t.hora)}</b> <span class="muted">· ${escaparHtml(t.profesor_nombre || '')}</span>${srvOn() ? srvRcTag(t.id) : ''} ${pres ? '<span class="rc-pill rc-p-ok" style="margin:0 0 0 6px;">Llegó</span>' : ''}</span><span class="rc-act">`;
-    if (RC.confirmar === t.id){
-      h += `<span style="color:var(--warn-text);">¿Cancelar${pres ? ' y sacar la llegada' : ''}?</span>
-        <button class="rc-mini" style="background:var(--danger); color:#fff;" onclick="rcCancelar('${t.id}')">Sí</button>
-        <button class="${btnMini}" onclick="RC.confirmar=null; rcRender()">No</button>`;
-    } else {
-      if (pres) h += `<button class="${btnMini}" onclick="rcMarcar('${t.id}', null)">↩ Deshacer llegada</button>`;
-      h += `<button class="${btnMini}" onclick="RC.confirmar='${t.id}'; rcRender()">Cancelar turno</button>`;
-    }
-    h += `</span></div>`;
-  });
-
-  h += rcClasesHtml(f, bloqueado);   // (v106)
+  // (v278) Hoy: el turno y/o la clase de hoy. Los próximos turnos van plegados más abajo.
+  h += rcHoyHtml(f, bloqueado);
   const ingOk = RC.ing && (RC.ing.estado === 'marcado' || RC.ing.estado === 'ya_marcado');
   const claseHoy = (RC.clases || []).some(c => c.inscripcion_id && c.estado === 'anotado');
   const tHoy = f.turnos.find(t => t.fecha === f.hoy);
@@ -9315,12 +9301,14 @@ function rcRender(msg){
   } else {
     if (tHoy && !presHoy) h += `<button class="rc-big" onclick="rcMarcar('${tHoy.id}', true)">✓ Marcar llegada · turno ${escaparHtml(tHoy.hora)}</button>`;
     if (tHoy && presHoy && !ingOk) h += `<div class="rc-msg ok" style="font-size:16px;">✅ <b>Llegada registrada</b> · turno ${escaparHtml(tHoy.hora)}</div>`;
-    if (!tHoy) h += claseHoy ? `<div class="rc-hint">Hoy no tiene turno reservado (sí clase). Si también lo necesita, sacale uno acá abajo.</div>`
-      : `<div class="rc-msg warn">Hoy no tiene turno reservado. Sacale uno acá abajo y queda marcada la llegada.</div>`;
+    if (!tHoy) h += claseHoy ? `<div class="rc-hint">Hoy tiene clase, pero no turno. Si también lo necesita, sacale uno acá abajo.</div>`
+      : `<div class="rc-msg warn">Si viene hoy, sacale un turno acá abajo y queda marcada la llegada.</div>`;
     h += rcTurnosTarjeta(f, tHoy, tab, cmOk);   // (v269) tarjeta única de turnos
   }
+  h += rcProxHtml(f);   // (v278) botón plegado
   try{ h += rcOsBloque(f, tHoy); }catch(e){}   // (v253) 🏥 coseguro y estampillado
   if (bloqueado) h += rcCmBloque(f);   // (v228) con la cuota vencida solo se puede cobrar
+  h += rcClasesHtml(f, bloqueado);   // (v278) al final y plegado
   if (msg) h += `<div class="rc-msg ok">${escaparHtml(msg)}${RC.ultimo ? ` <button class="${btnMini}" style="display:block; margin-top:8px;" onclick="rcDeshacerUltimo()">↩ Deshacer</button>` : ''}</div>`;
   rcEl('rcRes').innerHTML = h;
   if (!bloqueado && tab !== 'fijos' && (!tHoy || RC.verMas)){ if (srvUsa()) srvRcAsegurar(); else rcAsegurarDisp(); }
@@ -14168,7 +14156,7 @@ async function osqBuscar(){
   const q = OSQ.q.trim(), mio = ++OSQ.busq; if (q.length < 2) return;
   OSQ.buscando = true; osqPintarLista();
   let rows;
-  try{ rows = (await sb('rpc/recepcion_buscar_socios', { method: 'POST', body: JSON.stringify({ p_texto: q }) }) || []).map(r => ({ id: r.alumno_id, nombre: r.nombre, dni: r.dni })); }
+  try{ rows = (await rcBuscarRpc(q) || []).map(r => ({ id: r.alumno_id, nombre: r.nombre, dni: r.dni })); }
   catch(e){
     const n = (typeof xNorm === 'function') ? xNorm(q) : q.toLowerCase();
     rows = (typeof ALUMNOS_CACHE !== 'undefined' ? ALUMNOS_CACHE : []).filter(a => a.activo !== false && (String(a.dni || '').startsWith(q) || ((typeof xNorm === 'function') ? xNorm(a.nombre || '') : String(a.nombre || '').toLowerCase()).includes(n))).slice(0, 15).map(a => ({ id: a.id, nombre: a.nombre, dni: a.dni }));
@@ -15536,8 +15524,36 @@ try{ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener(
 
 // ---------- (v106) RECEPCIÓN: DNI + Enter toma la asistencia (turno y clase de ese momento) ----------
 // RCX.ok: null = todavía no se sabe si está el SQL (recepcion-asistencia.sql) · false = no está: Recepción queda como en v105.
-const RCX = { ok: null };
+const RCX = { ok: null, v2: null };
 function rcFaltaSql(e){ return /PGRST202|Could not find the function|42883/.test(String((e && e.message) || e)); }
+// (v279) Búsqueda de socios: usa la función nueva (sin tildes, palabras en cualquier orden, turno de hoy y última visita). Si todavía no está instalada, la de antes.
+async function rcBuscarRpc(texto){
+  if (RCX.v2 !== false){
+    try{
+      const r = await sb('rpc/recepcion_buscar_socios_v2', { method:'POST', body: JSON.stringify({ p_texto: texto }) });
+      RCX.v2 = true; return Array.isArray(r) ? r : [];
+    }catch(e){ if (!rcFaltaSql(e)) throw e; RCX.v2 = false; }
+  }
+  return sb('rpc/recepcion_buscar_socios', { method:'POST', body: JSON.stringify({ p_texto: texto }) });
+}
+// (v279) Lista de coincidencias: además del nombre y el DNI, si tiene turno o clase hoy, si ya llegó, la cuota y la última vez que vino
+function rcCoincidenciasHtml(rows){
+  const ff = d => d ? formatearFechaCorta(String(d).slice(0, 10)) : '';
+  let h = `<h2 style="margin-top:0">Coincidencias</h2>` + rows.map(r => {
+    const tags = [];
+    if (r.hoy_hora){
+      if (r.hoy_pendiente === false) tags.push(`<span class="rc-pill rc-p-ok">✓ Ya llegó hoy · ${escaparHtml(r.hoy_hora)}</span>`);
+      else tags.push(`<span class="rc-pill rc-p-ok">${r.hoy_tipo === 'clase' ? '🏋️ Clase' : '🕒 Turno'} hoy ${escaparHtml(r.hoy_hora)}</span>`);
+    }
+    if (r.estado_pago === 'vencido') tags.push('<span class="rc-pill rc-p-bad">⛔ Cuota vencida</span>');
+    else if (r.estado_pago === 'por_vencer') tags.push('<span class="rc-pill rc-p-warn">⏰ Cuota por vencer</span>');
+    const ult = r.ultima_visita ? `<span class="muted" style="font-size:12.5px;"> · vino el ${escaparHtml(ff(r.ultima_visita))}</span>` : '';
+    return `<div class="rc-row rc-res" onclick="rcAbrir('${r.alumno_id}')" style="cursor:pointer;"><span><b>${escaparHtml(r.nombre)}</b> <span class="muted">· DNI ${escaparHtml(r.dni || '-')}${r.plan_nombre ? ' · ' + escaparHtml(r.plan_nombre) : ''}</span>${ult}${tags.length ? '<br>' + tags.join('') : ''}</span>
+      <button class="secondary rc-mini" onclick="event.stopPropagation(); rcAbrir('${r.alumno_id}')">Elegir</button></div>`;
+  }).join('');
+  if (rows.length >= 15) h += `<div class="rc-hint">Se muestran los primeros 15. Seguí escribiendo (nombre y apellido) para afinar.</div>`;
+  return h;
+}
 function rcTurnoNombre(){ return (typeof salaHorario === 'function' && salaHorario() && SALA.nombre) ? SALA.nombre : 'Turno'; }
 function rcItemTxt(x){ return (x.tipo === 'turno' ? rcTurnoNombre() : (x.nombre || 'Clase')) + ' ' + x.hora; }
 function rcHintIng(){
@@ -15588,30 +15604,90 @@ function rcIngresoHtml(){
   return '';
 }
 // Clases de hoy en la ficha: presente, deshacer, anotar al que vino sin reservar y quitar
-function rcClasesHtml(f, bloqueado){
-  const cs = RC.clases || []; if (!cs.length) return '';
+// (v278) Fila de un turno (se usa en "Hoy" y en "Próximos turnos"): se puede deshacer la llegada o cancelar aunque la cuota esté vencida, para corregir errores
+function rcTurnoFila(t, f){
   const btnMini = 'secondary rc-mini';
-  let h = `<h2 style="margin:16px 0 4px;">Clases de hoy</h2>`;
-  cs.forEach(c => {
-    const ins = c.inscripcion_id, pres = c.asistio === true, lleno = c.cupo != null && c.anotados >= c.cupo;
-    h += `<div class="rc-row"><span><b>${escaparHtml(c.hora)}</b> ${escaparHtml(c.nombre)} <span class="muted">· ${c.profesor_nombre ? escaparHtml(String(c.profesor_nombre).split(' ')[0]) + ' · ' : ''}${c.anotados}/${c.cupo}</span>${pres ? ' <span class="rc-pill rc-p-ok" style="margin:0 0 0 6px;">Llegó</span>' : ''}${c.estado === 'espera' ? ' <span class="rc-pill rc-p-warn" style="margin:0 0 0 6px;">En espera</span>' : ''}</span><span class="rc-act">`;
-    if (ins && c.estado === 'anotado'){
-      if (RC.confirmar === 'c:' + ins){
-        h += `<span style="color:var(--warn-text);">¿Quitarlo de la clase?</span>
-          <button class="rc-mini" style="background:var(--danger); color:#fff;" onclick="rcClaseQuitar('${ins}')">Sí</button>
-          <button class="${btnMini}" onclick="RC.confirmar=null; rcRender()">No</button>`;
-      } else {
-        if (pres) h += `<button class="${btnMini}" onclick="rcClaseMarcar('${ins}', null)">↩ Deshacer</button>`;
-        else if (!bloqueado) h += `<button class="rc-mini" onclick="rcClaseMarcar('${ins}', true)">✓ Presente</button>`;
-        h += `<button class="${btnMini}" onclick="RC.confirmar='c:${ins}'; rcRender()">Quitar</button>`;
-      }
-    } else if (!ins){
-      if (c.terminada) h += `<span class="muted">Ya terminó</span>`;
-      else if (lleno) h += `<span class="muted">Completa</span>`;
-      else if (!bloqueado) h += `<button class="${btnMini}" onclick="rcClaseAnotar('${c.clase_id}')">Anotar y dar presente</button>`;
+  const pres = t.asistio === true;
+  let h = `<div class="rc-row"><span><b>${escaparHtml(rcEtiquetaDia(t.fecha, f.hoy))} ${escaparHtml(t.hora)}</b> <span class="muted">· ${escaparHtml(t.profesor_nombre || '')}</span>${srvOn() ? srvRcTag(t.id) : ''} ${pres ? '<span class="rc-pill rc-p-ok" style="margin:0 0 0 6px;">Llegó</span>' : ''}</span><span class="rc-act">`;
+  if (RC.confirmar === t.id){
+    h += `<span style="color:var(--warn-text);">¿Cancelar${pres ? ' y sacar la llegada' : ''}?</span>
+      <button class="rc-mini" style="background:var(--danger); color:#fff;" onclick="rcCancelar('${t.id}')">Sí</button>
+      <button class="${btnMini}" onclick="RC.confirmar=null; rcRender()">No</button>`;
+  } else {
+    if (pres) h += `<button class="${btnMini}" onclick="rcMarcar('${t.id}', null)">↩ Deshacer llegada</button>`;
+    h += `<button class="${btnMini}" onclick="RC.confirmar='${t.id}'; rcRender()">Cancelar turno</button>`;
+  }
+  return h + `</span></div>`;
+}
+// (v278) Hoy: turnos de hoy y clases en las que ya está anotado
+function rcHoyHtml(f, bloqueado){
+  const ts = (f.turnos || []).filter(t => t.fecha === f.hoy);
+  const cs = (RC.clases || []).filter(c => c.inscripcion_id);
+  let h = `<h2 style="margin:16px 0 4px;">Hoy</h2>`;
+  if (!ts.length && !cs.length) return h + `<div class="rc-hint" style="margin:0 0 6px;">No tiene turno ni clase hoy.</div>`;
+  ts.forEach(t => { h += rcTurnoFila(t, f); });
+  cs.forEach(c => { h += rcClaseFila(c, bloqueado); });
+  return h;
+}
+function rcToggle(k){ RC[k] = !RC[k]; rcRender(RC.msg); }
+// (v278) Próximos turnos: un botón plegado, solo si tiene
+function rcProxHtml(f){
+  const fut = (f.turnos || []).filter(t => t.fecha > f.hoy);
+  if (!fut.length) return '';
+  let h = `<button type="button" class="secondary rc-wide" id="rcProxBtn" style="margin-top:12px;" onclick="rcToggle('verProx')">${RC.verProx ? '▾' : '▸'} 📆 Próximos turnos (${fut.length})</button>`;
+  if (RC.verProx){
+    h += `<div class="rc-hint" style="margin:6px 0 2px;">Los de los próximos 14 días.</div>`;
+    fut.forEach(t => { h += rcTurnoFila(t, f); });
+  }
+  return h;
+}
+// (v278) Orden de obra social vigente (qué obra social, cuántas sesiones usó y hasta cuándo)
+function rcOrdenLinea(f){
+  if (!osCobPuede()) return '';
+  const ords = RC.ords;
+  if (!Array.isArray(ords) || RC.ordsId !== f.alumno_id || !ords.length) return '';
+  const ff = d => d ? formatearFechaCorta(String(d).slice(0, 10)) : '';
+  const vig = ords.find(o => o.vigente);
+  if (vig){
+    const tot = Number(vig.sesiones) || 0, us = Number(vig.usadas) || 0, agot = tot > 0 && us >= tot;
+    const ses = tot ? (agot ? `orden agotada (${us} de ${tot})` : `${us} de ${tot} sesiones usadas`) : `${us} sesión${us === 1 ? '' : 'es'} usada${us === 1 ? '' : 's'}`;
+    return `<div class="rc-msg ${agot ? 'warn' : 'ok'} rc-ord" id="rcOrdenLinea">🏥 <b>${escaparHtml(vig.obra_social || '')}</b>${vig.plan ? ' · ' + escaparHtml(vig.plan) : ''} · ${ses}${vig.hasta ? ' · vence ' + escaparHtml(ff(vig.hasta)) : ''}</div>`;
+  }
+  const ult = ords[0];
+  return `<div class="rc-msg warn rc-ord" id="rcOrdenLinea">🏥 <b>Sin orden vigente.</b> Última: ${escaparHtml(ult.obra_social || '')}${ult.hasta ? ' (vencía ' + escaparHtml(ff(ult.hasta)) + ')' : ''}.${osqPuede() ? ` <a href="#" onclick="rcCargarOrden(); return false;">Cargar orden nueva</a>` : ''}</div>`;
+}
+function rcCargarOrden(){ const f = RC.ficha; if (f) osqAbrir(f.alumno_id, null, f.nombre); }
+// (v278) Fila de una clase de hoy
+function rcClaseFila(c, bloqueado){
+  const btnMini = 'secondary rc-mini';
+  const ins = c.inscripcion_id, pres = c.asistio === true, lleno = c.cupo != null && c.anotados >= c.cupo;
+  let h = `<div class="rc-row"><span><b>${escaparHtml(c.hora)}</b> ${escaparHtml(c.nombre)} <span class="muted">· ${c.profesor_nombre ? escaparHtml(String(c.profesor_nombre).split(' ')[0]) + ' · ' : ''}${c.anotados}/${c.cupo}</span>${pres ? ' <span class="rc-pill rc-p-ok" style="margin:0 0 0 6px;">Llegó</span>' : ''}${c.estado === 'espera' ? ' <span class="rc-pill rc-p-warn" style="margin:0 0 0 6px;">En espera</span>' : ''}</span><span class="rc-act">`;
+  if (ins && c.estado === 'anotado'){
+    if (RC.confirmar === 'c:' + ins){
+      h += `<span style="color:var(--warn-text);">¿Quitarlo de la clase?</span>
+        <button class="rc-mini" style="background:var(--danger); color:#fff;" onclick="rcClaseQuitar('${ins}')">Sí</button>
+        <button class="${btnMini}" onclick="RC.confirmar=null; rcRender()">No</button>`;
+    } else {
+      if (pres) h += `<button class="${btnMini}" onclick="rcClaseMarcar('${ins}', null)">↩ Deshacer</button>`;
+      else if (!bloqueado) h += `<button class="rc-mini" onclick="rcClaseMarcar('${ins}', true)">✓ Presente</button>`;
+      h += `<button class="${btnMini}" onclick="RC.confirmar='c:${ins}'; rcRender()">Quitar</button>`;
     }
-    h += `</span></div>`;
-  });
+  } else if (!ins){
+    if (c.terminada) h += `<span class="muted">Ya terminó</span>`;
+    else if (lleno) h += `<span class="muted">Completa</span>`;
+    else if (!bloqueado) h += `<button class="${btnMini}" onclick="rcClaseAnotar('${c.clase_id}')">Anotar y dar presente</button>`;
+  }
+  return h + `</span></div>`;
+}
+// (v278) Clases de hoy, al final y plegadas: solo las que todavía no terminaron y en las que NO está anotado (para quien llega sin reservar)
+function rcClasesHtml(f, bloqueado){
+  const cs = (RC.clases || []).filter(c => !c.inscripcion_id && !c.terminada);
+  if (!cs.length) return '';
+  let h = `<button type="button" class="secondary rc-wide" id="rcClasesBtn" style="margin-top:12px;" onclick="rcToggle('verClases')">${RC.verClases ? '▾' : '▸'} 🏋️ Clases de hoy sin reserva (${cs.length})</button>`;
+  if (RC.verClases){
+    h += `<div class="rc-hint" style="margin:6px 0 2px;">Para anotar a quien llega a una clase sin haber reservado. Las que ya terminaron no se muestran.</div>`;
+    cs.forEach(c => { h += rcClaseFila(c, bloqueado); });
+  }
   return h;
 }
 async function rcClaseAccion(rpc, body, msgOk){
