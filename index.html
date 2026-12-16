@@ -6369,7 +6369,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 274;
+const APP_VERSION = 275;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12864,7 +12864,7 @@ function osExpDescargar(){
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
-// ----- (v260) Obras sociales · Finanzas: "A facturar" (presentación por obra social) y "Cuándo entra" (proyección de cobro) -----
+// ----- (v260) Obras sociales · Finanzas: "A presentar" (antes "A facturar"; presentación por obra social) y "Cuándo entra" (proyección de cobro) -----
 // SQL: v260-os-facturar.sql. Solo administrador general. NO mueve plata de caja: marcar cobrada y conciliar con la liquidación del Colegio es la fase siguiente.
 const OSF = { vista: 'facturar', res: null, proy: null, ok: null, err: '', cargando: false, det: {}, abierto: null, pf: null, agendado: true, meses: 6, ultimo: '', ft: '' };
 function osFinOk(){ return !!(osOn() && srvEsAdmin()); }
@@ -12910,7 +12910,7 @@ function osFinPintar(){
   else if (!OSF.res || !OSF.proy) cuerpo = '<div class="muted">Cargando…</div>';
   else cuerpo = OSF.vista === 'facturar' ? osFinFacturarHtml() : osFinProyeccionHtml();
   const chip = (v, t) => `<span class="chip-toggle ${OSF.vista === v ? 'active' : ''}" onclick="osFinVista('${v}')" style="cursor:pointer;">${t}</span>`;
-  el.innerHTML = `<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">${chip('facturar', '📋 A facturar')}${chip('proyeccion', '📅 Cuándo entra')}${chip('liq', '🧾 Liquidaciones')}
+  el.innerHTML = `<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">${chip('facturar', '📋 A presentar')}${chip('proyeccion', '📅 Cuándo entra')}${chip('liq', '🧾 Liquidaciones')}
     <button type="button" onclick="osFinCargar()" style="margin-left:auto;">↻ Actualizar</button></div>
     ${OSF.vista === 'liq' ? '' : osFinTitSel()}
     ${OSF.ultimo ? `<div class="rpx-ban" style="margin-bottom:10px;">✅ ${xe(OSF.ultimo)}</div>` : ''}${cuerpo}</div>`;
@@ -13092,7 +13092,7 @@ function liqOpciones(f){
   const pend = (LIQ.pre && LIQ.pre.prev && LIQ.pre.prev.pendientes) || [];
   return pend.filter(c => !f.obra_social_id || c.obra_social_id === f.obra_social_id);
 }
-function liqOpcTxt(c){ return `${c.nro_factura ? 'N° ' + c.nro_factura + ' · ' : ''}${c.obra_social ? c.obra_social + ' · ' : ''}${c.periodo ? osFinPer(c.periodo, c.quincena) + ' · ' : ''}${liqPeso(c.total)} · ${c.pendientes} ${Number(c.pendientes) === 1 ? 'prestación' : 'prestaciones'}`; }
+function liqOpcTxt(c){ return `${c.fecha ? 'Presentada el ' + formatearFechaCorta(c.fecha) + ' · ' : ''}${c.nro_factura ? 'N° ' + c.nro_factura + ' · ' : ''}${c.obra_social ? c.obra_social + ' · ' : ''}${c.periodo ? osFinPer(c.periodo, c.quincena) + ' · ' : ''}${liqPeso(c.total)} · ${c.pendientes} ${Number(c.pendientes) === 1 ? 'prestación' : 'prestaciones'}`; }
 function liqElegir(i, id){
   const L = LIQ.pre; if (!L) return; const f = L.p.facturas[i]; if (!f) return;
   if (!id){ f.pres = null; f.modo = 'sin_match'; }
@@ -13109,7 +13109,7 @@ function liqSelHtml(f, i){
   if (f.pres && !ops.some(c => c.id === f.pres.id)) ops.unshift({ id: f.pres.id, nro_factura: f.pres.nro_factura, total: f.pres.total, pendientes: f.pres.pendientes });
   if (!ops.length) return '';
   const usadas = new Set(LIQ.pre.p.facturas.filter((g, j) => j !== i && g.pres).map(g => g.pres.id));
-  return `<div style="margin-top:6px;"><label style="text-transform:none;letter-spacing:0;font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">Factura presentada <select style="max-width:100%;" onchange="liqElegir(${i}, this.value)"><option value="">— Ninguna (solo registrar el importe) —</option>${ops.map(c => `<option value="${xe(c.id)}" ${f.pres && f.pres.id === c.id ? 'selected' : ''} ${usadas.has(c.id) && !(f.pres && f.pres.id === c.id) ? 'disabled' : ''}>${xe(liqOpcTxt(c))}</option>`).join('')}</select></label></div>`;
+  return `<div style="margin-top:6px;"><label style="text-transform:none;letter-spacing:0;font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">Presentación <select style="max-width:100%;" onchange="liqElegir(${i}, this.value)"><option value="">— Ninguna (solo registrar el importe) —</option>${ops.map(c => `<option value="${xe(c.id)}" ${f.pres && f.pres.id === c.id ? 'selected' : ''} ${usadas.has(c.id) && !(f.pres && f.pres.id === c.id) ? 'disabled' : ''}>${xe(liqOpcTxt(c))}</option>`).join('')}</select></label></div>`;
 }
 // lo global primero: facturado, presentado, diferencia, descuentos y neto; el detalle por factura viene después
 function liqResumenHtml(p, prev, T){
@@ -13144,13 +13144,13 @@ function liqPreHtml(){
   const fila = (f, i) => {
     let est;
     if (!f.obra_social_id) est = `<span style="color:var(--warn-text,#e6a23c);">⚠️ No reconocí el código ${xe(f.codigo)}: cargalo en la obra social (Código de entidad)</span>`;
-    else if (!f.pres) est = `<span style="color:var(--warn-text,#e6a23c);">⚠️ No hay una factura presentada de ese período: ${liqOpciones(f).length ? 'elegí abajo a cuál corresponde, o ' : ''}se registra el importe sin marcar ninguna prestación</span>`;
+    else if (!f.pres) est = `<span style="color:var(--warn-text,#e6a23c);">⚠️ No hay una presentación de ese período: ${liqOpciones(f).length ? 'elegí abajo a cuál corresponde, o ' : ''}se registra el importe sin marcar ninguna prestación</span>`;
     else {
       const d = Math.round((f.importe - Number(f.pres.total)) * 100) / 100;
-      est = Math.abs(d) <= 0.05 ? `✅ Coincide con la factura ${xe(f.pres.nro_factura || '(sin N°)')} (${f.pres.pendientes} ${f.pres.pendientes === 1 ? 'prestación' : 'prestaciones'})`
-        : d < 0 ? `<span style="color:var(--warn-text,#e6a23c);">⚠️ Liquidó ${xe(P(-d))} menos que lo presentado (${xe(P(f.pres.total))}, factura ${xe(f.pres.nro_factura || '—')})</span>`
+      est = Math.abs(d) <= 0.05 ? `✅ Coincide con lo presentado${f.pres.fecha ? ' el ' + xe(formatearFechaCorta(f.pres.fecha)) : (f.pres.nro_factura ? ' (N° ' + xe(f.pres.nro_factura) + ')' : '')} (${f.pres.pendientes} ${f.pres.pendientes === 1 ? 'prestación' : 'prestaciones'})`
+        : d < 0 ? `<span style="color:var(--warn-text,#e6a23c);">⚠️ Liquidó ${xe(P(-d))} menos que lo presentado (${xe(P(f.pres.total))}${f.pres.fecha ? ', presentada el ' + xe(formatearFechaCorta(f.pres.fecha)) : ''})</span>`
         : `ℹ️ Liquidó ${xe(P(d))} más que lo presentado (${xe(P(f.pres.total))})`;
-      if (f.varias > 1) est += ' · hay más de una factura de ese período: elegí abajo cuál es (por defecto, la más antigua)';
+      if (f.varias > 1) est += ' · hay más de una presentación de ese período: elegí abajo cuál es (por defecto, la más antigua)';
       if (f.auto !== undefined && f.pres.id !== f.auto) est = '✋ Elegida a mano · ' + est;
     }
     const acc = f.pres ? `<select onchange="liqModo(${i}, this.value)"><option value="completa" ${f.modo === 'completa' ? 'selected' : ''}>Marcar todas cobradas</option><option value="parcial" ${f.modo === 'parcial' ? 'selected' : ''}>Dejar sin liquidar</option></select>` : '—';
@@ -13216,18 +13216,32 @@ async function liqAnular(){
     LIQ.anul = null; toast(`Liquidación anulada ✓${r && r.devueltas ? ` · ${r.devueltas} prestaciones vuelven a "presentada"` : ''}`); await liqHistCargar(); OSF.cargando = false; osFinCargar();
   }catch(e){ A.busy = false; toast(extraerMensajeError(e), true); osFinPintar(); }
 }
+// (v275) La factura de ARCA se emite DESPUÉS de que el Colegio paga: se anota acá, por obra social, dentro de cada liquidación. SQL: v275-os-factura-emitida.sql
+function liqFeHtml(i, l){
+  if (i.tipo !== 'factura' || !i.item_id) return '';   // sin la v275 en la base no hay dónde guardarla
+  if (l.anulada) return i.factura_emitida ? `<div class="muted" style="font-size:12px;">📄 Factura emitida N° ${xe(i.factura_emitida)}</div>` : '';
+  return `<div class="row" style="gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;"><label style="text-transform:none;letter-spacing:0;font-size:12.5px;margin:0;" for="liqFe${i.item_id}">📄 Factura emitida</label><input id="liqFe${i.item_id}" value="${xe(i.factura_emitida || '')}" maxlength="40" placeholder="Ej.: 0003-00000117" style="max-width:220px;"><button type="button" class="ghost" onclick="liqFeGuardar('${i.item_id}')">Guardar</button></div>`;
+}
+async function liqFeGuardar(id){
+  const el = document.getElementById('liqFe' + id); if (!el) return; const nro = el.value.trim();
+  try{
+    await sb('rpc/os_liq_factura_emitida', { method: 'POST', body: JSON.stringify({ p_item: id, p_nro: nro }) });
+    (LIQ.hist || []).forEach(l => (l.items || []).forEach(i => { if (i.item_id === id) i.factura_emitida = nro || null; }));
+    toast(nro ? 'Factura emitida guardada ✓' : 'Factura emitida borrada ✓'); osFinPintar();
+  }catch(e){ toast(extraerMensajeError(e), true); }
+}
 function liqDetalleHtml(l){
   const MODO = { completa: 'Prestaciones cobradas', parcial: 'Quedó sin liquidar', sin_match: 'Sin factura asociada' };
   const fila = i => `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;padding:6px 0;border-bottom:1px solid var(--border,#333);"><div style="flex:1;min-width:180px;">${i.tipo === 'factura' ? '🧾' : i.tipo === 'descuento' ? '➖' : '💳'} ${xe(i.concepto)}${i.porcentaje != null ? ` <span class="muted">(${xe(String(i.porcentaje).replace('.', ','))}%)</span>` : ''}
-      ${i.nro_factura ? `<div class="muted" style="font-size:12px;">Factura ${xe(i.nro_factura)}${i.presentado != null ? ' · presentado ' + xe(liqPeso(i.presentado)) : ''}</div>` : ''}${i.tipo === 'factura' && MODO[i.modo] ? `<div class="muted" style="font-size:12px;">${xe(MODO[i.modo])}</div>` : ''}</div>
+      ${i.nro_factura || i.fecha_presentacion ? `<div class="muted" style="font-size:12px;">${i.fecha_presentacion ? 'Presentada el ' + xe(formatearFechaCorta(i.fecha_presentacion)) : 'Presentación'}${i.nro_factura ? ' · N° ' + xe(i.nro_factura) : ''}${i.presentado != null ? ' · presentado ' + xe(liqPeso(i.presentado)) : ''}</div>` : ''}${i.tipo === 'factura' && MODO[i.modo] ? `<div class="muted" style="font-size:12px;">${xe(MODO[i.modo])}</div>` : ''}${liqFeHtml(i, l)}</div>
       <div style="font-weight:700;">${i.tipo === 'factura' ? '' : '−'}${xe(liqPeso(i.importe))}</div></div>`;
   return `<div style="margin:4px 0 10px;">${(l.items || []).map(fila).join('')}
     <div class="muted" style="font-size:12.5px;margin-top:6px;">Matrícula ${xe(l.matricula || '—')} · Orden de pago del ${xe(l.fecha_liquidacion ? formatearFechaCorta(l.fecha_liquidacion) : '—')} · Neto ${xe(liqPeso(l.neto))} (bruto ${xe(liqPeso(l.bruto))}, descuentos ${xe(liqPeso(l.descuentos))}, cuotas y otros ${xe(liqPeso(l.otros))})${l.nota ? ' · ' + xe(l.nota) : ''}${l.anulada ? ' · Anulada: ' + xe(l.anulada_motivo || '') : ''}</div></div>`;
 }
 function liqFilaHtml(l){
-  const nf = (l.items || []).filter(i => i.tipo === 'factura').length, ab = LIQ.abierto === l.id, A = LIQ.anul && LIQ.anul.id === l.id ? LIQ.anul : null;
+  const nf = (l.items || []).filter(i => i.tipo === 'factura').length, nsin = (l.items || []).filter(i => i.tipo === 'factura' && i.item_id && !i.factura_emitida).length, ab = LIQ.abierto === l.id, A = LIQ.anul && LIQ.anul.id === l.id ? LIQ.anul : null;
   return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border,#333);${l.anulada ? 'opacity:.6;' : ''}"><b>🧾 Acreditada el ${xe(formatearFechaCorta(l.fecha_acreditacion))}</b>${l.titular ? `<span class="pill">👤 ${xe(l.titular)}</span>` : ''}
-    <span class="muted" style="font-size:12.5px;">${nf} ${nf === 1 ? 'factura' : 'facturas'} · neto <b>${xe(liqPeso(l.neto))}</b>${l.caja ? ' · 🏦 ' + xe(l.caja) : ''}${l.anulada ? ' · <b>ANULADA</b>' : ''}</span>
+    <span class="muted" style="font-size:12.5px;">${nf} ${nf === 1 ? 'factura' : 'facturas'} · neto <b>${xe(liqPeso(l.neto))}</b>${l.caja ? ' · 🏦 ' + xe(l.caja) : ''}${!l.anulada && nsin ? ` · <span style="color:var(--warn-text,#e6a23c);">📄 ${nsin} sin factura emitida</span>` : ''}${l.anulada ? ' · <b>ANULADA</b>' : ''}</span>
     <span style="margin-left:auto;display:flex;gap:6px;"><button type="button" class="ghost" onclick="liqAbrir('${l.id}')">${ab ? 'Ocultar' : 'Ver detalle'}</button>${l.anulada ? '' : `<button type="button" class="ghost" onclick="liqAnularAbrir('${l.id}')">Anular</button>`}</span></div>${ab ? liqDetalleHtml(l) : ''}
     ${A ? `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin:6px 0 10px;"><div class="field" style="margin:0;flex:1;min-width:200px;"><label>Motivo de la anulación</label><input maxlength="120" value="${xe(A.motivo)}" oninput="LIQ.anul.motivo=this.value" placeholder="Ej.: se cargó dos veces"></div><button type="button" onclick="liqAnular()" ${A.busy ? 'disabled' : ''}>Confirmar anulación</button><button type="button" class="ghost" onclick="LIQ.anul=null;osFinPintar();">Cancelar</button></div>
       <div class="muted" style="font-size:12px;margin-bottom:8px;">Se anula el depósito de la caja y las facturas vuelven a "presentada".</div>` : ''}`;
@@ -13287,7 +13301,7 @@ function osFinFacturarHtml(){
         <div style="flex:1;min-width:190px;"><b>${xe(g.nombre)}</b> <span class="muted" style="font-size:12px;">· ${g.presentacion === 'quincenal' ? 'quincenal' : 'mensual'}</span>${osFinTitChip(g)}<div style="margin-top:4px;">${osFinChips(g)}</div></div>
         <div style="text-align:right;"><div style="font-weight:700;">${osFinPeso(g.importe)}</div><div class="muted" style="font-size:12px;">Cierra ${xe(formatearFechaCorta(g.cierre))} · entra ~${xe(formatearFechaCorta(g.cobro_estimado))}</div></div>
       </div>
-      ${(g.facturas || []).length ? `<div class="muted" style="font-size:12.5px;margin-top:6px;">${g.facturas.map(f => `🧾 Factura ${xe(f.nro_factura || 's/n')} · ${f.cantidad} prest. · ${osFinPeso(f.total)} · ${xe(formatearFechaCorta(f.fecha))} <a href="#" onclick="osFinDeshacer('${f.id}');return false;" style="margin-left:4px;">deshacer</a>`).join('<br>')}</div>` : ''}
+      ${(g.facturas || []).length ? `<div class="muted" style="font-size:12.5px;margin-top:6px;">${g.facturas.map(f => `📤 Presentada el ${xe(formatearFechaCorta(f.fecha))}${f.nro_factura ? ' · N° ' + xe(f.nro_factura) : ''} · ${f.cantidad} prest. · ${osFinPeso(f.total)} <a href="#" onclick="osFinDeshacer('${f.id}');return false;" style="margin-left:4px;">deshacer</a>`).join('<br>')}</div>` : ''}
       ${g.sin_arancel ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_arancel} prestación(es) sin arancel. <a href="#" onclick="osFinCompletar('${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid});return false;"><b>Completar importes</b></a> (si ya cargaste el arancel de esta obra social) o cargalo en Mi gimnasio.</div>` : ''}
       <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;">
         <button type="button" onclick="osFinPlanilla('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid})">${abierto ? 'Ocultar planilla' : 'Ver planilla'}</button>
@@ -13297,7 +13311,7 @@ function osFinFacturarHtml(){
       ${abierto ? `<div id="osFinPl">${osFinPlanillaHtml(key, g)}</div>` : ''}
     </div>`;
   }
-  return kpi + osFinResTitHtml() + h + '<div class="muted" style="font-size:12px;margin-top:12px;">La fecha de cobro es estimada: cierre del período + el plazo de la obra social (hoy 90 días). El pago real se registra con la liquidación del Colegio (próxima fase).</div>';
+  return kpi + osFinResTitHtml() + h + '<div class="muted" style="font-size:12px;margin-top:12px;">La fecha de cobro es estimada: cierre del período + el plazo de la obra social (hoy 90 días). El pago real se registra al cargar la liquidación del Colegio (pestaña 🧾 Liquidaciones).</div>';
 }
 // (v273) Resumen por titular (A facturar). Solo el administrador sin titular vinculado y con 2 o más titulares activos; un dueño vinculado ve solo lo suyo y la base ya le filtra el resto.
 function osFinResTitHtml(){
@@ -13314,13 +13328,13 @@ function osFinResTitHtml(){
   const filas = L.map(T => `<tr><td><b>${T.sin ? '⚠️ ' : ''}${xe(T.nombre)}</b></td><td class="r">${osFinPeso(T.p)}</td><td class="r">${osFinPeso(T.f)}</td><td class="r"><b>${osFinPeso(T.p + T.f)}</b></td></tr>`
     + Object.keys(T.os).sort((a, b) => a.localeCompare(b, 'es')).map(n => `<tr class="muted"><td style="padding-left:16px;">${xe(n)}</td><td class="r">${osFinPeso(T.os[n].p)}</td><td class="r">${osFinPeso(T.os[n].f)}</td><td class="r">${osFinPeso(T.os[n].p + T.os[n].f)}</td></tr>`).join('')).join('');
   return `<details class="plegable card" id="osFinResTit" ${OSF.resAb === false ? '' : 'open'} ontoggle="OSF.resAb=this.open" style="margin:0 0 12px;"><summary>👥 Resumen por titular</summary><div class="plg-body">
-    <div class="muted" style="font-size:12.5px;margin-bottom:6px;">Lo ves vos porque tu cuenta no está vinculada a ningún titular. Facturado = suma de las facturas ya presentadas.</div>
-    <div style="overflow-x:auto;"><table class="caj2-tab" style="min-width:480px;"><thead><tr><th>Titular / obra social</th><th class="r">Para presentar</th><th class="r">Facturado</th><th class="r">Total</th></tr></thead><tbody>${filas}</tbody></table></div></div></details>`;
+    <div class="muted" style="font-size:12.5px;margin-bottom:6px;">Lo ves vos porque tu cuenta no está vinculada a ningún titular. Presentado = suma de lo que ya presentaste.</div>
+    <div style="overflow-x:auto;"><table class="caj2-tab" style="min-width:480px;"><thead><tr><th>Titular / obra social</th><th class="r">Para presentar</th><th class="r">Presentado</th><th class="r">Total</th></tr></thead><tbody>${filas}</tbody></table></div></div></details>`;
 }
 function osFinPresHtml(){
   const P = OSF.pf;
   return `<div class="card" style="margin:10px 0 0;background:var(--panel2);"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;">
-    <div class="field" style="margin:0;min-width:150px;"><label>N° de factura</label><input id="osFinNro" value="${xe(P.nro)}" oninput="OSF.pf.nro=this.value" placeholder="Ej.: 0001-00000123"></div>
+    <div class="muted" style="flex-basis:100%;font-size:12.5px;">Se presenta al Colegio sin factura. El N° de la factura que emitas, cuando el Colegio pague, lo cargás después en <b>🧾 Liquidaciones</b>.</div>
     <div class="field" style="margin:0;"><label>Fecha de presentación</label><input type="date" value="${xe(P.fecha)}" oninput="OSF.pf.fecha=this.value"></div>
     <div class="field" style="margin:0;flex:1;min-width:140px;"><label>Nota (opcional)</label><input value="${xe(P.nota)}" oninput="OSF.pf.nota=this.value"></div></div>
     ${P.aviso ? `<div class="rpx-ban" style="margin-top:8px;">${xe(P.aviso)}</div>` : ''}
@@ -13339,7 +13353,7 @@ async function osFinPresConfirmar(forzar){
   }catch(e){ P.busy = false; toast(extraerMensajeError(e), true); osFinPintar(); }
 }
 async function osFinDeshacer(id){
-  if (!confirm('¿Deshacer esta presentación? Las prestaciones vuelven a "pendientes" y se pierde el N° de factura cargado.')) return;
+  if (!confirm('¿Deshacer esta presentación? Las prestaciones vuelven a "pendientes".')) return;
   try{ const j = await sb('rpc/os_presentacion_deshacer', { method: 'POST', body: JSON.stringify({ p_id: id }) }); OSF.ultimo = `Se devolvieron ${j.devueltas} prestaciones a pendientes.`; await osFinCargar(); }
   catch(e){ toast(extraerMensajeError(e), true); }
 }
