@@ -6369,11 +6369,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 275;
+const APP_VERSION = 276;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-15';
+const APP_FECHA = '2026-12-16';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -13824,17 +13824,192 @@ async function osCobAnular(){
 function osCobPopupPintar(){
   const el = document.getElementById('modalAsistenciaOs'); if (!el) return;
   const c = ASISTENCIA_MODAL_CTX;
-  if (!c || !c.turnoId || !osCobPuede()){ el.innerHTML = ''; return; }
-  OSC.alu[c.turnoId] = { id: c.alumnoId, nombre: c.nombre, serv: !!((typeof AGENDA_TURNOS !== 'undefined' && AGENDA_TURNOS[c.turnoId] || {}).servicio_id) };   // (v267)
-  el.innerHTML = `<div id="osCobHost_${c.turnoId}">${osCobHtml(c.turnoId)}</div>`;
-  osCobCargar(c.turnoId, c.asistioRawActual === true ? 1 : 0);
+  if (!c || !c.turnoId || (!osCobPuede() && !svcPuede())){ el.innerHTML = ''; return; }
+  let h = '';
+  if (osCobPuede()){
+    OSC.alu[c.turnoId] = { id: c.alumnoId, nombre: c.nombre, serv: !!((typeof AGENDA_TURNOS !== 'undefined' && AGENDA_TURNOS[c.turnoId] || {}).servicio_id) };   // (v267)
+    h += `<div id="osCobHost_${c.turnoId}">${osCobHtml(c.turnoId)}</div>`;
+  }
+  if (svcPuede()) h += `<div id="svcHost_${c.turnoId}">${svcHtml(c.turnoId)}</div>`;   // (v276) 💲 cobrar la sesión (particular)
+  el.innerHTML = h;
+  if (osCobPuede()) osCobCargar(c.turnoId, c.asistioRawActual === true ? 1 : 0);
+  if (svcPuede()) svcCargar(c.turnoId);
 }
 // Recepción: ficha del paciente (turno de hoy)
 function rcOsBloque(f, tHoy){
-  if (!osCobPuede() || !tHoy) return '';
-  OSC.alu[tHoy.id] = { id: f.alumno_id, nombre: f.nombre, serv: !!tHoy.servicio_id };   // (v267)
-  setTimeout(() => osCobCargar(tHoy.id, tHoy.asistio === true ? 1 : 0), 30);
-  return `<div id="osCobHost_${tHoy.id}">${osCobHtml(tHoy.id)}</div>`;
+  if (!tHoy) return '';
+  let h = '';
+  if (osCobPuede()){
+    OSC.alu[tHoy.id] = { id: f.alumno_id, nombre: f.nombre, serv: !!tHoy.servicio_id };   // (v267)
+    setTimeout(() => osCobCargar(tHoy.id, tHoy.asistio === true ? 1 : 0), 30);
+    h += `<div id="osCobHost_${tHoy.id}">${osCobHtml(tHoy.id)}</div>`;
+  }
+  if (svcPuede() && tHoy.servicio_id){   // (v276) 💲 cobrar la sesión (particular)
+    setTimeout(() => svcCargar(tHoy.id), 30);
+    h += `<div id="svcHost_${tHoy.id}">${svcHtml(tHoy.id)}</div>`;
+  }
+  return h;
+}
+// ===== (v276) Precios de los servicios y "Cobrar sesión" =====
+// SQL: v276-servicios-precios.sql. Los precios viven en una tabla cerrada (el paciente no los ve). Cada profesional puede tener el suyo; si no, rige el del servicio; al cobrar se puede cambiar el monto.
+const SVP = { ok: null, filas: [], general: false, yo: null, cargando: false, busy: false, vals: {}, fallo: false };
+const SVC = { ok: null, c: {}, f: {}, busy: false, anul: null };
+function svpSinSql(e){ return /servicio_precios_listar|servicio_cobro|_sv_ctx|42883|PGRST202|Could not find/i.test(String((e && e.message) || e || '')); }
+function fosOk(){ return !!(SRV.lista && SRV.lista.length && ('factura_os' in SRV.lista[0])); }
+function svpOn(){ return srvOn() && SVP.ok !== false; }
+function svpNum(n){ return (n == null || n === '') ? '' : String(Number(n)).replace('.', ','); }
+function svpFila(sid, pid){ return (SVP.filas || []).find(x => x.servicio_id === sid && (x.profesor_id || null) === (pid || null)) || null; }
+function svpVal(sid, pid){ const k = sid + '|' + (pid || ''); if (k in SVP.vals) return SVP.vals[k]; const f = svpFila(sid, pid); return f ? svpNum(f.precio) : ''; }
+function svpSet(sid, pid, v){ SVP.vals[sid + '|' + (pid || '')] = v; }
+async function svpCargar(forzar){
+  if (!srvOn() || !PERFIL_ACTUAL || !['admin', 'profesor'].includes(PERFIL_ACTUAL.rol)) return;
+  if (SVP.cargando || (SVP.ok !== null && !forzar)) return;
+  SVP.cargando = true;
+  try{
+    const r = await sb('rpc/servicio_precios_listar', { method: 'POST', body: '{}' });
+    SVP.ok = true; SVP.filas = (r && r.filas) || []; SVP.general = !!(r && r.general); SVP.yo = (r && r.yo) || null;
+  }catch(e){
+    if (svpSinSql(e)){ SVP.ok = false; } else { SVP.ok = null; SVP.fallo = true; toast(extraerMensajeError(e), true); }
+  }
+  SVP.cargando = false;
+  try{ if (SRV.edit) srvPintar(true); }catch(e){}
+  try{ if (HS && (HS.tab === 'precios' || hsSoyProfe())) hsPintar(); }catch(e){}
+}
+async function svpAplicar(cambios){
+  if (SVP.busy) return; if (!cambios.length){ toast('No hay cambios en los precios.'); return; }
+  SVP.busy = true;
+  try{
+    for (const c of cambios) await sb('rpc/servicio_precio_guardar', { method: 'POST', body: JSON.stringify({ p_servicio: c.sid, p_profesor: c.pid, p_precio: c.precio }) });
+    toast('Precios guardados ✓'); SVP.vals = {};
+  }catch(e){ toast(extraerMensajeError(e), true); }
+  SVP.busy = false;
+  await svpCargar(true);
+}
+// Junta lo que cambió entre lo tipeado y lo guardado. Vacío = borra ese precio.
+function svpCambios(sid, pids){
+  const out = [];
+  for (const pid of pids){
+    const txt = String(svpVal(sid, pid)).trim(), f = svpFila(sid, pid);
+    if (txt === ''){ if (f) out.push({ sid, pid, precio: null }); continue; }
+    const n = osArNum(txt);
+    if (!Number.isFinite(n) || n < 0 || n > 100000000){ toast('Revisá el precio: "' + txt + '" no es un monto válido.', true); return null; }
+    if (!f || Number(f.precio) !== n) out.push({ sid, pid, precio: n });
+  }
+  return out;
+}
+function svpGuardarServicio(sid){
+  const pids = [null].concat([...(SRV.profs[sid] || [])]);
+  const c = svpCambios(sid, pids); if (c) svpAplicar(c);
+}
+function svpGuardarMios(){
+  const yo = SVP.yo || (typeof HS !== 'undefined' ? HS.yo : null); if (!yo) return;
+  const todos = [];
+  for (const s of (SRV.lista || [])){ if (SRV.profs[s.id] && SRV.profs[s.id].has(yo)){ const c = svpCambios(s.id, [yo]); if (!c) return; todos.push(...c); } }
+  svpAplicar(todos);
+}
+// Editor de servicios (administrador general): marca "se factura a obra social" + precios
+function svpFormHtml(e){
+  let h = '';
+  if (osOn() && fosOk()){
+    h += `<label class="srv-pro" style="margin-top:12px;display:flex;gap:8px;align-items:flex-start;text-transform:none;letter-spacing:0;font-size:14px;color:var(--text);"><input type="checkbox" id="srvF_fos" ${e.factura_os === true ? 'checked' : ''} style="margin-top:3px;"><span><b>🏥 Se factura a la obra social</b><br><span class="muted" style="font-size:12.5px;text-transform:none;letter-spacing:0;">Tildado: cuando el paciente viene con una orden vigente, cada sesión de este servicio descuenta una sesión de la orden y se presenta al Colegio. Sin tildar: se cobra como particular y no toca la orden. Dejalo sin tildar en Quiropraxia y en las clases, salvo que una obra social las cubra.</span></span></label>`;
+  }
+  if (svpOn() && SVP.ok === true && SVP.general){
+    if (!e.id){ h += '<div class="muted" style="font-size:12.5px;margin-top:12px;">💲 Los precios se cargan después de guardar el servicio.</div>'; return h; }
+    const inp = (pid, ph) => `<input inputmode="decimal" style="max-width:150px;" placeholder="${ph}" value="${xe(svpVal(e.id, pid))}" oninput="svpSet('${e.id}', ${pid ? "'" + pid + "'" : 'null'}, this.value)">`;
+    const profs = srvProfes(e.id);
+    h += `<div class="field" style="margin-top:14px;"><label>💲 Precios <span class="muted" style="font-weight:400;">(los ve solo el equipo: el paciente no los ve)</span></label>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;"><span style="min-width:150px;">Precio del servicio</span>${inp(null, 'Ej: 20000')}</div>
+      ${profs.map(p => `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;"><span style="min-width:150px;">👤 ${xe(p.nombre)}</span>${inp(p.id, 'Usa el del servicio')}</div>`).join('')}
+      <div class="muted" style="font-size:12px;margin:4px 0 8px;">Al cobrar una sesión, el sistema sugiere el precio del profesional; si no tiene, el del servicio. Recepción puede cambiar el monto en el momento. Dejá vacío para borrar un precio. Cada profesional también puede cargar el suyo desde “Mis precios”.</div>
+      <button type="button" class="ghost" onclick="svpGuardarServicio('${e.id}')" ${SVP.busy ? 'disabled' : ''}>💾 Guardar precios</button></div>`;
+  }
+  return h;
+}
+// Profesional: pestaña "💲 Mis precios"
+function svpMisHtml(){
+  if (SVP.fallo && SVP.ok === null) return '<div class="card muted">No se pudieron cargar tus precios. Recargá la app para reintentar.</div>';
+  if (SVP.ok === null || SVP.cargando) return '<div class="card muted">Cargando…</div>';
+  if (SVP.ok === false) return '<div class="rpx-ban">⚠️ Falta activar esta función en la base de datos. Corré <b>v276-servicios-precios.sql</b> en Supabase (SQL Editor) y recargá la app.</div>';
+  const yo = SVP.yo || HS.yo;
+  if (!yo) return '<div class="card muted">Tu usuario todavía no está vinculado a un profesional. Pedile al administrador que lo vincule.</div>';
+  const mios = (SRV.lista || []).filter(s => s.activo && SRV.profs[s.id] && SRV.profs[s.id].has(yo));
+  if (!mios.length) return '<div class="card muted">Todavía no tenés servicios asignados. Cuando el administrador te asigne uno, vas a poder ponerle tu precio acá.</div>';
+  return `<div class="card"><div style="font-weight:700;margin-bottom:4px;">💲 Mis precios</div>
+    <div class="muted" style="font-size:13px;margin-bottom:10px;">Es el precio que el sistema sugiere cuando Recepción cobra una sesión tuya. Recepción lo puede cambiar al cobrar. El paciente no lo ve. Dejá vacío para usar el precio general del servicio.</div>
+    ${mios.map(s => `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;"><span style="min-width:180px;">${xe(srvEtq(s))}</span><input inputmode="decimal" style="max-width:160px;" placeholder="Sin precio propio" value="${xe(svpVal(s.id, yo))}" oninput="svpSet('${s.id}', '${yo}', this.value)"></div>`).join('')}
+    <button type="button" style="margin-top:8px;" onclick="svpGuardarMios()" ${SVP.busy ? 'disabled' : ''}>💾 Guardar mis precios</button></div>`;
+}
+// Cobrar sesión (Agenda: popup de asistencia · Recepción: ficha del paciente)
+function svcPuede(){ return !!(srvOn() && SVC.ok !== false && PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion')); }
+async function svcCargar(turnoId, forzar){
+  if (!svcPuede() || !turnoId) return;
+  const cur = SVC.c[turnoId];
+  if (!forzar && cur && (cur.cargando || Date.now() - cur.t < 20000)) return;
+  SVC.c[turnoId] = { info: cur ? cur.info : null, t: Date.now(), cargando: true };
+  try{
+    const info = await sb('rpc/servicio_cobro_info', { method: 'POST', body: JSON.stringify({ p_turno: turnoId }) });
+    SVC.ok = true; SVC.c[turnoId] = { info, t: Date.now() };
+    const F = SVC.f[turnoId];
+    if (info && info.aplica && !info.cobrado && !F){ const s = info.precio && info.precio.sugerido; SVC.f[turnoId] = { monto: s != null ? svpNum(s) : '', metodo: 'efectivo' }; }
+  }catch(e){
+    if (svpSinSql(e)){ SVC.ok = false; delete SVC.c[turnoId]; }
+    else SVC.c[turnoId] = { info: null, t: Date.now(), err: extraerMensajeError(e) };
+  }
+  svcRepintar(turnoId);
+}
+function svcRepintar(turnoId){ const el = document.getElementById('svcHost_' + turnoId); if (el) el.innerHTML = svcHtml(turnoId); }
+function svcSet(turnoId, k, v){
+  const F = SVC.f[turnoId]; if (!F) return; F[k] = v;
+  if (k === 'monto'){ const n = osArNum(v), b = document.getElementById('svcBtn_' + turnoId); if (b) b.disabled = !(n > 0) || SVC.busy; }
+}
+function svcHtml(turnoId){
+  const e = SVC.c[turnoId]; if (!e) return '';
+  if (e.err) return `<div class="muted" style="font-size:12.5px;margin:8px 0;">💲 No se pudo cargar el cobro de la sesión: ${xe(e.err)}</div>`;
+  const i = e.info; if (!i || !i.aplica) return '';
+  const an = SVC.anul && SVC.anul.turnoId === turnoId;
+  if (i.cobrado){
+    const x = i.cobrado;
+    return `<div class="os-ord" style="margin:12px 0;"><div class="os-l">✅ Sesión de <b>${xe(i.servicio)}</b> cobrada <b>${osArPeso(x.monto)}</b> · ${xe(OSC_METODO_TXT[x.metodo] || x.metodo)} · ${xe(osArFechaTxt(x.fecha))}
+      ${i.es_admin && !an ? `<button type="button" class="ghost" style="margin-left:6px;padding:2px 8px;font-size:12px;" onclick="svcAnularAbrir('${turnoId}','${x.id}')">Anular</button>` : ''}</div>
+      ${an ? `<div class="row" style="gap:6px;align-items:flex-end;margin:4px 0 8px;flex-wrap:wrap;"><div class="field" style="margin:0;flex:1;min-width:150px;"><label>Motivo de la anulación</label><input maxlength="120" value="${xe(SVC.anul.motivo)}" oninput="SVC.anul.motivo=this.value"></div>
+        <button type="button" onclick="svcAnular()">Anular cobro</button><button type="button" class="ghost" onclick="svcAnularCerrar()">Cancelar</button></div>` : ''}</div>`;
+  }
+  if (i.en_obra_social) return '';   // esa sesión se factura a la obra social: el cobro es el de la tarjeta 🏥 (coseguro / estampillado)
+  const F = SVC.f[turnoId] || { monto: '', metodo: 'efectivo' };
+  const s = i.precio && i.precio.sugerido, org = i.precio && i.precio.origen;
+  const n = osArNum(F.monto);
+  const sug = s != null ? `Precio sugerido <b>${osArPeso(s)}</b> <span class="muted">(${org === 'profesor' ? 'precio del profesional' : 'precio del servicio'}) · lo podés cambiar</span>` : '<span class="muted">Este servicio no tiene precio cargado: escribí el importe.</span>';
+  return `<div class="os-ord" style="margin:12px 0;"><div class="os-h"><div><b>💲 Cobrar sesión</b> <span class="muted" style="font-size:12.5px;">· ${xe(i.servicio)} · particular</span></div></div>
+    <div class="os-l">${sug}</div>
+    <div class="os-grid">
+      <div class="field"><label>Monto ($)</label><input inputmode="decimal" value="${xe(F.monto)}" oninput="svcSet('${turnoId}','monto',this.value)"></div>
+      <div class="field"><label>Pagó con</label><select onchange="svcSet('${turnoId}','metodo',this.value)">${OSC_METODOS.map(m => `<option value="${m[0]}" ${F.metodo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></div>
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:4px;">Entra a la caja de la sede según cómo pagó y suma en el cierre de caja del día.</div>
+    <button type="button" id="svcBtn_${turnoId}" style="margin-top:8px;" ${n > 0 && !SVC.busy ? '' : 'disabled'} onclick="svcRegistrar('${turnoId}')">💵 Cobrar sesión</button></div>`;
+}
+async function svcRegistrar(turnoId){
+  const F = SVC.f[turnoId]; if (!F || SVC.busy) return;
+  const n = osArNum(F.monto);
+  if (!(n > 0)){ toast('Poné el monto que pagó.', true); return; }
+  SVC.busy = true; svcRepintar(turnoId);
+  try{
+    const r = await sb('rpc/servicio_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_monto: n, p_metodo: F.metodo || 'efectivo' }) });
+    toast('Sesión cobrada ✓ ' + osArPeso(r && r.monto));
+    delete SVC.f[turnoId]; SVC.busy = false; await svcCargar(turnoId, true);
+  }catch(x){ SVC.busy = false; toast(extraerMensajeError(x), true); svcRepintar(turnoId); }
+}
+function svcAnularAbrir(turnoId, id){ SVC.anul = { turnoId, id, motivo: '' }; svcRepintar(turnoId); }
+function svcAnularCerrar(){ const t = SVC.anul && SVC.anul.turnoId; SVC.anul = null; if (t) svcRepintar(t); }
+async function svcAnular(){
+  const A = SVC.anul; if (!A || SVC.busy) return;
+  const mot = String(A.motivo || '').trim();
+  if (mot.length < 3){ toast('Escribí el motivo de la anulación.', true); return; }
+  SVC.busy = true;
+  try{
+    await sb('rpc/servicio_cobro_anular', { method: 'POST', body: JSON.stringify({ p_id: A.id, p_motivo: mot }) });
+    toast('Cobro anulado ✓'); SVC.anul = null; delete SVC.f[A.turnoId]; SVC.busy = false; await svcCargar(A.turnoId, true);
+  }catch(x){ SVC.busy = false; toast(extraerMensajeError(x), true); svcRepintar(A.turnoId); }
 }
 function osqBannerSinOrden(turnoId, e){
   if (!osqPuede() || !e || !e.info || !e.info.puede_cobrar) return '';
@@ -14112,17 +14287,19 @@ function hsPintar(){
   if (!tabs || !body || !serv) return;
   const admin = srvEsAdmin(); if (!admin && HS.tab === 'serv') HS.tab = 'horarios';
   const nReub = (HS.reub || []).length;
-  const def = [['serv', '🩺 Servicios', admin], ['horarios', hsSoyProfe() ? '🕒 Mis horarios' : '🕒 Horarios por servicio', true], ['reub', '🔀 Para reubicar' + (nReub ? ` (${nReub})` : ''), true], ['log', hsSoyProfe() ? '📜 Cambios' : '📜 Registro', true]];
+  const def = [['serv', '🩺 Servicios', admin], ['horarios', hsSoyProfe() ? '🕒 Mis horarios' : '🕒 Horarios por servicio', true], ['reub', '🔀 Para reubicar' + (nReub ? ` (${nReub})` : ''), true], ['log', hsSoyProfe() ? '📜 Cambios' : '📜 Registro', true], ['precios', '💲 Mis precios', hsSoyProfe() && svpOn()]];
   const volver = hsRol() === 'recepcion' ? '<button type="button" class="ghost" onclick="cambiarSubvista(\'recepcion\')">← Volver a Recepción</button>' : '';
   const sedeTxt = (hsFija() && sucMulti()) ? `<span class="pill">📍 ${xe(sucNombre(hsFija()))}</span>` : '';
   tabs.innerHTML = volver + def.filter(x => x[2]).map(x => `<button type="button" class="ghost ${HS.tab === x[0] ? 'active' : ''}" onclick="hsTab('${x[0]}')">${x[1]}</button>`).join('') + sedeTxt;
   serv.style.display = HS.tab === 'serv' ? '' : 'none';
   if (HS.tab === 'serv'){ body.innerHTML = ''; return; }
   if (HS.tab === 'os') HS.tab = 'horarios';   // (v251) Obras sociales ya no está en Servicios: vive en Mi gimnasio
+  if (HS.tab === 'precios' && !(hsSoyProfe() && svpOn())) HS.tab = 'horarios';   // (v276)
+  if (hsSoyProfe() && SVP.ok === null && !SVP.cargando && !SVP.fallo) svpCargar();
   if (SRV.ok === false){ body.innerHTML = '<div class="rpx-ban">⚠️ Falta activar los servicios en la base de datos (v148).</div>'; return; }
   if (HS.ok === false){ body.innerHTML = '<div class="rpx-ban">⚠️ Falta activar esta función en la base de datos. Corré <b>v187-servicios-horarios.sql</b> en Supabase (SQL Editor) y recargá la app.</div>'; return; }
   if (HS.ok !== true){ body.innerHTML = '<div class="card muted">Cargando…</div>'; return; }
-  body.innerHTML = HS.tab === 'horarios' ? hsHorHtml() : (HS.tab === 'reub' ? hsReubHtml() : hsLogHtml());
+  body.innerHTML = HS.tab === 'horarios' ? hsHorHtml() : (HS.tab === 'reub' ? hsReubHtml() : (HS.tab === 'precios' ? svpMisHtml() : hsLogHtml()));
 }
 
 // ----- (v152) Avisos de turno: "a quién avisar" (el turno es mañana) -----
@@ -14413,7 +14590,7 @@ function srvPintar(forzar){
   const tarjetas = lista.map(s => {
     const nombres = srvProfes(s.id).map(p => xe(p.nombre));
     return `<div class="suc-card ${s.activo ? '' : 'off'}">
-      <div class="suc-card-h"><b>${xe(srvEtq(s))}</b><span class="pill">${srvDur(s.duracion_min)}</span>${s.activo ? '' : '<span class="pill warn">Desactivado</span>'}${s.recordar === true ? '<span class="pill" title="Se avisa el día anterior">🔔 Avisa</span>' : ''}${s.confirmacion === 'manual' ? '<span class="pill" title="El profesional acepta o rechaza cada turno">🕒 Confirma a mano</span>' : ''}${evN(s) ? `<span class="pill" title="El primer turno dura más">🩺 1ª vez: ${srvDur(evN(s) * s.duracion_min)}</span>` : ''}
+      <div class="suc-card-h"><b>${xe(srvEtq(s))}</b><span class="pill">${srvDur(s.duracion_min)}</span>${s.activo ? '' : '<span class="pill warn">Desactivado</span>'}${(osOn() && fosOk() && s.factura_os === true) ? '<span class="pill" title="Las sesiones con orden vigente se presentan a la obra social">🏥 Obra social</span>' : ''}${s.recordar === true ? '<span class="pill" title="Se avisa el día anterior">🔔 Avisa</span>' : ''}${s.confirmacion === 'manual' ? '<span class="pill" title="El profesional acepta o rechaza cada turno">🕒 Confirma a mano</span>' : ''}${evN(s) ? `<span class="pill" title="El primer turno dura más">🩺 1ª vez: ${srvDur(evN(s) * s.duracion_min)}</span>` : ''}
         <span style="flex:1"></span>
         <button type="button" class="ghost" onclick="srvEditar('${s.id}')">Editar</button>
         <button type="button" class="ghost" onclick="srvActivoToggle('${s.id}', ${s.activo ? 'false' : 'true'})">${s.activo ? 'Desactivar' : 'Activar'}</button></div>
@@ -14435,6 +14612,7 @@ function srvPintar(forzar){
         ${e.id ? '<div class="muted" style="font-size:12px;margin-top:4px;">Si cambiás la duración, los turnos ya dados no se mueven: solo cambian los nuevos.</div>' : '<div class="muted" style="font-size:12px;margin-top:4px;">Múltiplo de 5. Los turnos salen cada esa cantidad de minutos desde el inicio del horario del profesional.</div>'}</div>
       ${evalOk() ? evFormHtml(e) : ''}
       <div class="field" style="margin-top:8px;"><label>Descripción (opcional)</label><input id="srvF_desc" maxlength="200" value="${xe(e.descripcion || '')}" placeholder="Se muestra al elegir el servicio"></div>
+      ${svpFormHtml(e)}
       ${srvRecOk() ? `<label class="srv-pro" style="margin-top:12px;display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="srvF_rec" ${e.recordar !== false ? 'checked' : ''} onchange="srvProfSet0(this.checked)" style="margin-top:3px;"> <span><b>🔔 Avisar el día anterior</b><br><small class="muted">Aparece en “📣 Avisar hoy” (Agenda y Recepción) para mandarle el WhatsApp, y a quien tiene la app le llega un aviso solo a las 10:00. Apagalo para turnos que se repiten todas las semanas (ej. entrenamiento).</small></span></label>` : ''}
       ${confOk() ? `<div class="field" style="margin-top:12px;"><label>¿Cómo se confirma el turno?</label>
         <select id="srvF_conf" onchange="srvConfCambio()" style="max-width:420px;"><option value="automatica" ${e.confirmacion !== 'manual' ? 'selected' : ''}>Automática: queda reservado al instante</option><option value="manual" ${e.confirmacion === 'manual' ? 'selected' : ''}>A mano: el profesional lo acepta o rechaza</option></select>
@@ -14465,7 +14643,7 @@ function srvNuevo(i){
   const x = (i != null) ? SRV_EJEMPLOS[i] : null;
   SRV.edit = { id: null, nombre: x ? x[0] : '', duracion_min: x ? x[1] : 30, icono: x ? x[2] : '', descripcion: '', profs: [], recordar: true, confirmacion: 'automatica', confirmacion_vence_horas: 24, cancelar_horas: null, cambio_modo: 'no' }; srvPintar(true);
 }
-function srvEditar(id){ const s = srvPorId(id); if (!s) return; SRV.edit = Object.assign({}, s, { profs: [...(SRV.profs[id] || [])] }); srvPintar(true); }
+function srvEditar(id){ const s = srvPorId(id); if (!s) return; SRV.edit = Object.assign({}, s, { profs: [...(SRV.profs[id] || [])] }); SVP.vals = {}; srvPintar(true); try{ svpCargar(); }catch(e){} }
 function srvCancelar(){ SRV.edit = null; srvPintar(true); }
 function srvFormLeer(){
   const e = SRV.edit; if (!e) return;
@@ -14476,6 +14654,7 @@ function srvFormLeer(){
   const cm = document.getElementById('srvF_cmin'); if (cm) e.cancelar_horas = cm.value === '' ? null : parseInt(cm.value, 10);   // (v195)
   const cd = document.getElementById('srvF_cmod'); if (cd) e.cambio_modo = cd.value;
   const rc = document.getElementById('srvF_rec'); if (rc) e.recordar = rc.checked;   // (v152)
+  const fo = document.getElementById('srvF_fos'); if (fo) e.factura_os = fo.checked;   // (v276)
   const ev = document.getElementById('srvF_ev'); if (ev){ const sn = document.getElementById('srvF_evn'); e.eval_turnos = ev.checked ? (sn ? parseInt(sn.value, 10) : (evN(e) || 2)) : null; }   // (v250)
 }
 function camOk(){ return !!(SRV.lista && SRV.lista.length && ('cambio_modo' in SRV.lista[0])); }   // (v195) SQL v195 corrido
@@ -14549,6 +14728,7 @@ async function srvGuardar(){
     if (nEv && dur * nEv > 240){ toast(`La evaluación (${nEv} turnos × ${dur} min = ${nEv * dur} min) no puede pasar de 4 horas. Bajá la cantidad de turnos o la duración.`, true); return; }
     fila.eval_turnos = nEv || null;
   }
+  if (osOn() && fosOk()) fila.factura_os = e.factura_os === true;   // (v276) ¿se factura a la obra social?
   SRV.busy = true; const btn = document.getElementById('srvBtnGuardar'); if (btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
   try{
     let id = e.id;
@@ -16662,15 +16842,15 @@ async function caj2Render(){
 }
 // (v259) 🏥 los cobros de obras sociales (coseguro / estampillado) se ven DENTRO del "Resumen del mes por caja": debajo de la caja donde entraron, con el detalle plegable. Solo administración, solo con el módulo.
 function caj2OsSub(f, sinCaja){
-  const TIPO = { coseguro: 'Coseguro', estampillado: 'Estampillado', obra_social: 'Liquidación del Colegio' };
+  const TIPO = { coseguro: 'Coseguro', estampillado: 'Estampillado', obra_social: 'Liquidación del Colegio', sesion: 'Sesión particular' };
   const MET = { efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', tarjeta_credito: 'Tarjeta de crédito', tarjeta_debito: 'Tarjeta de débito' };
   const suma = k => f.filter(x => x.tipo === k).reduce((s, x) => s + Number(x.monto || 0), 0);
-  const partes = ['coseguro', 'estampillado', 'obra_social'].filter(k => suma(k) > 0).map(k => `${TIPO[k].toLowerCase()} ${xe(caj2M(suma(k)))}`).join(' · ');
+  const partes = ['coseguro', 'estampillado', 'obra_social', 'sesion'].filter(k => suma(k) > 0).map(k => `${TIPO[k].toLowerCase()} ${xe(caj2M(suma(k)))}`).join(' · ');
   const fila = x => {
     const ses = x.sesion_fecha ? `${x.servicio ? xe(x.servicio) + ' · ' : ''}${xe(formatearFechaCorta(x.sesion_fecha))}${x.sesion_hora ? ' ' + xe(String(x.sesion_hora).slice(0, 5)) : ''}${x.es_evaluacion ? ' · evaluación' : ''}` : '—';
     return `<tr><td>${xe(formatearFechaCorta(x.fecha))}</td><td>${xe(x.alumno || '—')}</td><td>${xe(x.obra_social || '—')}</td><td><b>${xe(TIPO[x.tipo] || x.tipo)}</b></td><td>${ses}</td><td>${xe(MET[x.metodo] || x.metodo)}</td>${titIngCelda(x)}<td style="text-align:right; font-weight:700;">${xe(caj2M(x.monto))}</td></tr>`;
   };
-  return `<tr class="caj2-os"><td colspan="6"><details><summary>🏥 Obras sociales${sinCaja ? ' sin caja asignada' : ''}: ${partes} <span class="muted">· ${sinCaja ? 'no suman en ninguna caja' : 'ya incluido en Cobros'} · ver detalle</span></summary>
+  return `<tr class="caj2-os"><td colspan="6"><details><summary>${f.every(x => x.tipo === 'sesion') ? '💲 Sesiones particulares' : (f.some(x => x.tipo === 'sesion') ? '🏥 Obras sociales y sesiones' : '🏥 Obras sociales')}${sinCaja ? ' sin caja asignada' : ''}: ${partes} <span class="muted">· ${sinCaja ? 'no suman en ninguna caja' : 'ya incluido en Cobros'} · ver detalle</span></summary>
     <div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Paciente</th><th>Obra social</th><th>Concepto</th><th>Sesión</th><th>Método</th>${titHay() ? '<th>Titular</th>' : ''}<th style="text-align:right;">Monto</th></tr>${f.map(fila).join('')}</table></div></details></td></tr>`;
 }
 function caj2OsFila(c){
