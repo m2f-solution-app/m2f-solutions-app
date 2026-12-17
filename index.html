@@ -2043,6 +2043,8 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .rpx-slug input{flex:1 1 140px; min-width:0;}
   /* (v194) Obras sociales */
   .os-ord{border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:10px; background:var(--panel2);}
+  .osf-aut{width:150px; max-width:100%; padding:6px 8px; font-size:13px;}
+  .osf-aut.falta{border-color:var(--warn-text);}
   .os-ord .os-h{display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:space-between;}
   .os-ord .os-l{font-size:13px; line-height:1.55; margin-top:4px;}
   .os-ord .os-l b{font-weight:600;}
@@ -6375,11 +6377,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 279;
+const APP_VERSION = 280;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-16';
+const APP_FECHA = '2026-12-17';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -12473,7 +12475,7 @@ function hsLogHtml(){
 // M2F solo guarda los datos y los exporta: no factura ni consulta a la obra social.
 const OS = { ok: null, err: '', cfg: null, ords: null, cob: null, aluId: null, f: null, busy: false, edCampos: null, nuevaObra: '', edObra: null,
              exp: { desde: '', hasta: '', sede: '', obra: '', filas: null, campos: null, busy: false, err: '' } };
-const OS_CAMPOS = [['plan', 'Plan'], ['afiliado', 'N° de afiliado'], ['medico', 'Médico que indica'], ['autorizacion', 'N° de autorización'], ['sesiones', 'Sesiones de la orden'], ['vigencia', 'Vigencia (desde / hasta)']];
+const OS_CAMPOS = [['plan', 'Plan'], ['afiliado', 'N° de afiliado'], ['medico', 'Médico que indica'], ['sesiones', 'Sesiones de la orden'], ['vigencia', 'Vigencia (desde / hasta)']];
 function osOn(){ return !!(MOD_MAP && MOD_MAP.obras_sociales === true && MOD_MAP.servicios === true); }
 function osRolOk(){ const r = PERFIL_ACTUAL && PERFIL_ACTUAL.rol; return r === 'admin' || r === 'recepcion' || r === 'profesor'; }
 function osCampo(k){ return !!(OS.cfg && Array.isArray(OS.cfg.campos) && OS.cfg.campos.includes(k)); }
@@ -12622,7 +12624,7 @@ function osFichaPintar(){
   const sinLista = !((OS.cfg.obras || []).some(o => o.activo));
   const aviso = sinLista ? `<div class="rpx-ban" style="margin-bottom:10px;">Todavía no hay obras sociales cargadas. ${osEsAdmin() ? '<button type="button" class="secondary" onclick="osIrConfig()">Cargar la lista</button>' : 'Pedile al administrador que cargue la lista (Mi gimnasio → Obras sociales).'}</div>` : '';
   b.innerHTML = `<div class="x-sec">Cobertura médica</div>
-    <div class="muted" style="font-size:12.5px;margin-bottom:10px;">Cada orden tiene su propia autorización, sesiones y vigencia. El turno atendido toma la orden vigente ese día. Estos datos se exportan para facturar en otro sistema.</div>
+    <div class="muted" style="font-size:12.5px;margin-bottom:10px;">Cada orden tiene sus propias sesiones y vigencia. El N° de autorización se carga en cada sesión (desde el turno atendido), si la obra social lo pide. El turno atendido toma la orden vigente ese día. Estos datos se exportan para facturar en otro sistema.</div>
     ${aviso}
     ${osCobResumenHtml()}
     ${OS.f ? osFormHtml() : (esc && !sinLista ? '<div class="x-btns" style="margin:0 0 10px;"><button type="button" onclick="osNueva()">＋ Agregar orden</button></div>' : '')}
@@ -12652,7 +12654,7 @@ function osDatosPintar(){
       <div class="field"><label>Obra social</label><select ${dis} onchange="osCobObra(this.value)"><option value="">— Particular (sin obra social) —</option>${obras.map(o => `<option value="${o.id}" ${o.id === c.obra ? 'selected' : ''}>${xe(o.nombre)}${o.activo ? '' : ' (desactivada)'}</option>`).join('')}</select></div>
       ${osCampo('plan') ? `<div class="field"><label>Plan</label><input type="text" maxlength="80" value="${xe(c.plan)}" ${(esc && c.obra) ? '' : 'disabled'} placeholder="${c.obra ? 'Ej: 310, Plus…' : 'Elegí primero la obra social'}" onchange="osCobPlan(this.value)"></div>` : ''}
     </div>
-    <div class="x-sub">Las órdenes nuevas de este paciente arrancan con estos datos. N° de afiliado, médico, autorización, sesiones y vigencia se cargan en cada orden (pestaña Cobertura).</div>`;
+    <div class="x-sub">Las órdenes nuevas de este paciente arrancan con estos datos. N° de afiliado, médico, sesiones y vigencia se cargan en cada orden (pestaña Cobertura).</div>`;
 }
 async function osCobGuardar(){
   const c = OS.cob; if (!c) return;
@@ -12675,7 +12677,7 @@ function osOrdenHtml(o){
     const k = rest <= 0 ? 'bad' : (rest <= 1 ? 'warn' : '');
     ses = `<div class="os-l"><b>${o.usadas} de ${o.sesiones}</b> sesiones atendidas${rest <= 0 ? ' · <b style="color:var(--danger-text)">orden agotada</b>' : (rest === 1 ? ' · <b style="color:var(--warn-text)">queda 1</b>' : '')}</div><div class="os-bar ${k}"><i style="width:${pct}%"></i></div>`;
   } else ses = `<div class="os-l"><b>${o.usadas}</b> sesiones atendidas</div>`;
-  const ln = [['Plan', o.plan], ['N° de afiliado', o.afiliado], ['Médico', o.medico], ['N° de autorización', o.autorizacion]].filter(x => x[1]).map(x => `${x[0]}: <b>${xe(x[1])}</b>`).join(' · ');
+  const ln = [['Plan', o.plan], ['N° de afiliado', o.afiliado], ['Médico', o.medico]].filter(x => x[1]).map(x => `${x[0]}: <b>${xe(x[1])}</b>`).join(' · ');
   const vig = (o.desde || o.hasta) ? `Vigencia: <b>${o.desde ? xe(osFechaCsv(o.desde)) : '—'}</b> al <b>${o.hasta ? xe(osFechaCsv(o.hasta)) : '—'}</b>` : '';
   const acc = osPuedeEscribir() ? `<div class="x-btns" style="margin:8px 0 0;"><button type="button" class="ghost" onclick="osEditar('${o.id}')">✏️ Editar</button><button type="button" class="ghost" onclick="osBorrar('${o.id}')">🗑 Borrar</button></div>` : '';
   return `<div class="os-ord"><div class="os-h"><b>🏥 ${xe(o.obra_social)}${o.obra_activa === false ? ' <span class="muted">(desactivada)</span>' : ''}</b>${est}</div>
@@ -12707,7 +12709,7 @@ function osFormHtml(){
     <div class="os-grid">
       <div class="field"><label>Obra social *</label><select onchange="osSet('obra', this.value)"><option value="">— elegir —</option>${obras.map(o => `<option value="${o.id}" ${o.id === f.obra ? 'selected' : ''}>${xe(o.nombre)}${o.activo ? '' : ' (desactivada)'}</option>`).join('')}</select></div>
       ${inp('plan', 'Plan', 'text', 'maxlength="80"')}${inp('afiliado', 'N° de afiliado *', 'text', 'maxlength="40"')}${inp('medico', 'Médico que indica', 'text', 'maxlength="80"')}
-      ${inp('autorizacion', 'N° de autorización *', 'text', 'maxlength="40"')}${inp('sesiones', 'Sesiones de la orden *', 'number', 'min="1" max="200" inputmode="numeric"')}
+      ${inp('sesiones', 'Sesiones de la orden *', 'number', 'min="1" max="200" inputmode="numeric"')}
       ${inp('desde', 'Vigente desde', 'date')}${inp('hasta', 'Vigente hasta', 'date')}
     </div>
     ${titFormHtml(f)}<div class="field" style="margin-top:10px;"><label>Nota (opcional)</label><input type="text" maxlength="300" value="${xe(f.nota)}" oninput="osSet('nota', this.value)"></div>
@@ -12721,7 +12723,6 @@ async function osGuardar(){
   if (ses != null && (isNaN(ses) || ses < 1 || ses > 200)){ toast('Las sesiones tienen que ser entre 1 y 200.', true); return; }
   if (f.desde && f.hasta && f.hasta < f.desde){ toast('La vigencia termina antes de empezar.', true); return; }
   if (osCampo('afiliado') && !String(f.afiliado || '').trim()){ toast('Cargá el N° de afiliado.', true); return; }   // (v267) obligatorios
-  if (osCampo('autorizacion') && !String(f.autorizacion || '').trim()){ toast('Cargá el N° de autorización.', true); return; }
   if (osCampo('sesiones') && ses == null){ toast('Cargá las sesiones que autoriza la orden.', true); return; }
   OS.busy = true; osFichaPintar();
   try{
@@ -12843,7 +12844,7 @@ function osCsvArmar(filas, campos){
   if (has('plan')) cols.push(['Plan', f => f.plan]);
   if (has('afiliado')) cols.push(['N° afiliado', f => f.afiliado]);
   if (has('medico')) cols.push(['Médico', f => f.medico]);
-  if (has('autorizacion')) cols.push(['N° autorización', f => f.autorizacion]);
+  cols.push(['N° autorización', f => f.autorizacion]);   // (v280) siempre: es el de cada sesión
   if (has('sesiones')) cols.push(['Sesión N°', f => f.sesion], ['Sesiones de la orden', f => f.sesiones_orden], ['Fuera de orden', f => f.fuera_de_orden ? 'Sí' : '']);
   else cols.push(['Sesión N°', f => f.sesion]);
   if (has('vigencia')) cols.push(['Vigencia desde', f => osFechaCsv(f.vigencia_desde)], ['Vigencia hasta', f => osFechaCsv(f.vigencia_hasta)]);
@@ -13279,10 +13280,11 @@ function osFinChips(g){
 function osFinFacturarHtml(){
   const R = (OSF.res || []).filter(g => !OSF.ft || (OSF.ft === 'null' ? !g.titular_id : g.titular_id === OSF.ft));
   if (!R.length) return '<div class="muted">Todavía no hay prestaciones. Se generan solas cuando se marca la asistencia de un paciente con obra social y orden vigente.</div>';
-  const pend = R.reduce((s, g) => s + Number(g.importe_pendiente || 0), 0), sin = R.reduce((s, g) => s + Number(g.sin_arancel || 0), 0);
+  const pend = R.reduce((s, g) => s + Number(g.importe_pendiente || 0), 0), sin = R.reduce((s, g) => s + Number(g.sin_arancel || 0), 0), sinA = R.reduce((s, g) => s + Number(g.sin_autorizacion || 0), 0);
   const kpi = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">
     <div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Pendiente de presentar</div><div style="font-size:20px;font-weight:700;">${osFinPeso(pend)}</div></div>
-    ${sin ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sin arancel (no suman)</div><div style="font-size:20px;font-weight:700;color:var(--bad,#e57373);">${sin}</div></div>` : ''}</div>`;
+    ${sin ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sin arancel (no suman)</div><div style="font-size:20px;font-weight:700;color:var(--bad,#e57373);">${sin}</div></div>` : ''}
+    ${sinA ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sesiones sin N° de autorización</div><div style="font-size:20px;font-weight:700;color:var(--warn-text);">${sinA}</div></div>` : ''}</div>`;
   let ult = '', h = '';
   for (const g of R){
     const per = osFinPer(g.periodo, g.quincena), key = osFinKey(g.obra_social_id, g.periodo, g.quincena, g.titular_id), tid = g.titular_id ? `'${g.titular_id}'` : 'null';
@@ -13295,9 +13297,10 @@ function osFinFacturarHtml(){
       </div>
       ${(g.facturas || []).length ? `<div class="muted" style="font-size:12.5px;margin-top:6px;">${g.facturas.map(f => `📤 Presentada el ${xe(formatearFechaCorta(f.fecha))}${f.nro_factura ? ' · N° ' + xe(f.nro_factura) : ''} · ${f.cantidad} prest. · ${osFinPeso(f.total)} <a href="#" onclick="osFinDeshacer('${f.id}');return false;" style="margin-left:4px;">deshacer</a>`).join('<br>')}</div>` : ''}
       ${g.sin_arancel ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_arancel} prestación(es) sin arancel. <a href="#" onclick="osFinCompletar('${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid});return false;"><b>Completar importes</b></a> (si ya cargaste el arancel de esta obra social) o cargalo en Mi gimnasio.</div>` : ''}
+      ${g.sin_autorizacion ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_autorizacion} sesión(es) sin N° de autorización: esta obra social lo pide en cada sesión. <a href="#" onclick="osFinAutAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid});return false;"><b>Cargarlos en la planilla</b></a> (o desde el turno de cada paciente) para poder presentar.</div>` : ''}
       <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;">
         <button type="button" onclick="osFinPlanilla('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid})">${abierto ? 'Ocultar planilla' : 'Ver planilla'}</button>
-        ${g.pendientes && !g.sin_arancel ? ((!g.titular_id && titHay()) ? '<span class="muted" style="font-size:12.5px;">Asignale titular a las órdenes de estos pacientes para poder presentar.</span>' : `<button type="button" onclick="osFinPresAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},'${xe(g.cierre)}',${tid})">📤 Presentar ${g.pendientes}</button>`) : ''}
+        ${g.pendientes && !g.sin_arancel && !g.sin_autorizacion ? ((!g.titular_id && titHay()) ? '<span class="muted" style="font-size:12.5px;">Asignale titular a las órdenes de estos pacientes para poder presentar.</span>' : `<button type="button" onclick="osFinPresAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},'${xe(g.cierre)}',${tid})">📤 Presentar ${g.pendientes}</button>`) : ''}
       </div>
       ${OSF.pf && OSF.pf.key === key ? osFinPresHtml() : ''}
       ${abierto ? `<div id="osFinPl">${osFinPlanillaHtml(key, g)}</div>` : ''}
@@ -13354,6 +13357,24 @@ async function osFinCompletar(obra, periodo, q, titular){
     OSF.ultimo = j.actualizadas ? `Se completaron ${j.actualizadas} importes.${j.sin_arancel ? ' Quedan ' + j.sin_arancel + ' sin arancel vigente para esa fecha.' : ''}` : 'No hay arancel vigente para esas fechas: cargalo primero en Mi gimnasio → Aranceles.';
     await osFinCargar(); }catch(e){ toast(extraerMensajeError(e), true); }
 }
+// (v280) N° de autorización por sesión (obras sociales que lo piden): se completa en la planilla, antes de presentar
+function osFinAutAbrir(key, obra, periodo, q, titular){
+  if (OSF.abierto === key){ const el = document.getElementById('osFinPl'); if (el) el.scrollIntoView({ block: 'center' }); return; }
+  osFinPlanilla(key, obra, periodo, q, titular);
+}
+async function osFinAutGuardar(key, id, v){
+  const val = String(v || '').trim(), F = OSF.det[key] || [], f = F.find(x => x.id === id); if (!f) return;
+  if (String(f.autorizacion || '') === val) return;
+  try{ await sb('rpc/os_prestacion_autorizacion_guardar', { method: 'POST', body: JSON.stringify({ p_prestacion: id, p_aut: val || null }) }); }
+  catch(e){ toast(osSinSql(e) ? 'Falta instalar la v280 en la base de datos.' : extraerMensajeError(e), true); osFinPintar(); return; }
+  f.autorizacion = val || null;
+  const g = (OSF.res || []).find(x => osFinKey(x.obra_social_id, x.periodo, x.quincena, x.titular_id) === key);
+  if (g) g.sin_autorizacion = F.filter(x => x.estado === 'pendiente' && !String(x.autorizacion || '').trim()).length;
+  await new Promise(r => setTimeout(r, 0));   // deja que el navegador termine de pasar el foco al campo siguiente
+  const a = document.activeElement, aid = a && a.id;
+  osFinPintar();
+  if (aid){ const n = document.getElementById(aid); if (n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(e2){} } }
+}
 async function osFinPlanilla(key, obra, periodo, q, titular){
   if (OSF.abierto === key){ OSF.abierto = null; osFinPintar(); return; }
   OSF.abierto = key;
@@ -13367,7 +13388,7 @@ function osFinPlanillaHtml(key, g){
   const F = OSF.det[key] || [];
   if (!F.length) return '<div class="muted" style="margin-top:8px;">Sin filas.</div>';
   const est = { pendiente: 'Pendiente', presentada: 'Presentada', cobrada: 'Cobrada', debitada: 'Debitada' };
-  const filas = F.map(f => `<tr><td>${xe(formatearFechaCorta(f.fecha))}</td><td>${xe(String(f.hora || '').slice(0, 5))}</td><td>${xe(f.paciente || '')}</td><td>${xe(f.dni || '')}</td><td>${xe(f.afiliado || '')}</td><td>${xe(f.autorizacion || '')}</td>
+  const filas = F.map(f => `<tr><td>${xe(formatearFechaCorta(f.fecha))}</td><td>${xe(String(f.hora || '').slice(0, 5))}</td><td>${xe(f.paciente || '')}</td><td>${xe(f.dni || '')}</td><td>${xe(f.afiliado || '')}</td><td>${(g && g.pide_autorizacion && f.estado === 'pendiente') ? `<input id="osFinAut_${f.id}" class="osf-aut${String(f.autorizacion || '').trim() ? '' : ' falta'}" maxlength="60" value="${xe(f.autorizacion || '')}" placeholder="N° autorización" autocomplete="off" onchange="osFinAutGuardar('${key}','${f.id}',this.value)">` : xe(f.autorizacion || '')}</td>
     <td style="text-align:center;">${f.sesion || ''}${f.sesiones_orden ? '/' + f.sesiones_orden : ''}</td><td class="r">${f.importe == null ? '<span style="color:var(--bad,#e57373);">sin arancel</span>' : osArPeso(f.importe)}</td><td>${xe(est[f.estado] || f.estado)}</td></tr>`).join('');
   return `<div style="overflow-x:auto;margin-top:10px;"><table class="caj2-tab osf-pl" style="min-width:640px;width:100%;font-size:13px;"><thead><tr><th>Fecha</th><th>Hora</th><th>Paciente</th><th>DNI</th><th>Afiliado</th><th>Autorización</th><th>Sesión</th><th class="r">Importe</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>
     <button type="button" onclick="osFinCsv('${key}')" style="margin-top:8px;">⬇️ Descargar planilla (CSV)</button>`;
@@ -13567,7 +13588,7 @@ function osArListaHtml(){
   return lista.map(o => {
     const a = o.arancel, ed = OSAR.ed && OSAR.ed.id === o.id;
     const imp = a ? `<b>${osArPeso(a.importe)}</b> · ${osArVarTxt(a.variante)} · rige desde ${osArFechaTxt(a.vigente_desde)}${o.proximos ? ` · <span class="pill">${o.proximos} próximo${o.proximos > 1 ? 's' : ''}</span>` : ''}` : '<span style="color:var(--warn-text);">Sin arancel cargado</span>';
-    const extra = [`Presenta ${xe(o.presentacion)}`, `cobra a ${o.plazo_cobro_dias} días`, Number(o.coseguro_monto) ? `coseguro ${osArPeso(o.coseguro_monto)}` : ''].filter(Boolean).join(' · ');
+    const extra = [`Presenta ${xe(o.presentacion)}`, `cobra a ${o.plazo_cobro_dias} días`, Number(o.coseguro_monto) ? `coseguro ${osArPeso(o.coseguro_monto)}` : '', o.pide_autorizacion ? 'pide N° de autorización en cada sesión' : ''].filter(Boolean).join(' · ');
     return `<div class="os-ord" style="${o.activo ? '' : 'opacity:.6;'}"><div class="os-h"><div><b>${xe(o.nombre)}</b>${o.codigo_entidad ? ` <span class="muted" style="font-size:12px;">· cód. ${xe(o.codigo_entidad)}</span>` : ''}${o.activo ? '' : ' <span class="pill">desactivada</span>'}</div>
         <button type="button" class="ghost" onclick="osArEditar('${o.id}')">${ed ? 'Cerrar' : 'Editar'}</button></div>
       <div class="os-l">${imp}</div><div class="muted" style="font-size:12.5px;">${extra}${o.coseguro_nota ? ' · ' + xe(o.coseguro_nota) : ''}</div>${ed ? osArEdHtml(o) : ''}</div>`;
@@ -13582,6 +13603,7 @@ function osArEdHtml(o){
       <div class="field"><label>Cobra a los (días)</label><input inputmode="numeric" value="${xe(E.plazo)}" oninput="OSAR.ed.plazo=this.value"></div>
       <div class="field"><label>Coseguro sugerido ($)</label><input inputmode="decimal" value="${xe(E.coseguro)}" oninput="OSAR.ed.coseguro=this.value"></div>
       <div class="field"><label>Nota del coseguro</label><input maxlength="200" value="${xe(E.nota)}" placeholder="Ej: ver autorización" oninput="OSAR.ed.nota=this.value"></div>
+      <div class="field" style="grid-column:1/-1;"><label style="text-transform:none;letter-spacing:0;color:var(--text);"><input type="checkbox" ${E.pideAut ? 'checked' : ''} onchange="OSAR.ed.pideAut=this.checked"> Pide N° de autorización en cada sesión</label><div class="muted" style="font-size:12px;margin-top:2px;">Si lo tildás, al atender se pide el N° en el turno y no se puede presentar al Colegio hasta completarlo en todas las sesiones.</div></div>
     </div>
     <button type="button" onclick="osArGuardarDatos()">Guardar datos</button>
     <div style="margin-top:12px;font-weight:700;">Cargar un importe a mano</div>
@@ -13598,7 +13620,7 @@ function osArEditar(id){
   const o = ((OSAR.cfg && OSAR.cfg.obras) || []).find(x => x.id === id); if (!o) return;
   const a = o.arancel;
   OSAR.ed = { id, codigo: o.codigo_entidad || '', pres: o.presentacion || 'mensual', plazo: String(o.plazo_cobro_dias), coseguro: String(Number(o.coseguro_monto) || 0),
-    nota: o.coseguro_nota || '', var: a ? a.variante : 'magneto', imp: '', desde: '' };
+    nota: o.coseguro_nota || '', pideAut: !!o.pide_autorizacion, var: a ? a.variante : 'magneto', imp: '', desde: '' };
   osArListaPintar();
 }
 async function osArGuardarEst(){
@@ -13616,6 +13638,11 @@ async function osArGuardarDatos(){
   if (!Number.isFinite(cos) || cos < 0){ toast('Revisá el monto del coseguro.', true); return; }
   try{
     await sb('rpc/os_obra_datos_guardar', { method: 'POST', body: JSON.stringify({ p_id: E.id, p_codigo: E.codigo, p_presentacion: E.pres, p_plazo: plazo, p_coseguro: cos, p_nota: E.nota }) });
+    const o0 = ((OSAR.cfg && OSAR.cfg.obras) || []).find(x => x.id === E.id) || {};   // (v280) tilde "pide N° de autorización en cada sesión"
+    if (!!E.pideAut !== !!o0.pide_autorizacion){
+      try{ await sb('rpc/os_obra_autorizacion_guardar', { method: 'POST', body: JSON.stringify({ p_id: E.id, p_pide: !!E.pideAut }) }); }
+      catch(e2){ toast(osSinSql(e2) ? 'Se guardaron los datos, pero falta instalar la v280 en la base de datos para el tilde de autorización.' : extraerMensajeError(e2), true); await osArCargar(); return; }
+    }
     toast('Datos guardados ✓'); await osArCargar();
   }catch(e){ toast(extraerMensajeError(e), true); }
 }
@@ -13747,6 +13774,39 @@ function osCobSet(turnoId, k, v){
   if (t) t.textContent = Number.isFinite(tot) ? osArPeso(tot) : '—';
   if (b) b.disabled = !(tot > 0) || OSC.busy;
 }
+// (v280) N° de autorización de ESTA sesión (obras sociales que lo piden en cada sesión). Se guarda en la sesión que se presenta; sin él no se puede presentar al Colegio.
+function osCobAutHintTxt(guardado, dirty){
+  return dirty ? 'Sin guardar: tocá Guardar.' : (guardado ? '✅ Guardado. Va en la planilla que se presenta a la obra social.' : '⚠ Falta cargarlo: la obra social lo pide en cada sesión y sin él no se puede presentar.');
+}
+function osCobAutHtml(turnoId, i, p, F){
+  if (!p || !i.pide_autorizacion) return '';
+  const guardado = String(p.autorizacion || ''), borrador = (F && F.aut != null) ? String(F.aut) : guardado;
+  if (!i.puede_cobrar) return `<div class="os-l">${guardado ? 'N° de autorización: <b>' + xe(guardado) + '</b>' : '<span style="color:var(--warn-text);">⚠ Falta el N° de autorización de esta sesión (lo carga Recepción).</span>'}</div>`;
+  const dirty = borrador.trim() !== guardado.trim();
+  return `<div class="field" style="margin:8px 0;max-width:420px;"><label>N° de autorización de esta sesión *</label>
+    <div class="row" style="gap:6px;flex-wrap:nowrap;align-items:center;"><input id="osCobAut_${turnoId}" maxlength="60" value="${xe(borrador)}" placeholder="Ej: código de la orden o token" autocomplete="off" style="flex:1;min-width:0;" oninput="osCobAutSet('${turnoId}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();osCobAutGuardar('${turnoId}');}">
+      <button type="button" id="osCobAutBtn_${turnoId}" ${dirty && !OSC.busy ? '' : 'disabled'} onclick="osCobAutGuardar('${turnoId}')">Guardar</button></div>
+    <div class="muted" id="osCobAutHint_${turnoId}" style="font-size:12px;margin-top:3px;">${osCobAutHintTxt(guardado, dirty)}</div></div>`;
+}
+function osCobAutSet(turnoId, v){
+  const F = OSC.f[turnoId], e = OSC.c[turnoId]; if (!F || !e || !e.info || !e.info.prestacion) return;
+  F.aut = v;
+  const g = String(e.info.prestacion.autorizacion || ''), dirty = String(v || '').trim() !== g.trim();
+  const b = document.getElementById('osCobAutBtn_' + turnoId), h = document.getElementById('osCobAutHint_' + turnoId);
+  if (b) b.disabled = !dirty || OSC.busy;
+  if (h) h.textContent = osCobAutHintTxt(g, dirty);
+}
+async function osCobAutGuardar(turnoId){
+  const e = OSC.c[turnoId], F = OSC.f[turnoId]; if (!e || !e.info || !e.info.prestacion || !F || OSC.busy) return;
+  const v = String((F.aut != null ? F.aut : e.info.prestacion.autorizacion) || '').trim();
+  OSC.busy = true; osCobRepintar(turnoId);
+  try{
+    await sb('rpc/os_prestacion_autorizacion_guardar', { method: 'POST', body: JSON.stringify({ p_prestacion: e.info.prestacion.id, p_aut: v || null }) });
+    toast(v ? 'N° de autorización guardado ✓' : 'N° de autorización borrado');
+    F.aut = undefined; const asis = e.asis; delete OSC.c[turnoId]; OSC.busy = false;
+    await osCobCargar(turnoId, asis);
+  }catch(x){ OSC.busy = false; toast(osSinSql(x) ? 'Falta instalar la v280 en la base de datos.' : extraerMensajeError(x), true); osCobRepintar(turnoId); }
+}
 function osCobFilaCobrado(turnoId, i, nombre, x){
   if (!x) return '';
   const an = OSC.anul && OSC.anul.id === x.id;
@@ -13767,6 +13827,7 @@ function osCobHtml(turnoId){
   const ses = o.sesiones ? `${o.usadas}/${o.sesiones}` : `${o.usadas}`;
   let h = `<div class="os-ord" style="margin:12px 0;"><div class="os-h"><div><b>🏥 ${xe(o.obra_social)}</b> <span class="muted" style="font-size:12.5px;">· orden ${ses} sesiones${o.hasta ? ' · vence ' + xe(osArFechaTxt(o.hasta)) : ''}</span></div></div>`;
   h += `<div class="os-l">${p ? (p.importe == null ? '<span style="color:var(--warn-text);">⚠ Sesión registrada, pero la obra social no tiene arancel cargado.</span>' : `Se factura a la obra social: <b>${osArPeso(p.importe)}</b> <span class="muted">(${xe(osArVarTxt(p.variante))})</span>`) : 'La sesión se registra para la obra social al marcar la llegada.'}</div>`;
+  h += osCobAutHtml(turnoId, i, p, F);   // (v280)
   h += osCobFilaCobrado(turnoId, i, 'Coseguro', cos.cobrado) + osCobFilaCobrado(turnoId, i, 'Estampillado', est.cobrado);
   if (pend){
     const pendTxt = [!cos.cobrado ? `coseguro ${osArPeso(cos.sugerido)}` : '', !est.cobrado ? `estampillado ${osArPeso(est.sugerido)}` : ''].filter(Boolean).join(' · ');
