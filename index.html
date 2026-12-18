@@ -2321,6 +2321,16 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .ip-cuo-mas{ padding:8px 0 0; font-size:12.5px; color:var(--muted); }
   .ip-att.open .go{ transform:rotate(90deg); }
   .ip-vacio{ padding:26px 18px; text-align:center; color:var(--muted); font-size:13.5px; }
+  /* (v281) Inicio: "Requiere tu atención" a pantalla completa */
+  .ip-hr{ display:flex; align-items:center; gap:8px; }
+  .ip-max-btn{ border:1px solid var(--border); background:var(--panel2); color:var(--text); border-radius:9px; padding:4px 11px; font-size:12.5px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .ip-max-back{ display:none; position:fixed; inset:0; z-index:119; background:rgba(0,0,0,.55); }
+  body.ip-maxed{ overflow:hidden; }
+  body.ip-maxed .ip-max-back{ display:block; }
+  #ipPnAlertas.ip-max{ position:fixed; inset:12px; z-index:120; height:auto; min-height:0; max-height:none; box-shadow:0 24px 70px rgba(0,0,0,.45); }
+  #ipPnAlertas.ip-max .ip-pn-h{ padding:18px 22px 10px; }
+  #ipPnAlertas.ip-max .ip-pn-h b{ font-size:19px; }
+  #ipPnAlertas.ip-max .ip-cuo-lista{ max-height:none; overflow:visible; }
   .ip-kpis{ display:grid; grid-template-columns:repeat(2,1fr); gap:10px; padding:0 18px 10px; }
   .ip-kpi{ background:var(--panel2); border-radius:14px; padding:10px 12px; }
   .ip-kpi .n{ font-size:22px; font-weight:800; letter-spacing:-.03em; line-height:1.1; }
@@ -3160,6 +3170,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
         <div id="ipHero"></div>
         <div class="alu-tiles" id="ipTiles"></div>
         <div class="ip-grid">
+          <div class="ip-max-back" id="ipMaxBack" onclick="ipAlMin()"></div>
           <section class="card ip-pn" id="ipPnTurnos">
             <div class="ip-pn-h"><div><b>Turnos de hoy</b><div class="ip-sub" id="ipTurnosSub"></div></div><button class="sec-link" onclick="cambiarSubvista('agenda')">Ver agenda ›</button></div>
             <div class="ip-pn-b" id="ipTurnos"><div class="ip-vacio">Cargando...</div></div>
@@ -3170,7 +3181,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="ip-pn-b" id="ipWell"></div>
           </section>
           <section class="card ip-pn" id="ipPnAlertas">
-            <div class="ip-pn-h"><div><b>Requiere tu atención</b><div class="ip-sub">Lo que conviene resolver hoy</div></div><span class="ip-pill" id="ipAlCount"></span></div>
+            <div class="ip-pn-h"><div><b>Requiere tu atención</b><div class="ip-sub">Lo que conviene resolver hoy</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" id="ipAlMaxBtn" onclick="ipAlMax()" title="Ver esta lista a pantalla completa">⤢ Ampliar</button><span class="ip-pill" id="ipAlCount"></span></div></div>
             <div class="ip-pn-b" id="ipAl"></div>
           </section>
           <section class="card ip-pn" id="ipPnRiesgo" style="display:none;">
@@ -6377,7 +6388,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 280;
+const APP_VERSION = 281;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9022,7 +9033,7 @@ function ipCuotasPintar(soloLista){
   chips.innerHTML = defs.map(d => `<button class="${C.filtro === d[0] ? 'on' : ''}" onclick="ipCuotasFiltro('${d[0]}')">${d[1]} <b>${d[2]}</b></button>`).join('');
   const q = (typeof xNorm === 'function') ? xNorm(C.q || '') : String(C.q || '').toLowerCase();
   const F = L.filter(f => (C.filtro === 'todos' || f.estado_pago === C.filtro) && (!q || ((typeof xNorm === 'function') ? xNorm(f.alumno.nombre || '') : String(f.alumno.nombre || '').toLowerCase()).includes(q)));
-  const MAX = 50;
+  const MAX = document.body.classList.contains('ip-maxed') ? 400 : 50;   // (v281) ampliado: hasta 400 filas
   lista.innerHTML = !F.length ? '<div class="ip-vacio">No hay alumnos con ese filtro.</div>'
     : F.slice(0, MAX).map(f => {
       const d = Number(f.dias_para_vencer), venc = f.estado_pago === 'vencido';
@@ -9040,6 +9051,23 @@ function ipCuotaWhats(id){
 }
 function ipCuotaCobrar(id){ INICIO.cuo.t = 0; abrirCobroAlumno(id); }
 
+// (v281) "Requiere tu atención" a pantalla completa: ⤢ Ampliar / ← Volver, Esc o clic afuera. Al ampliar abre sola la lista de cuotas (si hay) y muestra más filas.
+function ipAlMax(){
+  const p = document.getElementById('ipPnAlertas'); if (!p) return;
+  if (p.classList.contains('ip-max')){ ipAlMin(); return; }
+  p.classList.add('ip-max'); document.body.classList.add('ip-maxed');
+  const b = document.getElementById('ipAlMaxBtn'); if (b){ b.textContent = '← Volver'; b.title = 'Volver al Inicio (Esc)'; }
+  try{ if (ipCuotasOn() && INICIO.cuo.datos && ipCuotasLista().length && !INICIO.cuo.abierto) INICIO.cuo.abierto = true; }catch(e){}
+  try{ ipRenderAlertas(); }catch(e){}
+  const c = document.getElementById('ipAl'); if (c) c.scrollTop = 0;
+}
+function ipAlMin(){
+  const p = document.getElementById('ipPnAlertas'); if (p) p.classList.remove('ip-max');
+  document.body.classList.remove('ip-maxed');
+  const b = document.getElementById('ipAlMaxBtn'); if (b){ b.textContent = '⤢ Ampliar'; b.title = 'Ver esta lista a pantalla completa'; }
+  try{ if (INICIO.d) ipRenderAlertas(); }catch(e){}
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('ip-maxed') && !document.querySelector('.modal-overlay.show')) ipAlMin(); });
 function ipRenderAlertas(){
   const d = INICIO.d; if (!d) return;
   if (ipCuotasOn()) ipCuotasCargar();   // (v262) no bloquea: cuando llega, vuelve a dibujar
@@ -16302,6 +16330,7 @@ function guiaPintarBotonCorreo(email){
 }
 
 function cambiarSubvista(v){
+  if (document.body.classList.contains('ip-maxed')) ipAlMin();   // (v281)
   if (sucAdminSede() && SEDE_ADMIN_VISTAS_NO.includes(v)){ toast('Esta sección la maneja el administrador general.', true); return; }   // (v145)
   if (!modVistaOk('staff', v)){ modAvisoBloqueada(); return; }   // (v99) sección no incluida en el plan del gimnasio
   if (v === 'cvclases' && !cvcVisible()){ modAvisoBloqueada(); return; }   // (v157)
