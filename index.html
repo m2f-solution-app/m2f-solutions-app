@@ -2327,9 +2327,9 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .ip-max-back{ display:none; position:fixed; inset:0; z-index:119; background:rgba(0,0,0,.55); }
   body.ip-maxed{ overflow:hidden; }
   body.ip-maxed .ip-max-back{ display:block; }
-  #ipPnAlertas.ip-max{ position:fixed; inset:12px; z-index:120; height:auto; min-height:0; max-height:none; box-shadow:0 24px 70px rgba(0,0,0,.45); }
-  #ipPnAlertas.ip-max .ip-pn-h{ padding:18px 22px 10px; }
-  #ipPnAlertas.ip-max .ip-pn-h b{ font-size:19px; }
+  .ip-pn.ip-max{ position:fixed; inset:12px; z-index:120; height:auto; min-height:0; max-height:none; box-shadow:0 24px 70px rgba(0,0,0,.45); }   /* (v282) vale para las 6 ventanas del Inicio */
+  .ip-pn.ip-max .ip-pn-h{ padding:18px 22px 10px; }
+  .ip-pn.ip-max .ip-pn-h b{ font-size:19px; }
   #ipPnAlertas.ip-max .ip-cuo-lista{ max-height:none; overflow:visible; }
   .ip-kpis{ display:grid; grid-template-columns:repeat(2,1fr); gap:10px; padding:0 18px 10px; }
   .ip-kpi{ background:var(--panel2); border-radius:14px; padding:10px 12px; }
@@ -3170,30 +3170,30 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
         <div id="ipHero"></div>
         <div class="alu-tiles" id="ipTiles"></div>
         <div class="ip-grid">
-          <div class="ip-max-back" id="ipMaxBack" onclick="ipAlMin()"></div>
+          <div class="ip-max-back" id="ipMaxBack" onclick="ipPnMin()"></div>
           <section class="card ip-pn" id="ipPnTurnos">
-            <div class="ip-pn-h"><div><b>Turnos de hoy</b><div class="ip-sub" id="ipTurnosSub"></div></div><button class="sec-link" onclick="cambiarSubvista('agenda')">Ver agenda ›</button></div>
+            <div class="ip-pn-h"><div><b>Turnos de hoy</b><div class="ip-sub" id="ipTurnosSub"></div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnTurnos" onclick="ipPnMax('ipPnTurnos')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><button class="sec-link" onclick="cambiarSubvista('agenda')">Ver agenda ›</button></div></div>
             <div class="ip-pn-b" id="ipTurnos"><div class="ip-vacio">Cargando...</div></div>
           </section>
           <section class="card ip-pn" id="ipPnWell">
-            <div class="ip-pn-h"><div><b>Wellness a revisar</b><div class="ip-sub" id="ipWellSub"></div></div><span class="ip-pill acc" id="ipWellCount"></span></div>
+            <div class="ip-pn-h"><div><b>Wellness a revisar</b><div class="ip-sub" id="ipWellSub"></div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnWell" onclick="ipPnMax('ipPnWell')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill acc" id="ipWellCount"></span></div></div>
             <div class="ip-sem" id="ipSem"></div>
             <div class="ip-pn-b" id="ipWell"></div>
           </section>
           <section class="card ip-pn" id="ipPnAlertas">
-            <div class="ip-pn-h"><div><b>Requiere tu atención</b><div class="ip-sub">Lo que conviene resolver hoy</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" id="ipAlMaxBtn" onclick="ipAlMax()" title="Ver esta lista a pantalla completa">⤢ Ampliar</button><span class="ip-pill" id="ipAlCount"></span></div></div>
+            <div class="ip-pn-h"><div><b>Requiere tu atención</b><div class="ip-sub">Lo que conviene resolver hoy</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" id="ipAlMaxBtn" data-pn="ipPnAlertas" onclick="ipPnMax('ipPnAlertas')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill" id="ipAlCount"></span></div></div>
             <div class="ip-pn-b" id="ipAl"></div>
           </section>
           <section class="card ip-pn" id="ipPnRiesgo" style="display:none;">
-            <div class="ip-pn-h"><div><b>Alumnos en riesgo</b><div class="ip-sub">Escribiles antes de que se vayan</div></div><span class="ip-pill" id="ipRiesgoCount"></span></div>
+            <div class="ip-pn-h"><div><b>Alumnos en riesgo</b><div class="ip-sub">Escribiles antes de que se vayan</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnRiesgo" onclick="ipPnMax('ipPnRiesgo')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill" id="ipRiesgoCount"></span></div></div>
             <div class="ip-pn-b" id="ipRiesgo"></div>
           </section>
           <section class="card ip-pn" id="ipPnSolos" style="display:none;">
-            <div class="ip-pn-h"><div><b>Entrenaron por su cuenta</b><div class="ip-sub">Sin turno · últimos 3 días</div></div><span class="ip-pill acc" id="ipSolosCount"></span></div>
+            <div class="ip-pn-h"><div><b>Entrenaron por su cuenta</b><div class="ip-sub">Sin turno · últimos 3 días</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnSolos" onclick="ipPnMax('ipPnSolos')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill acc" id="ipSolosCount"></span></div></div>
             <div class="ip-pn-b" id="ipSolos"></div>
           </section>
           <section class="card ip-pn" id="ipPnDash">
-            <div class="ip-pn-h"><div><b>Tus números</b><div class="ip-sub">Últimos 14 días</div></div></div>
+            <div class="ip-pn-h"><div><b>Tus números</b><div class="ip-sub">Últimos 14 días</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnDash" onclick="ipPnMax('ipPnDash')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button></div></div>
             <div class="ip-pn-b"><div class="ip-kpis" id="ipKpis"></div><div class="ip-charts">
               <div class="ip-ch"><div class="ct">Asistencia diaria <span>· presentes por día</span></div><svg id="ipLine" viewBox="0 0 420 150"></svg><div class="ip-tip" id="ipTip1"></div></div>
               <div class="ip-ch" id="ipCh2"><div class="ct">Turnos por día <span>· esta semana</span></div><svg id="ipBars" viewBox="0 0 260 150"></svg><div class="ip-tip" id="ipTip2"></div></div>
@@ -6388,7 +6388,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 281;
+const APP_VERSION = 282;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9051,23 +9051,29 @@ function ipCuotaWhats(id){
 }
 function ipCuotaCobrar(id){ INICIO.cuo.t = 0; abrirCobroAlumno(id); }
 
-// (v281) "Requiere tu atención" a pantalla completa: ⤢ Ampliar / ← Volver, Esc o clic afuera. Al ampliar abre sola la lista de cuotas (si hay) y muestra más filas.
-function ipAlMax(){
-  const p = document.getElementById('ipPnAlertas'); if (!p) return;
-  if (p.classList.contains('ip-max')){ ipAlMin(); return; }
+// (v281/v282) Las ventanas del Inicio a pantalla completa: ⤢ Ampliar / ← Volver, Esc o clic afuera. En "Requiere tu atención" abre sola la lista de cuotas (si hay) y muestra más filas.
+function ipPnMax(id){
+  const p = document.getElementById(id); if (!p) return;
+  if (p.classList.contains('ip-max')){ ipPnMin(); return; }
+  ipPnMin();
   p.classList.add('ip-max'); document.body.classList.add('ip-maxed');
-  const b = document.getElementById('ipAlMaxBtn'); if (b){ b.textContent = '← Volver'; b.title = 'Volver al Inicio (Esc)'; }
-  try{ if (ipCuotasOn() && INICIO.cuo.datos && ipCuotasLista().length && !INICIO.cuo.abierto) INICIO.cuo.abierto = true; }catch(e){}
-  try{ ipRenderAlertas(); }catch(e){}
-  const c = document.getElementById('ipAl'); if (c) c.scrollTop = 0;
+  const b = p.querySelector('.ip-max-btn'); if (b){ b.textContent = '← Volver'; b.title = 'Volver al Inicio (Esc)'; }
+  if (id === 'ipPnAlertas'){
+    try{ if (ipCuotasOn() && INICIO.cuo.datos && ipCuotasLista().length && !INICIO.cuo.abierto) INICIO.cuo.abierto = true; }catch(e){}
+    try{ ipRenderAlertas(); }catch(e){}
+  }
+  const c = p.querySelector('.ip-pn-b'); if (c) c.scrollTop = 0;
 }
-function ipAlMin(){
-  const p = document.getElementById('ipPnAlertas'); if (p) p.classList.remove('ip-max');
+function ipPnMin(){
+  const eraAl = !!document.querySelector('#ipPnAlertas.ip-max');
+  document.querySelectorAll('.ip-pn.ip-max').forEach(p => p.classList.remove('ip-max'));
   document.body.classList.remove('ip-maxed');
-  const b = document.getElementById('ipAlMaxBtn'); if (b){ b.textContent = '⤢ Ampliar'; b.title = 'Ver esta lista a pantalla completa'; }
-  try{ if (INICIO.d) ipRenderAlertas(); }catch(e){}
+  document.querySelectorAll('.ip-max-btn').forEach(b => { b.textContent = '⤢ Ampliar'; b.title = 'Ver esta ventana a pantalla completa'; });
+  try{ if (eraAl && INICIO.d) ipRenderAlertas(); }catch(e){}
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('ip-maxed') && !document.querySelector('.modal-overlay.show')) ipAlMin(); });
+function ipAlMax(){ ipPnMax('ipPnAlertas'); }
+function ipAlMin(){ ipPnMin(); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('ip-maxed') && !document.querySelector('.modal-overlay.show')) ipPnMin(); });
 function ipRenderAlertas(){
   const d = INICIO.d; if (!d) return;
   if (ipCuotasOn()) ipCuotasCargar();   // (v262) no bloquea: cuando llega, vuelve a dibujar
@@ -16330,7 +16336,7 @@ function guiaPintarBotonCorreo(email){
 }
 
 function cambiarSubvista(v){
-  if (document.body.classList.contains('ip-maxed')) ipAlMin();   // (v281)
+  if (document.body.classList.contains('ip-maxed')) ipPnMin();   // (v281/v282)
   if (sucAdminSede() && SEDE_ADMIN_VISTAS_NO.includes(v)){ toast('Esta sección la maneja el administrador general.', true); return; }   // (v145)
   if (!modVistaOk('staff', v)){ modAvisoBloqueada(); return; }   // (v99) sección no incluida en el plan del gimnasio
   if (v === 'cvclases' && !cvcVisible()){ modAvisoBloqueada(); return; }   // (v157)
