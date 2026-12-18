@@ -6388,7 +6388,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 282;
+const APP_VERSION = 283;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12033,10 +12033,17 @@ function sucParseMapsUrl(u){
 }
 async function sucGeocodificar(){
   const g = id => (document.getElementById(id) || {}).value || '';
+  let url = g('sucF_url').trim();
+  const esUrl = /^(https?:\/\/|www\.|maps\.|goo\.gl|g\.page)/i.test(url);
+  // (v283) si en "Link de Google Maps" escribieron una dirección (no un link), la usamos como dirección y la pasamos a su campo
+  if (url && !esUrl && !g('sucF_dir').trim()){
+    const d = document.getElementById('sucF_dir'), u = document.getElementById('sucF_url');
+    if (d && u){ d.value = url; u.value = ''; url = ''; }
+  } else if (url && !esUrl){ url = ''; }
   const q = [g('sucF_dir'), g('sucF_loc')].map(x => x.trim()).filter(Boolean).join(', ');
-  const url = g('sucF_url').trim();
   const p = url ? sucParseMapsUrl(url) : null;
   if (p){ SUC.edit.lat = p.lat; SUC.edit.lng = p.lng; sucFormGuardarCampos(); sucPintar(true); toast('Ubicación tomada del link de Google Maps ✓'); return; }
+  if (!q && url){ toast('Ese link no trae las coordenadas (los cortos tipo maps.app.goo.gl no sirven). Abrilo en Maps y copiá la dirección larga, o escribí la dirección y la localidad arriba.', true); return; }
   if (!q){ toast('Escribí la dirección (y la localidad) primero.', true); return; }
   if (SUC.geo) return; SUC.geo = true;
   const btn = document.getElementById('sucBtnUbicar'); if (btn){ btn.disabled = true; btn.textContent = 'Buscando…'; }
