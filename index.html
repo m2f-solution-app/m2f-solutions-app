@@ -4814,6 +4814,13 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalComprobante" onclick="if(event.target===this)cobComprobanteCerrar()">
+  <div class="modal-box" style="max-width:440px;width:min(440px,100%);text-align:left;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="cobComprobanteCerrar()">✕</button></div>
+    <div id="cobCompBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalAltaRapida" onclick="if(event.target===this)altaCerrar()">
   <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
     <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="altaCerrar()">✕</button></div>
@@ -6400,7 +6407,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 287;
+const APP_VERSION = 288;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -24039,6 +24046,7 @@ async function confirmarCobro(alumnoId){
     toast('Pago registrado ✓');
     cerrarFicha();
     mostrarExitoCobro(alumnoId, pago, alumnoNombre, planNombre);
+    try{ cobComprobanteOfrecer(alumnoId, pago, alumnoNombre, planNombre); }catch(e){}   // (v288)
     cargarCobranzas();
     cargarListaAlumnos();
   }catch(e){ toast('Error registrando el pago: ' + extraerMensajeError(e), true); }
@@ -24120,6 +24128,38 @@ function cerrarModalCobrarQR(){
 // o lo comparta por WhatsApp al toque, desde el celu o la compu, sin tener que
 // buscarlo después en ningún lado. No es un comprobante fiscal — es un recibo
 // prolijo para mandarle al alumno.
+// (v288) Al terminar un cobro de cuota se ofrece mandar el comprobante (texto con el detalle del pago) por WhatsApp
+let COBCOMP = null;
+function cobComprobanteTel(alumnoId){
+  const a = (typeof ALUMNOS_CACHE !== 'undefined' && ALUMNOS_CACHE || []).find(x => x.id === alumnoId) || {};
+  return a.telefono || ((typeof FICHA_ALU !== 'undefined' && FICHA_ALU && FICHA_ALU.a && FICHA_ALU.a.id === alumnoId) ? FICHA_ALU.a.telefono : null) || null;
+}
+function cobComprobanteOfrecer(alumnoId, pago, alumnoNombre, planNombre){
+  const body = document.getElementById('cobCompBody'); if (!body || !pago) return;
+  COBCOMP = { alumnoId, pago, nombre: alumnoNombre, plan: planNombre };
+  const tel = cobComprobanteTel(alumnoId), primero = String(alumnoNombre || '').trim().split(/\s+/)[0] || 'el alumno';
+  body.innerHTML = `<h3 style="margin:0 0 4px;">✅ Pago registrado</h3>
+    <div class="muted" style="margin-bottom:12px;">${xe(alumnoNombre || '')} · ${xe(formatearMonto(pago.monto))} · cubre hasta el ${xe(formatearFechaCorta(pago.vigencia_hasta))}</div>
+    <div style="font-weight:600;margin-bottom:10px;">¿Le enviás el comprobante a ${xe(primero)}?</div>
+    <div class="x-btns" style="flex-direction:column;align-items:stretch;gap:8px;">
+      <button type="button" id="cobCompWa" onclick="cobComprobanteEnviar()">💬 Enviar por WhatsApp</button>
+      <button type="button" class="secondary" onclick="cobComprobantePdf()">🧾 Descargar PDF</button>
+      <button type="button" class="ghost" onclick="cobComprobanteCerrar()">Ahora no</button>
+    </div>
+    <div class="muted" style="font-size:12.5px;margin-top:10px;">${tel ? 'Abre el chat con el detalle del pago ya escrito.' : 'No tiene teléfono cargado: se copia el texto para que lo pegues donde quieras.'}</div>`;
+  document.getElementById('modalComprobante').classList.add('show');
+}
+function cobComprobanteCerrar(){ const m = document.getElementById('modalComprobante'); if (m) m.classList.remove('show'); COBCOMP = null; }
+async function cobComprobanteEnviar(){
+  const c = COBCOMP; if (!c) return;
+  const b = document.getElementById('cobCompWa'); if (b){ b.disabled = true; }
+  try{ await reciboWhatsApp(c.pago, c.alumnoId, c.nombre, c.plan); }catch(e){ toast('No se pudo preparar el mensaje.', true); }
+  cobComprobanteCerrar();
+}
+async function cobComprobantePdf(){
+  const c = COBCOMP; if (!c) return;
+  await descargarReciboPago(c.pago, c.nombre, c.plan);
+}
 function mostrarExitoCobro(alumnoId, pago, alumnoNombre, planNombre){
   const cont = document.getElementById(`cobrarForm${alumnoId}`);
   if (!cont || !pago) return;
