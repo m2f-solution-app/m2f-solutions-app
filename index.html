@@ -3085,6 +3085,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
               <div class="muted" style="align-self:end; padding-bottom:10px;">La forma de pago y el monto se cargan aparte, en "💰 Finanzas", el día que el alumno pague.</div>
             </div>
             <div id="nuevoAlumnoCv" style="display:none;"></div>   <!-- (v167) cuota variable: zona y días -->
+            <div id="nuevoAlumnoYaWrap" style="display:none;margin-top:8px;"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;"><input type="checkbox" id="nuevoAlumnoYa" style="margin-top:3px;"><span><b>Ya entrenaba</b> (viene de otro sistema)<span class="muted" style="display:block;font-size:12px;">Se le cobra el mes completo, con recargo si pasó el día límite; no un proporcional de primera vez.</span></span></label></div>   <!-- (v284) -->
           </div>
           <div style="margin-top:10px;">
             <span class="muted" style="cursor:pointer; text-decoration:underline;" onclick="toggleDatosNuevoAlumno()" id="toggleDatosNuevoAlumno">+ Agregar datos de contacto y físicos (opcional)</span>
@@ -6388,7 +6389,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 283;
+const APP_VERSION = 285;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -14120,7 +14121,7 @@ const ALTA = { abierto: false, modo: 'form', f: null, planes: null, busy: false,
 function altaPuede(){ return !!(PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion')); }
 function altaBotonSync(){ const b = document.getElementById('rcAltaBtn'); if (b) b.style.display = altaPuede() ? '' : 'none'; }
 function altaEl(){ return document.getElementById('altaBody'); }
-function altaFormVacio(){ return { nombre: '', dni: '', tel: '', mail: '', nac: '', plan: '', suc: sucAdminSede() || sucSel() || '' }; }
+function altaFormVacio(){ return { nombre: '', dni: '', tel: '', mail: '', nac: '', plan: '', ya: false, suc: sucAdminSede() || sucSel() || '' }; }
 async function altaPlanesCargar(){
   if (ALTA.planes) return;
   try{ ALTA.planes = await sb(`planes?select=id,nombre&gimnasio_id=eq.${PERFIL_ACTUAL.gimnasio_id}&activo=eq.true&order=nombre`) || []; }
@@ -14153,6 +14154,7 @@ function altaFormHtml(){
       <div class="field"><label>Plan</label><select id="alta_plan" onchange="ALTA.f.plan = this.value">${altaPlanOpts()}</select></div>
       ${sede}
     </div>
+    ${cmOn() ? `<label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;cursor:pointer;"><input type="checkbox" id="alta_ya" ${f.ya ? 'checked' : ''} onchange="ALTA.f.ya = this.checked" style="margin-top:3px;"><span><b>Ya entrenaba</b> (viene de otro sistema)<span class="muted" style="display:block;font-size:12px;">Se le cobra el mes completo, con recargo si pasó el día límite; no un proporcional de primera vez.</span></span></label>` : ''}
     <div class="muted" style="font-size:12px;margin-top:8px;">* Obligatorio. Si viene por obra social podés dejarlo sin plan y cargar su orden después.</div>
     <div class="x-btns" style="margin-top:10px;"><button type="button" onclick="altaGuardar()" ${ALTA.busy ? 'disabled' : ''}>${ALTA.busy ? 'Guardando…' : 'Guardar paciente'}</button><button type="button" class="ghost" onclick="altaCerrar()">Cancelar</button></div></div>`;
 }
@@ -14169,7 +14171,7 @@ function altaPintar(){
     const r = ALTA.res;
     el.innerHTML = `<h3 style="margin-top:0;">✅ Paciente agregado</h3>
       <div style="font-size:16px;"><b>${xe(r.nombre)}</b></div>
-      <div class="muted" style="font-size:13px;margin:2px 0 10px;">DNI ${xe(r.dni)}${r.sede ? ' · 📍 ' + xe(r.sede) : ''}${r.plan ? ' · ' + xe(r.plan) : ' · sin plan'}</div>
+      <div class="muted" style="font-size:13px;margin:2px 0 10px;">DNI ${xe(r.dni)}${r.sede ? ' · 📍 ' + xe(r.sede) : ''}${r.plan ? ' · ' + xe(r.plan) : ' · sin plan'}${r.ya ? ' · 🏁 ya entrenaba' : ''}</div>
       <div class="muted" style="font-size:13px;">Ya lo podés buscar en Recepción para sacarle turnos y cobrarle.</div>
       <div class="x-btns" style="margin-top:12px;"><button type="button" style="white-space:nowrap;" onclick="altaAbrirFicha('${r.alumno_id}')">Abrir en Recepción</button>${osqPuede() ? `<button type="button" class="secondary" style="white-space:nowrap;" onclick="altaCargarOrden()">🏥 Cargar orden</button>` : ''}<button type="button" class="secondary" style="white-space:nowrap;" onclick="altaOtro()">➕ Cargar otro</button><button type="button" class="ghost" style="white-space:nowrap;" onclick="altaCerrar()">Listo</button></div>`;
     return;
@@ -14196,7 +14198,11 @@ async function altaGuardar(){
       p_fecha_nacimiento: f.nac || null, p_plan_id: f.plan || null, p_sucursal_id: sede || null }) });
     if (r && r.ok){
       const pl = (ALTA.planes || []).find(p => p.id === f.plan);
-      ALTA.res = { alumno_id: r.alumno_id, nombre: r.nombre, dni: r.dni, sede: r.sucursal_id ? sucNombre(r.sucursal_id) : '', plan: pl ? pl.nombre : '' };
+      ALTA.res = { alumno_id: r.alumno_id, nombre: r.nombre, dni: r.dni, sede: r.sucursal_id ? sucNombre(r.sucursal_id) : '', plan: pl ? pl.nombre : '', ya: false };
+      if (f.ya){   // (v284)
+        try{ await sb('rpc/alumno_ya_entrenaba', { method:'POST', body: JSON.stringify({ p_alumno_id: r.alumno_id, p_valor: true }) }); ALTA.res.ya = true; }
+        catch(e3){ toast(osSinSql(e3) ? 'El paciente se creó, pero falta instalar la actualización v284 para marcarlo como "ya entrenaba".' : 'El paciente se creó, pero no se pudo marcar como "ya entrenaba": ' + extraerMensajeError(e3), true); }
+      }
       ALTA.modo = 'ok'; ALTA.busy = false; altaPintar();
       try{ if (PERFIL_ACTUAL.rol === 'admin' && typeof cargarPersonas === 'function') Promise.resolve(cargarPersonas()).catch(() => {}); }catch(e){}   // el administrador refresca sus listas
       toast('Paciente agregado ✓');
@@ -17243,6 +17249,19 @@ async function caj2Guardar(){
   }catch(e){ toast('Error guardando la caja: ' + caj2Err(e), true); }
   finally{ btn.disabled = false; }
 }
+async function caj2Eliminar(){   // (v285) borra una caja que nunca se usó
+  const id = CAJ2.edit, c = caj2PorId(id); if (!c) return;
+  if (!confirm('¿Eliminar la caja "' + c.nombre + '"? Solo se puede si nunca tuvo cobros, gastos ni movimientos. No se puede deshacer.')) return;
+  const btn = document.getElementById('btnCajaEdEliminar'); if (btn) btn.disabled = true;
+  try{
+    await sb('rpc/caja_eliminar', { method: 'POST', body: JSON.stringify({ p_caja_id: id }) });
+    toast('Caja eliminada ✓');
+    caj2Cerrar();
+    await caj2Cargar(); cajasCargar();
+  }catch(e){
+    toast(osSinSql(e) ? 'Falta instalar una actualización de la base (v285). Avisale al administrador.' : extraerMensajeError(e), true);
+  }finally{ if (btn) btn.disabled = false; }
+}
 async function caj2Crear(){
   const nombre = document.getElementById('c2NuevaNombre').value.trim();
   const tipo = document.getElementById('c2NuevaTipo').value;
@@ -18952,6 +18971,18 @@ function cmCobroPreview(id){
   }).catch(e => { if (seq !== c.seq) return; c.r = { error: 'x', mensaje: extraerMensajeError(e) }; cmCobroPintar(id); });
   try{ cobrarCajaPintar(id); }catch(e){}
 }
+// (v284) "Ya entrenaba": quien viene de otro sistema no cuenta como primera cuota (se cobra el mes completo, con recargo si pasó el día límite)
+function cmYaHtml(id, modo){
+  if (modo === 'poner') return `<div class="rpx-ban" style="margin-top:8px;"><b>¿Ya venía entrenando antes de usar esta app?</b><div class="x-sub">Si es así, cobrale el mes completo (con recargo si pasó el día límite) y no el proporcional de una primera vez.</div><div class="x-btns" style="margin-top:6px;"><button type="button" onclick="cmYaEntrenaba('${id}', true)">🏁 Sí, ya entrenaba</button></div></div>`;
+  return `<div class="x-sub" style="margin-top:4px;">🏁 Marcado como "ya entrenaba": se cobra el mes completo. <a href="#" onclick="cmYaEntrenaba('${id}', false); return false;">Quitar marca</a></div>`;
+}
+async function cmYaEntrenaba(id, val){
+  try{
+    await sb('rpc/alumno_ya_entrenaba', { method:'POST', body: JSON.stringify({ p_alumno_id: id, p_valor: !!val }) });
+    toast(val ? 'Marcado: ya entrenaba ✓ Se cobra el mes completo.' : 'Marca quitada ✓');
+    previewMontoCobro(id);
+  }catch(e){ toast(osSinSql(e) ? 'Falta instalar una actualización de la base (v284). Avisale al administrador.' : 'No se pudo cambiar la marca: ' + extraerMensajeError(e), true); }
+}
 function cmCobroPintar(id){
   const c = CM.cob[id], r = c && c.r, mon = document.getElementById('cobrarMonto' + id), box = document.getElementById('cmCobDesg' + id), pw = document.getElementById('cmCobPruebaW' + id);
   if (!mon || !box) return;
@@ -18960,7 +18991,7 @@ function cmCobroPintar(id){
   if (r.error){
     mon.value = '—'; box.style.display = '';
     if (r.error === 'sin_turnos'){
-      box.innerHTML = `<b>Primero cargá los turnos fijos del alumno.</b><div class="x-sub">Sin turnos no se puede calcular la cuota. Se reservan solos sus lugares del mes.</div><div class="x-btns" style="margin-top:8px;"><button onclick="${document.getElementById('rcCmCobro' + id) ? `rcCmIrTurnos('${id}')` : `cerrarFicha();abrirFichaAlumno('${id}')`}">📌 Ir a turnos fijos</button></div>`;
+      box.innerHTML = `<b>Primero cargá los turnos fijos del alumno.</b><div class="x-sub">Sin turnos no se puede calcular la cuota. Se reservan solos sus lugares del mes.</div><div class="x-btns" style="margin-top:8px;"><button onclick="${document.getElementById('rcCmCobro' + id) ? `rcCmIrTurnos('${id}')` : `cerrarFicha();abrirFichaAlumno('${id}')`}">📌 Ir a turnos fijos</button></div>${cmYaHtml(id, 'poner')}`;
     } else box.innerHTML = `<b style="color:var(--danger-text);">${xe(r.mensaje || r.error)}</b>`;
     return;
   }
@@ -18972,6 +19003,7 @@ function cmCobroPintar(id){
   if (r.tipo === 'proporcional'){
     f.push(`<div class="x-sub">Plan del mes: ${m(r.precio_mes)} → proporcional: <b>${r.clases} clase${r.clases === 1 ? '' : 's'}</b> × ${m(r.precio_clase)} desde la prueba del ${xe(formatearFechaCorta(r.fecha_prueba))} (la clase de prueba no se cobra)</div>`);
   } else f.push(`<div class="x-sub">Mes completo: ${m(r.precio_mes)}</div>`);
+  if (r.primera_cuota && r.tipo === 'proporcional') f.push(cmYaHtml(id, 'poner')); else if (r.ya_entrenaba && r.sin_pagos) f.push(cmYaHtml(id, 'quitar'));   // (v284)
   if (Number(r.recargo_monto) > 0) f.push(`<div class="x-sub" style="color:var(--danger-text);">+ Recargo por pago tardío (pasó el día ${r.dia_limite}): ${r.recargo_pct}% = ${m(r.recargo_monto)}</div>`);
   (r.lineas || []).forEach(l => f.push(`<div class="x-sub">− ${xe(l.nombre)}: ${m(l.descuento)}</div>`));
   if (r.tope_aplicado) f.push(`<div class="x-sub">Se aplicó el tope de descuento (${r.tope}%).</div>`);
@@ -23644,7 +23676,7 @@ function previewMontoCobro(alumnoId){
   try{ cuoPreview(alumnoId); }catch(e){}   // (v153) desde / hasta de esta cuota
   try{ cobrarCajaPintar(alumnoId); }catch(e){}   // (v185) a qué banco / tarjeta entra
 }
-// ----- (v185) Elegir a qué banco o tarjeta entra el cobro (para conciliar cada resumen). Solo aparece si hay 2+ cuentas del mismo tipo en la sede del alumno -----
+// ----- (v185/v285) Elegir a qué caja entra el cobro: efectivo, banco, tarjeta o la que hayas creado. Aparece si la sede del alumno tiene 2+ cajas activas -----
 function cobrarCajaTipo(m){ return m === 'efectivo' ? 'efectivo' : m === 'mercado_pago' ? 'mercado_pago' : (m === 'tarjeta_credito' || m === 'tarjeta_debito') ? m : 'banco'; }
 function cobrarCajaPintar(id){
   const w = document.getElementById('cobrarCajaWrap' + id), s = document.getElementById('cobrarCaja' + id), m = document.getElementById('cobrarMetodo' + id);
@@ -23655,12 +23687,14 @@ function cobrarCajaPintar(id){
   const act = caj2Todas().filter(c => c.activa);
   let sede = al.sucursal_id;
   if (!sede || !act.some(c => c.sucursal_id === sede)) sede = sucPrincipal() && sucPrincipal().id;
-  const op = act.filter(c => c.sucursal_id === sede && c.tipo === tipo).sort((a, b) => (b.es_base ? 1 : 0) - (a.es_base ? 1 : 0) || (a.orden - b.orden));
-  if (op.length < 2){ w.style.display = 'none'; s.innerHTML = ''; return; }   // una sola cuenta: el cobro va solo a esa
-  const prev = s.value;
-  document.getElementById('cobrarCajaLbl' + id).textContent = tipo === 'banco' ? '¿A qué banco entró?' : tipo === 'efectivo' ? '¿Qué caja?' : '¿En qué cuenta?';
-  s.innerHTML = op.map(c => `<option value="${c.id}">${caj2Ico(c.tipo)} ${xe(c.nombre)}</option>`).join('');
-  if (prev && op.some(c => c.id === prev)) s.value = prev;
+  // (v285) se puede elegir CUALQUIER caja activa de la sede; la sugerida (la del tipo del método, base primero) va arriba y viene marcada
+  const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
+  if (op.length < 2){ w.style.display = 'none'; s.innerHTML = ''; return; }   // una sola caja: el cobro va solo a esa
+  const prev = s.value, mismoMetodo = s.dataset.tipo === tipo;   // si cambió el método de pago, vuelve a la sugerida
+  document.getElementById('cobrarCajaLbl' + id).textContent = '¿A qué caja entra la plata?';
+  s.innerHTML = op.map((c, i) => `<option value="${c.id}">${caj2Ico(c.tipo)} ${xe(c.nombre)}${(i === 0 && c.tipo === tipo) ? ' · sugerida' : ''}</option>`).join('');
+  if (mismoMetodo && prev && op.some(c => c.id === prev)) s.value = prev;
+  s.dataset.tipo = tipo;
   w.style.display = '';
 }
 
@@ -24036,6 +24070,10 @@ async function crearAlumno(){
     document.getElementById('nuevoAlumnoPlan').value = '';
     const nuevoId = (Array.isArray(creado) && creado[0] && creado[0].id) || null;
     await naCvGuardar(nuevoId); naCvReset();   // (v167)
+    const yaEl = document.getElementById('nuevoAlumnoYa');   // (v284)
+    if (yaEl){ const ya = yaEl.checked && cmOn(); yaEl.checked = false;
+      if (ya && nuevoId){ try{ await sb('rpc/alumno_ya_entrenaba', { method:'POST', body: JSON.stringify({ p_alumno_id: nuevoId, p_valor: true }) }); }
+        catch(e3){ toast(osSinSql(e3) ? 'El alumno se creó, pero falta instalar la actualización v284 para marcarlo como "ya entrenaba".' : 'El alumno se creó, pero no se pudo marcar como "ya entrenaba": ' + extraerMensajeError(e3), true); } } }
     toast('Alumno agregado ✓' + (planId ? ' con plan asignado (falta registrar el primer pago en Finanzas).' : '.'));
     cerrarModalNuevoAlumno();
     try{ if (typeof panelOn === 'function' && panelOn() && PP.ok) ppCarga(true); }catch(e){}   // (v208)
@@ -24275,7 +24313,7 @@ function nuevoAlumnoPanelPintar(){   // (v199) campos del Panel Deportistas en e
   ['nuevoAlumnoSexo', 'nuevoAlumnoNivel'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
   const d = document.getElementById('nuevoAlumnoDeportista'); if (d) d.value = 'no';
 }
-function toggleFormNuevoAlumno(){ try{ nuevoAlumnoPanelPintar(); }catch(e){} try{ sucAltaAlumnoPintar(); }catch(e){} try{ naCvReset(); naCvPintar(); }catch(e){} try{ cargarPlanesEnSelectAlumno().catch(() => {}); }catch(e){}   /* (v240) siempre cargar los planes al abrir el alta (antes solo con cuota variable: desde el Panel el select quedaba vacío) */ xAbrirModal('modalNuevoAlumno'); setTimeout(() => document.getElementById('nuevoAlumnoNombre')?.focus(), 60); }
+function toggleFormNuevoAlumno(){ try{ const yw = document.getElementById('nuevoAlumnoYaWrap'); if (yw) yw.style.display = cmOn() ? '' : 'none'; }catch(e){}   /* (v284) */ try{ nuevoAlumnoPanelPintar(); }catch(e){} try{ sucAltaAlumnoPintar(); }catch(e){} try{ naCvReset(); naCvPintar(); }catch(e){} try{ cargarPlanesEnSelectAlumno().catch(() => {}); }catch(e){}   /* (v240) siempre cargar los planes al abrir el alta (antes solo con cuota variable: desde el Panel el select quedaba vacío) */ xAbrirModal('modalNuevoAlumno'); setTimeout(() => document.getElementById('nuevoAlumnoNombre')?.focus(), 60); }
 function cerrarModalNuevoAlumno(){ xCerrarModal('modalNuevoAlumno'); }
 function toggleFormNuevoProfesor(){ xAbrirModal('modalNuevoProfesor'); setTimeout(() => document.getElementById('nuevoProfesorNombre')?.focus(), 60); }
 function cerrarModalNuevoProfesor(){ xCerrarModal('modalNuevoProfesor'); }
@@ -38172,7 +38210,8 @@ function perCargaAguda(alumnoId){
     </div>
     <div class="muted" style="font-size:12px; margin:6px 0 10px;">Saldo actual = saldo inicial + cobros − gastos ± movimientos, desde la fecha de corte.</div>
     <label class="row" style="gap:8px; align-items:center; cursor:pointer; margin-bottom:12px;"><input type="checkbox" id="cajaEdActiva" style="width:auto;"> Caja activa (recibe cobros nuevos)</label>
-    <div class="row" style="gap:8px;"><button onclick="caj2Guardar()" id="btnCajaEdGuardar">Guardar</button><button class="ghost" onclick="caj2Cerrar()">Cancelar</button></div>
+    <div class="row" style="gap:8px;"><button onclick="caj2Guardar()" id="btnCajaEdGuardar">Guardar</button><button class="ghost" onclick="caj2Cerrar()">Cancelar</button><span style="flex:1"></span><button type="button" class="ghost" style="color:var(--danger-text);" id="btnCajaEdEliminar" onclick="caj2Eliminar()">🗑️ Eliminar caja</button></div>
+    <div class="muted" style="font-size:12px; margin-top:8px;">Solo se puede eliminar una caja que nunca tuvo cobros, gastos ni movimientos. Si ya se usó, desactivala.</div>
   </div>
 </div>
 
