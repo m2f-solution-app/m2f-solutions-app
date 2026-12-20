@@ -3206,7 +3206,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
       <!-- ---- SUBVISTA: RECEPCIÓN (v85) — check-in y turnos por el alumno (administrador y usuario de recepción) ---- -->
       <div id="subvistaRecepcion" style="display:none;">
         <div class="vista-eyebrow">Check-in</div>
-        <div class="vista-titulo rc-tit"><span>Recepción <span class="pill suc" id="rcSede" style="display:none;"></span></span><button type="button" class="secondary" id="rcAltaBtn" style="display:none;" onclick="altaAbrir()">➕ Nuevo paciente</button><button type="button" class="secondary" id="rcOrdenBtn" style="display:none;" onclick="osqAbrir()">🏥 Cargar orden</button><button type="button" class="secondary" id="rcQrBtn" style="display:none;" onclick="qrAbrir()">🔳 QR de asistencia</button><button type="button" class="secondary" id="rcCierreBtn" style="display:none;" onclick="cjAbrir()">🧾 Cierre de caja</button><button type="button" class="secondary" id="rcServBtn" style="display:none;" onclick="cambiarSubvista('servicios')">🩺 Servicios y horarios</button></div>
+        <div class="vista-titulo rc-tit"><span>Recepción <span class="pill suc" id="rcSede" style="display:none;"></span></span><button type="button" class="secondary" id="rcAltaBtn" style="display:none;" onclick="altaAbrir()">➕ Nuevo paciente</button><button type="button" class="secondary" id="rcOrdenBtn" style="display:none;" onclick="osqAbrir()">🏥 Cargar orden</button><button type="button" class="secondary" id="rcQrBtn" style="display:none;" onclick="qrAbrir()">🔳 QR de asistencia</button><button type="button" class="secondary" id="rcIngBtn" style="display:none;" onclick="ingAbrir()">💵 Nuevo ingreso</button><button type="button" class="secondary" id="rcCierreBtn" style="display:none;" onclick="cjAbrir()">🧾 Cierre de caja</button><button type="button" class="secondary" id="rcServBtn" style="display:none;" onclick="cambiarSubvista('servicios')">🩺 Servicios y horarios</button></div>
         <div class="rc-grid">
           <div class="card">
             <h2 style="margin-top:0">Buscar socio</h2>
@@ -4065,6 +4065,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="tab active" id="cobTabBtnCobros" onclick="cobCambiarTab('cobros')" style="flex:1; text-align:center;">Cobros</div>
             <div class="tab" id="cobTabBtnGastos" onclick="cobCambiarTab('gastos')" style="flex:1; text-align:center;">Gastos</div>
             <div class="tab" id="cobTabBtnCajas" onclick="cobCambiarTab('cajas')" style="flex:1; text-align:center;">Cajas</div>
+            <div class="tab" id="cobTabBtnIng" onclick="cobCambiarTab('ingresos')" style="flex:1; text-align:center; display:none;">💵 Ingresos</div>   <!-- (v286) solo administrador -->
             <div class="tab" id="cobTabBtnInforme" onclick="cobCambiarTab('informe')" style="flex:1; text-align:center;">📈 Informe</div>
             <div class="tab" id="cobTabBtnOs" onclick="cobCambiarTab('os')" style="flex:1; text-align:center; display:none;">🏥 Obras sociales</div>   <!-- (v260) solo administrador general con Obras sociales -->
             <div class="tab" id="cobTabBtnResumen" onclick="panelIrResumen()" style="flex:1; text-align:center; display:none;">📊 Resumen</div>   <!-- (v203) solo con el Panel Deportistas prendido -->
@@ -4083,6 +4084,8 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div id="listaCobranzas" class="muted">Cargando...</div>
           </div>
         </div>
+
+        <div id="cobTabIngresos" style="display:none;"><div id="ingTabBody"></div></div>   <!-- (v286) ingresos manuales -->
 
         <div id="cobTabGastos" style="display:none;">
           <div class="x-kpis" id="gasKpis"></div>
@@ -4804,6 +4807,13 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalIngreso" onclick="if(event.target===this)ingCerrar()">
+  <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="ingCerrar()">✕</button></div>
+    <div id="ingBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalAltaRapida" onclick="if(event.target===this)altaCerrar()">
   <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
     <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="altaCerrar()">✕</button></div>
@@ -5466,6 +5476,7 @@ function modAplicarMenu(){
   try{ boscoChip(); }catch(e){}   // (v183) Bosco
   try{ cjEntrada(); }catch(e){}   // (v184) cierre de caja
   try{ osqBotonesSync(); }catch(e){}   // (v267) botón 🏥 Cargar orden
+  try{ ingBotonSync(); }catch(e){}   // (v286) botón 💵 Nuevo ingreso
   try{ panelMenu(); }catch(e){}   // (v202) Panel Deportistas
   try{ document.body.classList.toggle('sin-wellness', !wellOn()); }catch(e){}   // (v149)
   const roles = new Set([...(typeof MENU_SOLO_ADMIN !== 'undefined' ? MENU_SOLO_ADMIN : []), ...(typeof BNAV_SOLO_ADMIN !== 'undefined' ? BNAV_SOLO_ADMIN : []), 'menuRecepcion', 'ttRecepcion']);
@@ -6389,11 +6400,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 285;
+const APP_VERSION = 286;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-17';
+const APP_FECHA = '2026-12-20';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -14214,6 +14225,282 @@ async function altaGuardar(){
   }
   ALTA.busy = false; altaPintar();
 }
+// ===== (v286) Ingresos manuales y cobro manual de cuota =====
+// Para cargar plata que no pasó por el cobro de cuota (una venta, un alquiler de sala, un cobro que falló) o para cobrar la cuota de un alumno "a mano".
+// El administrador lo hace en Finanzas → 💵 Ingresos; Recepción, con el botón "💵 Nuevo ingreso" de su pantalla. Siempre se elige a qué caja entra la plata.
+// La cuota cobrada a mano queda como un pago real: el alumno queda al día y el sistema no deja cobrar el mismo mes dos veces.
+// SQL: v286-ingresos-manuales.sql (ingreso_manual_crear / _anular / _contexto, ingresos_manuales_listar, cobro_manual_cuota / _info).
+const IMN = { ctx: null, abierto: false, cargando: false, f: null, busy: false, err: '', q: '', res: null, buscando: false, tmr: null, busq: 0, alu: null, info: null, infoCarg: false,
+              ok: null, hoyLista: null, lista: null, listaCarg: false, listaErr: '', desde: '', hasta: '', sede: '', anular: null, tabAbierta: false };
+const IMN_MET = [['efectivo', '💵 Efectivo'], ['transferencia', '🏦 Transferencia'], ['mercado_pago', '📲 Mercado Pago'], ['tarjeta_credito', '💳 Tarjeta de crédito'], ['tarjeta_debito', '💳 Tarjeta de débito']];
+const IMN_METN = { efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', tarjeta_credito: 'Tarjeta de crédito', tarjeta_debito: 'Tarjeta de débito' };
+function ingPuede(){ return !!(PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion') && modOn('finanzas')); }
+function ingEsAdmin(){ return !!(PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin'); }
+function ingBotonSync(){
+  const b = document.getElementById('rcIngBtn'); if (b) b.style.display = ingPuede() ? '' : 'none';
+  const t = document.getElementById('cobTabBtnIng'); if (t) t.style.display = (ingPuede() && ingEsAdmin()) ? '' : 'none';
+}
+function ingM(n){ return formatearMonto(Number(n) || 0); }
+function ingF(iso){ return iso ? formatearFechaCorta(String(iso).slice(0, 10)) : ''; }
+function ingMes(iso){ const m = String(iso || '').match(/^(\d{4})-(\d{2})/); if (!m) return ''; return ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][+m[2] - 1] + ' ' + m[1]; }
+function ingFaltaSql(e){ return osSinSql(e) || /Could not find the function|ingreso_manual|cobro_manual|ingresos_manuales/i.test((e && e.message) || ''); }
+function ingErr(e){ return ingFaltaSql(e) ? 'Falta instalar la actualización v286 en la base de datos. Avisale al administrador.' : extraerMensajeError(e); }
+function ingMetDeCaja(tipo){ return tipo === 'efectivo' ? 'efectivo' : tipo === 'mercado_pago' ? 'mercado_pago' : (tipo === 'tarjeta_credito' || tipo === 'tarjeta_debito') ? tipo : 'transferencia'; }
+function ingNum(v){ const n = Number(String(v == null ? '' : v).trim().replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : NaN; }   // "1.500,50" y "1500,50" y "1500.5" → 1500.5
+function ingNumLibre(v){ const s = String(v == null ? '' : v).trim(); if (/^\d+(\.\d{1,2})?$/.test(s)) return Number(s); return ingNum(s); }
+function ingHoy(){ return (IMN.ctx && IMN.ctx.hoy) ? String(IMN.ctx.hoy).slice(0, 10) : dateAIso(new Date()); }
+function ingMultiSede(){ const s = new Set(((IMN.ctx && IMN.ctx.cajas) || []).map(c => c.sucursal_id)); return s.size > 1 || sucMulti(); }
+async function ingCtxCargar(){ IMN.ctx = await sb('rpc/ingreso_manual_contexto', { method: 'POST', body: JSON.stringify({}) }); return IMN.ctx; }
+function ingCajasDisp(){
+  const cs = (IMN.ctx && IMN.ctx.cajas) || [];
+  if (IMN.f && IMN.f.tipo === 'cuota' && IMN.info) return cs.filter(c => c.sucursal_id === IMN.info.sucursal_id);
+  return cs;
+}
+function ingCajaDef(forzar){
+  const cs = ingCajasDisp();
+  if (!forzar && IMN.f.caja && cs.some(c => c.id === IMN.f.caja)) return;
+  const c = cs[0]; IMN.f.caja = c ? c.id : ''; IMN.f.metodo = c ? ingMetDeCaja(c.tipo) : '';
+}
+function ingCerrar(){
+  if (!IMN.abierto) return;
+  IMN.abierto = false; clearTimeout(IMN.tmr); xCerrarModal('modalIngreso');
+}
+// ---- Pantalla (modal) ----
+async function ingAbrir(aluId, nombre){
+  if (!ingPuede() || IMN.abierto) return;
+  IMN.abierto = true; IMN.err = ''; IMN.ok = null; IMN.busy = false; IMN.q = ''; IMN.res = null; IMN.alu = null; IMN.info = null; IMN.infoCarg = false; IMN.hoyLista = null;
+  IMN.f = { tipo: aluId ? 'cuota' : 'otro', concepto: '', monto: '', fecha: '', caja: '', metodo: '', periodo: '', nota: '' };
+  IMN.cargando = true; xAbrirModal('modalIngreso'); ingPintar();
+  try{ await ingCtxCargar(); }catch(e){ IMN.err = ingErr(e); IMN.ctx = null; }
+  IMN.cargando = false;
+  if (!IMN.abierto) return;
+  if (aluId){ IMN.alu = { id: aluId, nombre: nombre || '' }; await ingInfoCargar(); }
+  else { ingCajaDef(true); ingPintar(); }
+  ingHoyCargar();
+}
+function ingTipo(t){
+  if (!IMN.f || IMN.f.tipo === t) return;
+  IMN.f.tipo = t; IMN.err = '';
+  if (t === 'cuota' && IMN.alu && !IMN.info){ ingInfoCargar(); return; }
+  ingCajaDef(true); ingPintar();
+}
+function ingBuscarDeb(v){
+  IMN.q = v || ''; clearTimeout(IMN.tmr);
+  if (IMN.q.trim().length < 2){ IMN.res = null; IMN.buscando = false; ingPintarLista(); return; }
+  IMN.tmr = setTimeout(ingBuscar, 300);
+}
+async function ingBuscar(){
+  const q = IMN.q.trim(), mio = ++IMN.busq; if (q.length < 2) return;
+  IMN.buscando = true; ingPintarLista();
+  let rows;
+  try{ rows = (await rcBuscarRpc(q) || []).map(r => ({ id: r.alumno_id, nombre: r.nombre, dni: r.dni })); }
+  catch(e){
+    const n = xNorm(q);
+    rows = (typeof ALUMNOS_CACHE !== 'undefined' ? ALUMNOS_CACHE : []).filter(a => a.activo !== false && (String(a.dni || '').startsWith(q) || xNorm(a.nombre || '').includes(n))).slice(0, 15).map(a => ({ id: a.id, nombre: a.nombre, dni: a.dni }));
+  }
+  if (mio !== IMN.busq) return;
+  IMN.res = rows; IMN.buscando = false; ingPintarLista();
+}
+function ingPintarLista(){
+  const el = document.getElementById('ingLista'); if (!el) return;
+  if (IMN.buscando){ el.innerHTML = '<div class="muted">Buscando…</div>'; return; }
+  if (!IMN.res){ el.innerHTML = ''; return; }
+  if (!IMN.res.length){ el.innerHTML = '<div class="muted">No se encontró a nadie con eso.</div>'; return; }
+  el.innerHTML = IMN.res.slice(0, 12).map(r => `<div class="x-btns" style="margin:4px 0;"><button type="button" class="secondary" style="width:100%;text-align:left;" onclick="ingElegir('${r.id}', '${xe(String(r.nombre || '').replace(/'/g, '’'))}')">${xe(r.nombre)}${r.dni ? ' · DNI ' + xe(r.dni) : ''}</button></div>`).join('');
+}
+async function ingElegir(id, nombre){
+  IMN.alu = { id, nombre: nombre || '' }; IMN.info = null; IMN.res = null; IMN.q = ''; IMN.err = '';
+  if (IMN.f.tipo === 'cuota'){ await ingInfoCargar(); return; }
+  ingPintar();
+}
+function ingQuitarAlu(){ IMN.alu = null; IMN.info = null; IMN.f.periodo = ''; if (IMN.f.tipo === 'cuota'){ IMN.f.monto = ''; ingCajaDef(true); } IMN.err = ''; ingPintar(); }
+async function ingInfoCargar(){
+  const a = IMN.alu; if (!a) return;
+  IMN.info = null; IMN.infoCarg = true; IMN.err = ''; ingPintar();
+  try{
+    const r = await sb('rpc/cobro_manual_cuota_info', { method: 'POST', body: JSON.stringify({ p_alumno_id: a.id }) });
+    if (!IMN.alu || IMN.alu.id !== a.id) return;
+    IMN.info = r; if (r && r.nombre) IMN.alu.nombre = r.nombre;
+    if (r && r.precio && !IMN.f.monto) IMN.f.monto = String(r.precio);   // sugerido: lo que dice el plan; se puede cambiar
+    if (r && r.cuota_mensual){
+      const ms = r.meses || [], act = String(ingHoy()).slice(0, 7) + '-01';
+      const m0 = ms.find(m => m.mes === act), sig = ms.find(m => m.mes > act && !m.cobrado);
+      IMN.f.periodo = (m0 && !m0.cobrado) ? act : (sig ? sig.mes : '');
+    }else IMN.f.periodo = '';
+  }catch(e){ IMN.err = ingErr(e); }
+  IMN.infoCarg = false; ingCajaDef(true); ingPintar();
+}
+function ingCajaCambio(v){
+  IMN.f.caja = v; const c = ((IMN.ctx && IMN.ctx.cajas) || []).find(x => x.id === v);
+  if (c){ IMN.f.metodo = ingMetDeCaja(c.tipo); const m = document.getElementById('ing_metodo'); if (m) m.value = IMN.f.metodo; }
+}
+function ingFormHtml(){
+  const f = IMN.f, cuota = f.tipo === 'cuota', admin = ingEsAdmin(), cs = ingCajasDisp(), multi = ingMultiSede(), hoy = ingHoy();
+  const tipoBtn = (t, txt) => `<button type="button" class="${f.tipo === t ? '' : 'secondary'}" style="flex:1;min-width:150px;" onclick="ingTipo('${t}')">${txt}</button>`;
+  let h = `<div class="x-btns" style="margin:0 0 12px;">${tipoBtn('otro', '💵 Otro ingreso')}${tipoBtn('cuota', '📅 Cuota de un alumno')}</div>`;
+  // alumno
+  let alu;
+  if (IMN.alu){
+    alu = `<div class="field"><label>Alumno${cuota ? ' *' : ' (opcional)'}</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b>${xe(IMN.alu.nombre || 'Alumno')}</b><a href="#" onclick="ingQuitarAlu(); return false;" style="font-size:13px;">cambiar</a></div></div>`;
+  }else{
+    alu = `<div class="field"><label>Alumno${cuota ? ' *' : ' (opcional)'}</label><input id="ingQ" type="search" autocomplete="off" placeholder="Nombre o DNI" value="${xe(IMN.q)}" oninput="ingBuscarDeb(this.value)"><div id="ingLista" style="margin-top:6px;"></div></div>`;
+  }
+  h += alu;
+  if (cuota && IMN.alu){
+    const i = IMN.info;
+    if (IMN.infoCarg) h += '<div class="muted" style="margin:8px 0;">Cargando el plan del alumno…</div>';
+    else if (!i) h += '';
+    else if (!i.plan_id) h += `<div class="rpx-ban" style="margin:8px 0;">Este alumno no tiene un plan asignado. Asignale un plan desde su ficha y volvé a cobrar.</div>`;
+    else{
+      h += `<div class="muted" style="font-size:13px;margin:6px 0;">Plan: <b>${xe(i.plan || '')}</b>${i.ultimo ? ' · cuota hasta el ' + xe(ingF(i.ultimo)) : ' · todavía sin pagos'}${i.precio ? ' · precio sugerido ' + xe(ingM(i.precio)) : ''}</div>`;
+      if (i.cuota_mensual){
+        const op = (i.meses || []).map(m => `<option value="${m.mes}" ${m.cobrado ? 'disabled' : ''} ${f.periodo === m.mes ? 'selected' : ''}>${xe(ingMes(m.mes))}${m.cobrado ? ' · ya cobrado' : ''}</option>`).join('');
+        h += `<div class="field"><label>Mes que se cobra *</label><select id="ing_periodo" onchange="IMN.f.periodo = this.value"><option value="">— elegir —</option>${op}</select></div>`;
+        if (!(i.meses || []).some(m => !m.cobrado)) h += '<div class="rpx-ban" style="margin:8px 0;">Todos los meses disponibles ya están cobrados.</div>';
+      }else if (i.vigente){
+        h += `<div class="rpx-ban" style="margin:8px 0;">Ya tiene cuota hasta el ${xe(ingF(i.ultimo))}: no se cobra de nuevo hasta que venza.</div>`;
+      }
+    }
+  }
+  h += '<div class="os-grid" style="margin-top:6px;">';
+  if (!cuota) h += `<div class="field" style="grid-column:1/-1;"><label>Concepto *</label><input id="ing_concepto" maxlength="200" autocomplete="off" placeholder="Ej: Venta de remera, alquiler de sala…" value="${xe(f.concepto)}" oninput="IMN.f.concepto = this.value"></div>`;
+  h += `<div class="field"><label>Monto *</label><input id="ing_monto" inputmode="decimal" autocomplete="off" placeholder="0" value="${xe(f.monto)}" oninput="IMN.f.monto = this.value"></div>`;
+  if (!cuota){
+    h += admin
+      ? `<div class="field"><label>Fecha</label><input type="date" id="ing_fecha" value="${xe(f.fecha || hoy)}" max="${hoy}" onchange="IMN.f.fecha = this.value"></div>`
+      : `<div class="field"><label>Fecha</label><div style="padding:9px 0;font-weight:600;">Hoy · ${xe(ingF(hoy))}</div></div>`;
+  }
+  const optCaja = cs.map(c => `<option value="${c.id}" ${c.id === f.caja ? 'selected' : ''}>${xe(caj2Ico(c.tipo) + ' ' + c.nombre + (multi ? ' · ' + c.sede : ''))}</option>`).join('');
+  h += `<div class="field"><label>¿A qué caja entra? *</label><select id="ing_caja" onchange="ingCajaCambio(this.value)">${cs.length ? '' : '<option value="">— no hay cajas —</option>'}${optCaja}</select></div>`;
+  h += `<div class="field"><label>Pagó con *</label><select id="ing_metodo" onchange="IMN.f.metodo = this.value">${IMN_MET.map(m => `<option value="${m[0]}" ${m[0] === f.metodo ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></div>`;
+  if (cuota) h += `<div class="field" style="grid-column:1/-1;"><label>Nota (opcional)</label><input id="ing_nota" maxlength="300" autocomplete="off" placeholder="Ej: falló el cobro online" value="${xe(f.nota)}" oninput="IMN.f.nota = this.value"></div>`;
+  h += '</div>';
+  if (cuota && IMN.info && !IMN.info.cuota_mensual) h += '';
+  h += `<div class="muted" style="font-size:12px;margin-top:8px;">${cuota ? 'Se registra como un pago de cuota: el alumno queda al día y no se le puede cobrar el mismo mes de nuevo.' : 'Suma a la caja elegida y al cierre de caja del día.'}</div>`;
+  const bloq = cuota && (!IMN.alu || IMN.infoCarg || !IMN.info || !IMN.info.plan_id);
+  h += `<div class="x-btns" style="margin-top:12px;"><button type="button" onclick="ingGuardar()" ${(IMN.busy || bloq) ? 'disabled' : ''}>${IMN.busy ? 'Guardando…' : (cuota ? 'Cobrar cuota' : 'Guardar ingreso')}</button><button type="button" class="ghost" onclick="ingCerrar()">Cancelar</button></div>`;
+  return h;
+}
+function ingFilasHtml(rows, conAnular){
+  if (!rows || !rows.length) return '<div class="muted" style="padding:8px 0;">Todavía no hay ingresos cargados.</div>';
+  const fila = r => `<tr style="${r.anulado ? 'opacity:.55;text-decoration:line-through;' : ''}"><td>${xe(ingF(r.fecha))}${r.hora ? ' <span class="muted">' + xe(r.hora) + '</span>' : ''}</td><td>${xe(r.concepto)}${r.alumno ? '<div class="muted" style="font-size:12px;">' + xe(r.alumno) + '</div>' : ''}${r.anulado ? '<div style="font-size:12px;text-decoration:none;">Anulado: ' + xe(r.anulado_motivo || '') + '</div>' : ''}</td><td>${xe(r.caja || '')}</td><td>${xe(IMN_METN[r.metodo] || r.metodo || '')}</td><td style="text-align:right;"><b>${xe(ingM(r.monto))}</b></td><td>${xe(r.por || '')}</td>${conAnular ? `<td>${r.anulado ? '' : `<button type="button" class="ghost" style="padding:4px 10px;" onclick="ingAnularAbrir('${r.id}')">Anular</button>`}</td>` : ''}</tr>${(conAnular && IMN.anular && IMN.anular.id === r.id) ? `<tr><td colspan="7"><div class="row" style="gap:8px;align-items:end;"><div class="field" style="flex:1;min-width:200px;"><label>Motivo de la anulación *</label><input id="ing_motivo" maxlength="300" autocomplete="off" oninput="IMN.anular.motivo = this.value"></div><button type="button" onclick="ingAnularOk()">Confirmar anulación</button><button type="button" class="ghost" onclick="IMN.anular = null; ingTabPintar();">No</button></div></td></tr>` : ''}`;
+  return `<div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Concepto</th><th>Caja</th><th>Método</th><th style="text-align:right;">Monto</th><th>Cargó</th>${conAnular ? '<th></th>' : ''}</tr>${rows.map(fila).join('')}</table></div>`;
+}
+function ingPintar(){
+  const el = document.getElementById('ingBody'); if (!el) return;
+  if (IMN.ok){
+    el.innerHTML = `<h3 style="margin-top:0;">✅ ${xe(IMN.ok.titulo)}</h3><div style="font-size:15px;margin-bottom:4px;">${xe(IMN.ok.linea)}</div><div class="muted" style="font-size:13px;">${xe(IMN.ok.detalle)}</div>
+      <div class="x-btns" style="margin-top:12px;"><button type="button" onclick="ingOtro()">Cargar otro</button><button type="button" class="ghost" onclick="ingCerrar()">Cerrar</button></div>${ingHoyHtml()}`;
+    return;
+  }
+  const cab = '<h3 style="margin-top:0;">💵 Nuevo ingreso</h3>';
+  if (IMN.cargando){ el.innerHTML = cab + '<div class="muted">Cargando…</div>'; return; }
+  if (!IMN.ctx){ el.innerHTML = cab + `<div class="rpx-ban">${xe(IMN.err || 'No se pudo abrir esta pantalla.')}</div><div class="x-btns" style="margin-top:12px;"><button type="button" class="ghost" onclick="ingCerrar()">Cerrar</button></div>`; return; }
+  el.innerHTML = cab + `<div class="muted" style="font-size:13px;margin-bottom:10px;">Cargá plata que entró a una caja y no pasó por el cobro de cuota, o cobrale la cuota a un alumno a mano.</div>
+    ${IMN.err ? `<div class="rpx-ban" style="margin-bottom:10px;">${xe(IMN.err)}</div>` : ''}${ingFormHtml()}${ingHoyHtml()}`;
+  ingPintarLista();
+}
+function ingHoyHtml(){
+  const l = IMN.hoyLista; if (!l || !l.length) return '';
+  const tot = l.filter(r => !r.anulado).reduce((s, r) => s + Number(r.monto || 0), 0);
+  return `<details style="margin-top:14px;"><summary style="cursor:pointer;">Cargados hoy (${l.filter(r => !r.anulado).length}) · ${xe(ingM(tot))}</summary>${ingFilasHtml(l, false)}</details>`;
+}
+async function ingHoyCargar(){
+  try{
+    const h = ingHoy();
+    IMN.hoyLista = await sb('rpc/ingresos_manuales_listar', { method: 'POST', body: JSON.stringify({ p_desde: h, p_hasta: h, p_sucursal_id: null }) }) || [];
+  }catch(e){ IMN.hoyLista = null; }
+  if (IMN.abierto) ingPintar();
+}
+function ingOtro(){
+  const tipo = IMN.f ? IMN.f.tipo : 'otro';
+  IMN.ok = null; IMN.err = ''; IMN.alu = null; IMN.info = null; IMN.q = ''; IMN.res = null;
+  IMN.f = { tipo, concepto: '', monto: '', fecha: '', caja: '', metodo: '', periodo: '', nota: '' };
+  ingCajaDef(true); ingPintar();
+}
+async function ingGuardar(){
+  const f = IMN.f; if (!f || IMN.busy) return;
+  const cuota = f.tipo === 'cuota', monto = ingNumLibre(f.monto);
+  const falta = m => { IMN.err = m; ingPintar(); };
+  if (cuota){
+    if (!IMN.alu) return falta('Elegí al alumno.');
+    if (!IMN.info || !IMN.info.plan_id) return falta('Este alumno no tiene un plan asignado.');
+    if (IMN.info.cuota_mensual && !f.periodo) return falta('Elegí el mes que se cobra.');
+    if (!IMN.info.cuota_mensual && IMN.info.vigente) return falta('Ya tiene cuota vigente: no se cobra de nuevo hasta que venza.');
+  }else if (String(f.concepto || '').trim().length < 2) return falta('Escribí el concepto del ingreso.');
+  if (!(monto > 0)) return falta('Cargá un monto mayor a cero.');
+  if (!f.caja) return falta('Elegí a qué caja entra la plata.');
+  if (!f.metodo) return falta('Elegí con qué pagó.');
+  IMN.busy = true; IMN.err = ''; ingPintar();
+  const caja = ((IMN.ctx && IMN.ctx.cajas) || []).find(c => c.id === f.caja) || {};
+  try{
+    if (cuota){
+      const per = IMN.info.cuota_mensual ? f.periodo : null;
+      await sb('rpc/cobro_manual_cuota', { method: 'POST', body: JSON.stringify({ p_alumno_id: IMN.alu.id, p_monto: monto, p_metodo_pago: f.metodo, p_caja_id: f.caja, p_periodo: per, p_nota: String(f.nota || '').trim() || null }) });
+      IMN.ok = { titulo: 'Cuota cobrada', linea: `${IMN.alu.nombre || 'Alumno'} · ${ingM(monto)}${per ? ' · ' + ingMes(per) : ''}`, detalle: `Entró a ${caja.nombre || 'la caja elegida'} (${IMN_METN[f.metodo] || f.metodo}). El alumno quedó al día.` };
+      try{ cargarCobranzas(); }catch(e){}
+      try{ if (RC && RC.ficha && RC.ficha.alumno_id === IMN.alu.id) rcRefrescar(undefined, IMN.alu.id); }catch(e){}
+    }else{
+      const fecha = (ingEsAdmin() && f.fecha && f.fecha !== ingHoy()) ? f.fecha : null;
+      await sb('rpc/ingreso_manual_crear', { method: 'POST', body: JSON.stringify({ p_caja_id: f.caja, p_concepto: String(f.concepto).trim(), p_monto: monto, p_fecha: fecha, p_alumno_id: IMN.alu ? IMN.alu.id : null, p_metodo_pago: f.metodo }) });
+      IMN.ok = { titulo: 'Ingreso cargado', linea: `${String(f.concepto).trim()} · ${ingM(monto)}`, detalle: `Entró a ${caja.nombre || 'la caja elegida'} (${IMN_METN[f.metodo] || f.metodo})${fecha ? ' con fecha ' + ingF(fecha) : ''}.` };
+    }
+    IMN.busy = false; toast(cuota ? 'Cuota cobrada ✓' : 'Ingreso cargado ✓');
+    ingPintar(); ingHoyCargar();
+    try{ if (IMN.tabAbierta) ingListaCargar(); }catch(e){}
+    try{ if (typeof CAJ2 !== 'undefined' && document.getElementById('cobTabCajas') && document.getElementById('cobTabCajas').style.display !== 'none') caj2Render(); }catch(e){}
+  }catch(e){
+    IMN.busy = false; IMN.err = ingErr(e);
+    const msg = IMN.err;
+    if (cuota && /ya est[aá] cobrado/i.test(String(e && e.message || ''))){ await ingInfoCargar(); IMN.err = msg; }   // se vuelve a leer qué meses están cobrados y se deja el aviso
+    ingPintar();
+  }
+}
+// ---- Pestaña de Finanzas (solo administrador): lista del período, con anulación ----
+async function ingAbrirTab(){
+  IMN.tabAbierta = true; IMN.anular = null;
+  if (!IMN.ctx){ try{ await ingCtxCargar(); }catch(e){ IMN.listaErr = ingErr(e); } }
+  const hoy = ingHoy();
+  if (!IMN.hasta) IMN.hasta = hoy;
+  if (!IMN.desde) IMN.desde = hoy.slice(0, 8) + '01';
+  ingTabPintar(); ingListaCargar();
+}
+async function ingListaCargar(){
+  if (!ingEsAdmin()) return;
+  IMN.listaCarg = true; IMN.listaErr = ''; ingTabPintar();
+  try{
+    IMN.lista = await sb('rpc/ingresos_manuales_listar', { method: 'POST', body: JSON.stringify({ p_desde: IMN.desde || null, p_hasta: IMN.hasta || null, p_sucursal_id: IMN.sede || null }) }) || [];
+  }catch(e){ IMN.lista = null; IMN.listaErr = ingErr(e); }
+  IMN.listaCarg = false; ingTabPintar();
+}
+function ingTabPintar(){
+  const el = document.getElementById('ingTabBody'); if (!el) return;
+  const sedes = (sucMulti() && !sucAdminSede()) ? `<div class="field" style="min-width:150px;"><label>Sede</label><select onchange="IMN.sede = this.value; ingListaCargar();"><option value="">Todas</option>${sucActivas().map(s => `<option value="${s.id}" ${s.id === IMN.sede ? 'selected' : ''}>${xe(s.nombre)}</option>`).join('')}</select></div>` : '';
+  let cuerpo;
+  if (IMN.listaCarg && !IMN.lista) cuerpo = '<div class="muted">Cargando…</div>';
+  else if (IMN.listaErr) cuerpo = `<div class="rpx-ban">${xe(IMN.listaErr)}</div>`;
+  else{
+    const l = IMN.lista || [], tot = l.filter(r => !r.anulado).reduce((s, r) => s + Number(r.monto || 0), 0);
+    cuerpo = `<div class="x-kpis"><div class="x-kpi"><div class="k">Otros ingresos del período</div><div class="v">${xe(ingM(tot))}</div></div><div class="x-kpi"><div class="k">Movimientos</div><div class="v">${l.filter(r => !r.anulado).length}</div></div></div>${ingFilasHtml(l, true)}`;
+  }
+  el.innerHTML = `<div class="card"><div class="row" style="gap:10px;align-items:end;flex-wrap:wrap;">
+      <div class="field" style="min-width:150px;"><label>Desde</label><input type="date" value="${xe(IMN.desde)}" onchange="IMN.desde = this.value; ingListaCargar();"></div>
+      <div class="field" style="min-width:150px;"><label>Hasta</label><input type="date" value="${xe(IMN.hasta)}" onchange="IMN.hasta = this.value; ingListaCargar();"></div>${sedes}
+      <button type="button" onclick="ingAbrir()" style="margin-left:auto;">＋ Nuevo ingreso</button></div>
+    <div class="muted" style="font-size:12px;margin-top:8px;">Acá están los ingresos cargados a mano. Los cobros de cuota hechos a mano se ven en Cobros y en Cajas, como cualquier pago.</div></div>
+    <div class="card" style="padding:12px 14px;">${cuerpo}</div>`;
+}
+function ingAnularAbrir(id){ IMN.anular = { id, motivo: '' }; ingTabPintar(); setTimeout(() => { const i = document.getElementById('ing_motivo'); if (i) i.focus(); }, 50); }
+async function ingAnularOk(){
+  const a = IMN.anular; if (!a) return;
+  if (String(a.motivo || '').trim().length < 3){ toast('Escribí el motivo de la anulación.', true); return; }
+  try{
+    await sb('rpc/ingreso_manual_anular', { method: 'POST', body: JSON.stringify({ p_id: a.id, p_motivo: String(a.motivo).trim() }) });
+    IMN.anular = null; toast('Ingreso anulado ✓'); ingListaCargar();
+    try{ if (document.getElementById('cobTabCajas') && document.getElementById('cobTabCajas').style.display !== 'none') caj2Render(); }catch(e){}
+  }catch(e){ toast(ingErr(e), true); }
+}
+
 // ===== (v267) Cargar orden rápida (desde el turno, con buscador) y aviso de órdenes por renovar =====
 // Recepción carga órdenes casi todos los días: acá hay un popup propio que se abre desde el turno, desde un botón fijo (Agenda y Recepción)
 // o desde el aviso de órdenes por renovar. Reusa el formulario y el guardado de la ficha (osFormHtml / osGuardar).
@@ -21793,17 +22080,21 @@ function cobCambiarTab(tab){
   const esInforme = tab === 'informe';
   try{ osFinTabSync(); }catch(e){}
   const esOs = tab === 'os' && osFinOk();
-  document.getElementById('cobTabCobros').style.display = (esGastos || esCajas || esInforme || esOs) ? 'none' : '';
+  const esIng = tab === 'ingresos' && ingPuede() && ingEsAdmin();   // (v286)
+  IMN.tabAbierta = esIng;
+  { const ti2 = document.getElementById('cobTabIngresos'); if (ti2) ti2.style.display = esIng ? '' : 'none'; const bi2 = document.getElementById('cobTabBtnIng'); if (bi2) bi2.classList.toggle('active', esIng); }
+  document.getElementById('cobTabCobros').style.display = (esGastos || esCajas || esInforme || esOs || esIng) ? 'none' : '';
   document.getElementById('cobTabGastos').style.display = esGastos ? '' : 'none';
   document.getElementById('cobTabCajas').style.display = esCajas ? '' : 'none';
   const ti = document.getElementById('cobTabInforme'); if (ti) ti.style.display = esInforme ? '' : 'none';
   const tos = document.getElementById('cobTabOs'); if (tos) tos.style.display = esOs ? '' : 'none';
-  document.getElementById('cobTabBtnCobros').classList.toggle('active', !esGastos && !esCajas && !esInforme && !esOs);
+  document.getElementById('cobTabBtnCobros').classList.toggle('active', !esGastos && !esCajas && !esInforme && !esOs && !esIng);
   document.getElementById('cobTabBtnGastos').classList.toggle('active', esGastos);
   document.getElementById('cobTabBtnCajas').classList.toggle('active', esCajas);
   const bi = document.getElementById('cobTabBtnInforme'); if (bi) bi.classList.toggle('active', esInforme);
   const bo = document.getElementById('cobTabBtnOs'); if (bo) bo.classList.toggle('active', esOs);
   if (esOs) osFinAbrir();
+  if (esIng) ingAbrirTab();
   if (esCajas) cajasAbrirTab();
   if (esInforme) infAbrirTab();
   if (esGastos){
