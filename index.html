@@ -4083,6 +4083,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             </div>
             <div id="listaCobranzas" class="muted">Cargando...</div>
           </div>
+          <div id="cobAnuBox" style="display:none;"></div>   <!-- (v289) cobros anulados, solo administrador -->
         </div>
 
         <div id="cobTabIngresos" style="display:none;"><div id="ingTabBody"></div></div>   <!-- (v286) ingresos manuales -->
@@ -4821,6 +4822,13 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalAnularCobro" onclick="if(event.target===this)anuCerrar()">
+  <div class="modal-box" style="max-width:480px;width:min(480px,100%);text-align:left;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="anuCerrar()">✕</button></div>
+    <div id="anuBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalAltaRapida" onclick="if(event.target===this)altaCerrar()">
   <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
     <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="altaCerrar()">✕</button></div>
@@ -5484,6 +5492,7 @@ function modAplicarMenu(){
   try{ cjEntrada(); }catch(e){}   // (v184) cierre de caja
   try{ osqBotonesSync(); }catch(e){}   // (v267) botón 🏥 Cargar orden
   try{ ingBotonSync(); }catch(e){}   // (v286) botón 💵 Nuevo ingreso
+  try{ anuBoxSync(); }catch(e){}   // (v289) lista de cobros anulados
   try{ panelMenu(); }catch(e){}   // (v202) Panel Deportistas
   try{ document.body.classList.toggle('sin-wellness', !wellOn()); }catch(e){}   // (v149)
   const roles = new Set([...(typeof MENU_SOLO_ADMIN !== 'undefined' ? MENU_SOLO_ADMIN : []), ...(typeof BNAV_SOLO_ADMIN !== 'undefined' ? BNAV_SOLO_ADMIN : []), 'menuRecepcion', 'ttRecepcion']);
@@ -6407,7 +6416,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 288;
+const APP_VERSION = 289;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9362,6 +9371,7 @@ function rcRender(msg){
   }
   h += rcProxHtml(f);   // (v278) botón plegado
   try{ h += rcOsBloque(f, tHoy); }catch(e){}   // (v253) 🏥 coseguro y estampillado
+  try{ h += anuRcBloque(f); }catch(e){}   // (v289) cobros anteriores y anular
   if (bloqueado) h += rcCmBloque(f);   // (v228) con la cuota vencida solo se puede cobrar
   h += rcClasesHtml(f, bloqueado);   // (v278) al final y plegado
   if (msg) h += `<div class="rc-msg ok">${escaparHtml(msg)}${RC.ultimo ? ` <button class="${btnMini}" style="display:block; margin-top:8px;" onclick="rcDeshacerUltimo()">↩ Deshacer</button>` : ''}</div>`;
@@ -19618,6 +19628,7 @@ async function rcCmCobroAbrir(id){
         <div class="field"><label>Forma de pago</label><select id="cobrarMetodo${id}" onchange="previewMontoCobro('${id}')"><option value="transferencia">Transferencia</option><option value="efectivo">Efectivo (con descuento)</option><option value="mercado_pago">Mercado Pago (transferencia a MP)</option>${(typeof caj2On === 'function' && caj2On()) ? '<option value="tarjeta_credito">Tarjeta de crédito</option><option value="tarjeta_debito">Tarjeta de débito</option>' : ''}</select></div>
         ${promosCobroCampo(id)}
         ${cmCobroCampos(id)}
+        <div class="field" id="cobrarCajaWrap${id}" style="display:none;"><label id="cobrarCajaLbl${id}">Cuenta</label><select id="cobrarCaja${id}"></select></div>   <!-- (v289) -->
         <div class="field"><label>Monto a pagar</label><input disabled id="cobrarMonto${id}"></div>
       </div>
       <div class="x-btns" style="margin-top:8px;"><button onclick="rcCmCobroConfirmar('${id}')">Confirmar cobro</button><button class="ghost" onclick="rcCmCobroAbrir('${id}')">Cerrar</button></div></div>`;
@@ -19631,16 +19642,24 @@ async function rcCmCobroConfirmar(id){
   const c = CM.cob[id] || {}, m = document.getElementById('cobrarMetodo' + id);
   if (!m || !c.r || c.r.error){ toast(c.r && c.r.error === 'sin_turnos' ? 'Primero cargá los turnos fijos del socio.' : 'Revisá el detalle del cobro antes de confirmar.', true); return; }
   if (CM.busy) return;
+  if (cmAdelantado(id)){ toast(cmMesNombre(cmMesIni(0)) + ' ya está cobrado. Para cobrar el mes que viene, elegilo en “Período a cobrar”.', true); return; }   // (v289)
+  const wC = document.getElementById('cobrarCajaWrap' + id), sC = document.getElementById('cobrarCaja' + id);
+  const cajaElegida = (wC && wC.style.display !== 'none' && sC && sC.value) ? sC.value : null, cajaTxt = cajaElegida ? String(sC.options[sC.selectedIndex].text).replace(/ · sugerida$/, '').replace(/^\S+\s/, '') : '';
   const metodo = m.value, ids = Array.from(promosSync(id, metodo).st.sel).filter(x => { const p = PROMOS_CACHE.find(q => q.id === x); return !p || (p.meses || 1) <= 1; });
-  if (!confirm(`¿Registrar el cobro de ${formatearMonto(Number(c.r.total) || 0)} (${String(m.options[m.selectedIndex].text).replace(/ \(.*$/, '')})?`)) return;
+  if (!confirm(`¿Registrar el cobro de ${formatearMonto(Number(c.r.total) || 0)} (${String(m.options[m.selectedIndex].text).replace(/ \(.*$/, '')})${cajaTxt ? ' en ' + cajaTxt : ''}?`)) return;
   CM.busy = true;
   try{
     const r = await sb('rpc/cm_cobrar', { method: 'POST', body: JSON.stringify({ p_alumno_id: id, p_periodo: c.per || null, p_metodo_pago: metodo, p_promos: ids, p_fecha_prueba: c.prueba || null }) });
     CM.busy = false;
     const pago = Array.isArray(r) ? r[0] : r;
     delete CM.cob[id]; delete PROMO_SEL[id];
+    if (cajaElegida && pago && pago.id && pago.caja_id !== cajaElegida){   // (v289) mover el cobro a la cuenta elegida
+      try{ await sb('rpc/pago_asignar_caja', { method: 'POST', body: JSON.stringify({ p_pago_id: pago.id, p_caja_id: cajaElegida }) }); pago.caja_id = cajaElegida; }
+      catch(e){ toast('El cobro se registró, pero no se pudo asignar la cuenta elegida: ' + extraerMensajeError(e), true); }
+    }
     toast('Cobro registrado ✓');
     await rcRefrescar('Cobro registrado ✓ ' + formatearMonto(Number(pago && pago.monto != null ? pago.monto : c.r.total) || 0), id);
+    try{ cobComprobanteOfrecer(id, pago, (RC.ficha && RC.ficha.nombre) || '', (RC.ficha && RC.ficha.plan_nombre) || (COBRANZAS_CACHE[id] && COBRANZAS_CACHE[id].plan_nombre) || 'Plan'); }catch(e){}   // (v289) comprobante
   }catch(e){ CM.busy = false; toast('No se pudo registrar el cobro: ' + extraerMensajeError(e), true); }
 }
 
@@ -24134,10 +24153,11 @@ function cobComprobanteTel(alumnoId){
   const a = (typeof ALUMNOS_CACHE !== 'undefined' && ALUMNOS_CACHE || []).find(x => x.id === alumnoId) || {};
   return a.telefono || ((typeof FICHA_ALU !== 'undefined' && FICHA_ALU && FICHA_ALU.a && FICHA_ALU.a.id === alumnoId) ? FICHA_ALU.a.telefono : null) || null;
 }
-function cobComprobanteOfrecer(alumnoId, pago, alumnoNombre, planNombre){
+async function cobComprobanteTelBuscar(alumnoId){ try{ const r = await sb(`alumnos?select=telefono&id=eq.${alumnoId}`); return (r && r[0] && r[0].telefono) || null; }catch(e){ return null; } }
+async function cobComprobanteOfrecer(alumnoId, pago, alumnoNombre, planNombre){
   const body = document.getElementById('cobCompBody'); if (!body || !pago) return;
   COBCOMP = { alumnoId, pago, nombre: alumnoNombre, plan: planNombre };
-  const tel = cobComprobanteTel(alumnoId), primero = String(alumnoNombre || '').trim().split(/\s+/)[0] || 'el alumno';
+  const tel = cobComprobanteTel(alumnoId) || await cobComprobanteTelBuscar(alumnoId), primero = String(alumnoNombre || '').trim().split(/\s+/)[0] || 'el alumno';
   body.innerHTML = `<h3 style="margin:0 0 4px;">✅ Pago registrado</h3>
     <div class="muted" style="margin-bottom:12px;">${xe(alumnoNombre || '')} · ${xe(formatearMonto(pago.monto))} · cubre hasta el ${xe(formatearFechaCorta(pago.vigencia_hasta))}</div>
     <div style="font-weight:600;margin-bottom:10px;">¿Le enviás el comprobante a ${xe(primero)}?</div>
@@ -24160,6 +24180,129 @@ async function cobComprobantePdf(){
   const c = COBCOMP; if (!c) return;
   await descargarReciboPago(c.pago, c.nombre, c.plan);
 }
+// ===== (v289) Anular un cobro de cuota o plan: se borra el pago y queda el registro de quién, cuándo y por qué =====
+const ANU = { sel: null, busy: false, lista: null, listaCarg: false, listaErr: '', desde: '', hasta: '', sede: '', rc: {} };
+const ANU_MET = { efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', tarjeta_credito: 'Tarjeta de crédito', tarjeta_debito: 'Tarjeta de débito' };
+function anuPuede(){ return !!(PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion')); }
+function anuErr(e){ const m = String(extraerMensajeError(e) || ''); return /pago_anular|alumno_pagos_recientes|pagos_anulados_listar|PGRST202|42883|Could not find the function/i.test(m) ? 'Falta correr el SQL v289 en Supabase.' : m; }
+function anuM(n){ return formatearMonto(Number(n) || 0); }
+function anuBloqueo(p){
+  if (p.mp) return 'Vino de Mercado Pago online: no se anula desde acá.';
+  if (p.cv) return 'Es una cuota variable: no se anula desde acá.';
+  if (p.cerrado) return 'Ese día ya tiene el cierre de caja hecho: anulá primero el cierre.';
+  return '';
+}
+function anuAbrir(p, alumnoNombre, alumnoId, origen){
+  const body = document.getElementById('anuBody'); if (!body || !p || !p.id) return;
+  ANU.sel = { p, alumnoNombre: alumnoNombre || '', alumnoId, origen: origen || 'rc' }; ANU.busy = false;
+  const filas = [['Alumno', alumnoNombre], ['Fecha del cobro', (p.fecha ? formatearFechaCorta(String(p.fecha).slice(0, 10)) : '') + (p.hora ? ' · ' + p.hora : '')], ['Monto', anuM(p.monto)],
+    ['Medio de pago', ANU_MET[p.metodo] || p.metodo || ''], ['Caja', p.caja || ''], ['Cubría hasta', p.vigencia_hasta ? formatearFechaCorta(String(p.vigencia_hasta).slice(0, 10)) : ''], ['Recibo N°', p.recibo ? String(p.recibo).padStart(6, '0') : '']].filter(r => r[1]);
+  body.innerHTML = `<h3 style="margin:0 0 6px;">🗑️ Anular cobro</h3>
+    <div class="x-dl" style="margin-bottom:10px;">${filas.map(r => `<div><div class="k">${xe(r[0])}</div><div class="v">${xe(r[1])}</div></div>`).join('')}</div>
+    <div class="rc-msg warn" style="margin-bottom:10px;">Se borra este cobro: el alumno vuelve a quedar sin ese período cobrado y la plata sale de la caja y del cierre. Queda guardado quién lo anuló, cuándo y el motivo.</div>
+    <div class="field"><label>Motivo (obligatorio)</label><input id="anuMotivo" maxlength="300" placeholder="Ej: cobré el monto equivocado" onkeydown="if(event.key==='Enter')anuConfirmar()"></div>
+    <div class="x-btns" style="margin-top:12px;"><button type="button" id="anuBtn" style="background:var(--danger-text,#c0392b);" onclick="anuConfirmar()">Anular cobro</button><button type="button" class="ghost" onclick="anuCerrar()">Cancelar</button></div>`;
+  document.getElementById('modalAnularCobro').classList.add('show');
+  setTimeout(() => { const i = document.getElementById('anuMotivo'); if (i) i.focus(); }, 60);
+}
+function anuCerrar(){ const m = document.getElementById('modalAnularCobro'); if (m) m.classList.remove('show'); ANU.sel = null; }
+async function anuConfirmar(){
+  const s = ANU.sel; if (!s || ANU.busy) return;
+  const motivo = String((document.getElementById('anuMotivo') || {}).value || '').trim();
+  if (motivo.length < 3){ toast('Escribí el motivo de la anulación.', true); return; }
+  ANU.busy = true; const b = document.getElementById('anuBtn'); if (b){ b.disabled = true; b.textContent = 'Anulando…'; }
+  try{
+    await sb('rpc/pago_anular', { method: 'POST', body: JSON.stringify({ p_pago_id: s.p.id, p_motivo: motivo }) });
+  }catch(e){
+    ANU.busy = false; if (b){ b.disabled = false; b.textContent = 'Anular cobro'; }
+    toast(anuErr(e), true); return;
+  }
+  ANU.busy = false; anuCerrar(); toast('Cobro anulado ✓');
+  const aid = s.alumnoId;
+  try{ if (aid){ delete VIGENTES_POR_ALUMNO[aid]; delete COBRANZAS_CACHE[aid]; delete ANU.rc[aid]; } }catch(e){}
+  try{ cargarCobranzas(); }catch(e){}
+  try{ cargarListaAlumnos(); }catch(e){}
+  try{ if (s.origen === 'ficha' && FICHA_ALU && FICHA_ALU.a) xFichaPagos(FICHA_ALU.a, FICHA_TOK); }catch(e){}
+  try{ if (s.origen === 'rc') await rcRefrescar('Cobro anulado ✓', aid); }catch(e){}
+  try{ if (document.getElementById('cobTabCajas') && document.getElementById('cobTabCajas').style.display !== 'none') caj2Render(); }catch(e){}
+  try{ if (ANU.lista) anuListaCargar(); }catch(e){}
+}
+// Admin, ficha del alumno → Pagos: el botón 🗑️ de cada fila
+function anuAbrirFicha(i){
+  const p = (FICHA_PAGOS || [])[i], a = FICHA_ALU && FICHA_ALU.a; if (!p || !a) return;
+  const f = String(p.creado_en || '');
+  anuAbrir({ id: p.id, fecha: f.slice(0, 10), hora: '', monto: p.monto, metodo: p.metodo_pago, caja: '', vigencia_hasta: p.vigencia_hasta, recibo: p.numero_recibo, mp: !!p.mp_payment_id }, a.nombre, a.id, 'ficha');
+}
+function anuFilaAnulado(r){
+  return `<div class="x-item" style="display:block;"><div style="font-weight:700;">${xe(r.alumno || '')} · ${xe(anuM(r.monto))} <span class="x-sub">· ${xe(ANU_MET[r.metodo] || r.metodo || '')}${r.vigencia_hasta ? ' · cubría hasta ' + xe(formatearFechaCorta(String(r.vigencia_hasta).slice(0, 10))) : ''}${r.recibo ? ' · recibo ' + xe(String(r.recibo).padStart(6, '0')) : ''}</span></div>
+    <div class="x-sub">Anulado el ${xe(r.cuando || '')} por <b>${xe(r.por || 'sin nombre')}</b>${r.rol ? ' (' + xe(r.rol) + ')' : ''}${r.caja ? ' · caja ' + xe(r.caja) : ''}</div>
+    <div class="x-sub">Motivo: ${xe(r.motivo || '')}</div></div>`;
+}
+async function anuAnuladosAlumnoHtml(alumnoId){
+  try{
+    const l = await sb('rpc/pagos_anulados_listar', { method: 'POST', body: JSON.stringify({ p_alumno_id: alumnoId }) });
+    if (!l || !l.length) return '';
+    return `<div class="x-sec" style="margin-top:14px;">🗑️ Cobros anulados de este alumno</div>${l.map(anuFilaAnulado).join('')}`;
+  }catch(e){ return ''; }
+}
+// Recepción: bloque plegado "Cobros anteriores" en la ficha del socio
+function anuRcBloque(f){
+  if (!anuPuede() || !f || !f.alumno_id) return '';
+  return `<div style="margin-top:10px;"><button class="secondary rc-wide" onclick="anuRcToggle('${f.alumno_id}')">🧾 Cobros anteriores (anular uno)</button><div id="anuRc${f.alumno_id}"></div></div>`;
+}
+async function anuRcToggle(id){
+  const host = document.getElementById('anuRc' + id); if (!host) return;
+  if (host.dataset.open === '1'){ host.dataset.open = ''; host.innerHTML = ''; return; }
+  host.dataset.open = '1'; host.innerHTML = '<div class="muted" style="padding:8px 0;">Cargando los cobros…</div>';
+  try{
+    const l = await sb('rpc/alumno_pagos_recientes', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) }) || [];
+    ANU.rc[id] = l;
+    const nombre = (RC.ficha && RC.ficha.nombre) || '';
+    const filas = l.map((p, i) => { const bl = anuBloqueo(p);
+      return `<tr><td><b>${xe(formatearFechaCorta(String(p.fecha || '').slice(0, 10)))}</b> <span class="x-sub">${xe(p.hora || '')}</span></td><td>${xe(anuM(p.monto))}</td><td>${xe(ANU_MET[p.metodo] || p.metodo || '')}${p.caja ? '<div class="x-sub">' + xe(p.caja) + '</div>' : ''}</td><td>${p.vigencia_hasta ? xe(formatearFechaCorta(String(p.vigencia_hasta).slice(0, 10))) : ''}</td><td>${bl ? `<span class="x-sub" title="${xe(bl)}">🔒</span>` : `<button class="ghost rc-mini" title="Anular este cobro" onclick="anuRcAbrir('${id}', ${i})">🗑️ Anular</button>`}</td></tr>`; }).join('');
+    const ya = await anuAnuladosAlumnoHtml(id);
+    host.innerHTML = `<div class="cuo-vig" style="margin-top:8px;">${l.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubría hasta</th><th></th></tr></thead><tbody>${filas}</tbody></table></div><div class="x-sub" style="margin-top:6px;">Los cobros con 🔒 no se anulan desde acá (Mercado Pago online, cuota variable o día con el cierre de caja hecho).</div>` : '<div class="muted">Todavía no tiene cobros.</div>'}${ya}</div>`;
+  }catch(e){ host.dataset.open = ''; host.innerHTML = `<div class="rc-msg bad">${xe(anuErr(e))}</div>`; }
+}
+function anuRcAbrir(id, i){ const p = (ANU.rc[id] || [])[i]; if (!p) return; anuAbrir(p, (RC.ficha && RC.ficha.nombre) || '', id, 'rc'); }
+// Administrador: lista de todos los cobros anulados del período (Finanzas → Cobros)
+function anuBoxSync(){
+  const ab = document.getElementById('cobAnuBox'); if (!ab) return;
+  const on = !!(PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin');
+  ab.style.display = on ? '' : 'none';
+  if (on && !ab.dataset.init){ ab.dataset.init = '1'; anuBoxPintar(); }
+}
+function anuBoxPintar(){
+  const ab = document.getElementById('cobAnuBox'); if (!ab) return;
+  const abierto = ab.dataset.abierto === '1';
+  ab.innerHTML = `<div class="card" style="padding:12px 14px;"><button type="button" class="ghost" onclick="anuBoxToggle()">${abierto ? '▾' : '▸'} 🗑️ Cobros anulados</button>${abierto ? '<div id="anuListaBody" style="margin-top:10px;"></div>' : ''}</div>`;
+  if (abierto) anuListaPintar();
+}
+function anuBoxToggle(){
+  const ab = document.getElementById('cobAnuBox'); if (!ab) return;
+  ab.dataset.abierto = ab.dataset.abierto === '1' ? '' : '1';
+  if (ab.dataset.abierto === '1'){
+    const hoy = fechaLocalISO(); if (!ANU.hasta) ANU.hasta = hoy; if (!ANU.desde) ANU.desde = hoy.slice(0, 8) + '01';
+    anuBoxPintar(); anuListaCargar();
+  } else anuBoxPintar();
+}
+async function anuListaCargar(){
+  ANU.listaCarg = true; ANU.listaErr = ''; anuListaPintar();
+  try{ ANU.lista = await sb('rpc/pagos_anulados_listar', { method: 'POST', body: JSON.stringify({ p_desde: ANU.desde || null, p_hasta: ANU.hasta || null, p_sucursal_id: ANU.sede || null }) }) || []; }
+  catch(e){ ANU.lista = null; ANU.listaErr = anuErr(e); }
+  ANU.listaCarg = false; anuListaPintar();
+}
+function anuListaPintar(){
+  const el = document.getElementById('anuListaBody'); if (!el) return;
+  const sedes = (typeof sucMulti === 'function' && sucMulti() && !sucAdminSede()) ? `<div class="field" style="min-width:150px;"><label>Sede</label><select onchange="ANU.sede = this.value; anuListaCargar();"><option value="">Todas</option>${sucActivas().map(s => `<option value="${s.id}" ${s.id === ANU.sede ? 'selected' : ''}>${xe(s.nombre)}</option>`).join('')}</select></div>` : '';
+  let cuerpo;
+  if (ANU.listaCarg && !ANU.lista) cuerpo = '<div class="muted">Cargando…</div>';
+  else if (ANU.listaErr) cuerpo = `<div class="rpx-ban">${xe(ANU.listaErr)}</div>`;
+  else{ const l = ANU.lista || [], tot = l.reduce((s, r) => s + Number(r.monto || 0), 0);
+    cuerpo = l.length ? `<div class="x-kpis"><div class="x-kpi"><div class="k">Cobros anulados</div><div class="v">${l.length}</div></div><div class="x-kpi"><div class="k">Monto anulado</div><div class="v">${xe(anuM(tot))}</div></div></div>${l.map(anuFilaAnulado).join('')}` : '<div class="muted">No hay cobros anulados en este período.</div>'; }
+  el.innerHTML = `<div class="row" style="gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:8px;"><div class="field" style="min-width:150px;"><label>Desde</label><input type="date" value="${xe(ANU.desde)}" onchange="ANU.desde = this.value; anuListaCargar();"></div><div class="field" style="min-width:150px;"><label>Hasta</label><input type="date" value="${xe(ANU.hasta)}" onchange="ANU.hasta = this.value; anuListaCargar();"></div>${sedes}</div>${cuerpo}`;
+}
+
 function mostrarExitoCobro(alumnoId, pago, alumnoNombre, planNombre){
   const cont = document.getElementById(`cobrarForm${alumnoId}`);
   if (!cont || !pago) return;
@@ -24852,9 +24995,10 @@ async function xFichaPagos(a, tok){
     const b = body(); if (!b) return;
     FICHA_PAGOS = pagos;
     const met = { mercado_pago:'💳 Mercado Pago', transferencia:'🏦 Transferencia', efectivo:'💵 Efectivo', tarjeta_credito:'💳 Tarjeta de crédito', tarjeta_debito:'💳 Tarjeta de débito' };
-    b.innerHTML = (pagos.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubre</th><th></th></tr></thead><tbody>${pagos.map((p, i) => `<tr><td><b>${xe(formatearFechaCorta((p.creado_en || '').slice(0, 10)))}</b></td><td>${xe(formatearMonto(p.monto))}</td><td>${xe(met[p.metodo_pago] || p.metodo_pago)}</td><td>${xe(formatearFechaCorta(p.vigencia_desde))} → ${xe(formatearFechaCorta(p.vigencia_hasta))}</td><td><button class="ghost" title="Descargar comprobante" onclick="fichaRecibo(${i})">🧾</button> <button class="ghost" title="Mandar por WhatsApp" onclick="fichaReciboWa(${i})">💬</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Todavía no hay pagos registrados.</div>')
+    b.innerHTML = (pagos.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubre</th><th></th></tr></thead><tbody>${pagos.map((p, i) => `<tr><td><b>${xe(formatearFechaCorta((p.creado_en || '').slice(0, 10)))}</b></td><td>${xe(formatearMonto(p.monto))}</td><td>${xe(met[p.metodo_pago] || p.metodo_pago)}</td><td>${xe(formatearFechaCorta(p.vigencia_desde))} → ${xe(formatearFechaCorta(p.vigencia_hasta))}</td><td><button class="ghost" title="Descargar comprobante" onclick="fichaRecibo(${i})">🧾</button> <button class="ghost" title="Mandar por WhatsApp" onclick="fichaReciboWa(${i})">💬</button>${(anuPuede() && !p.mp_payment_id) ? ` <button class="ghost" title="Anular este cobro" onclick="anuAbrirFicha(${i})">🗑️</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Todavía no hay pagos registrados.</div>')
       + `<div class="x-btns">${(VIGENTES_POR_ALUMNO[a.id] && VIGENTES_POR_ALUMNO[a.id].plan_id) ? '<button onclick="fichaCobrar()">💰 Cobrar</button>' : ''}${(pagos.length && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' && CUO.ok !== false) ? '<button class="ghost" onclick="cuoAjusteAbrir()">✏️ Corregir vencimiento</button>' : ''}</div><div id="cuoAjuste"></div>`
-      + (pagos.length && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' ? await cuoAjustesHtml(a.id) : '');
+      + (pagos.length && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' ? await cuoAjustesHtml(a.id) : '')
+      + (anuPuede() ? await anuAnuladosAlumnoHtml(a.id) : '');   // (v289)
     if (CUO.auto){ CUO.auto = false; if (pagos.length) cuoAjusteAbrir(); }
   }catch(e){ const b = body(); if (b) b.innerHTML = '<div class="muted">Error: ' + xe(e.message) + '</div>'; }
 }
