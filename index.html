@@ -6400,7 +6400,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 286;
+const APP_VERSION = 287;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19270,6 +19270,11 @@ async function cmYaEntrenaba(id, val){
     previewMontoCobro(id);
   }catch(e){ toast(osSinSql(e) ? 'Falta instalar una actualización de la base (v284). Avisale al administrador.' : 'No se pudo cambiar la marca: ' + extraerMensajeError(e), true); }
 }
+// (v287) "Automático" saltó al mes que viene porque el mes actual ya está cobrado: se avisa y no se cobra sin elegirlo a propósito
+function cmAdelantado(id){
+  const c = CM.cob[id], r = c && c.r;
+  return !!(r && !r.error && !c.per && String(r.periodo || '').slice(0, 7) > cmMesIni(0).slice(0, 7));
+}
 function cmCobroPintar(id){
   const c = CM.cob[id], r = c && c.r, mon = document.getElementById('cobrarMonto' + id), box = document.getElementById('cmCobDesg' + id), pw = document.getElementById('cmCobPruebaW' + id);
   if (!mon || !box) return;
@@ -19286,6 +19291,7 @@ function cmCobroPintar(id){
   mon.value = m(r.total);
   if (r.tipo === 'proporcional'){ const pi = document.getElementById('cmCobPrueba' + id); if (pi && !pi.value) pi.value = r.fecha_prueba; }
   const f = [];
+  if (cmAdelantado(id)) f.push(`<div class="cm-adelanto" style="color:var(--danger-text);font-weight:600;margin-bottom:6px;">⚠️ ${xe(cmMesNombre(cmMesIni(0)))} ya está cobrado. Esto sería la cuota de ${xe(cmMesNombre(r.periodo))} por adelantado.<div class="x-sub" style="font-weight:400;">Si querés cobrarla, elegí “El mes que viene” en Período a cobrar. Si no, no hace falta cobrar nada.</div></div>`);
   f.push(`<div><b>Cuota de ${xe(cmMesNombre(r.periodo))}</b> · del ${xe(formatearFechaCorta(r.desde))} al ${xe(formatearFechaCorta(r.hasta))}</div>`);
   if (r.tipo === 'proporcional'){
     f.push(`<div class="x-sub">Plan del mes: ${m(r.precio_mes)} → proporcional: <b>${r.clases} clase${r.clases === 1 ? '' : 's'}</b> × ${m(r.precio_clase)} desde la prueba del ${xe(formatearFechaCorta(r.fecha_prueba))} (la clase de prueba no se cobra)</div>`);
@@ -23969,15 +23975,30 @@ function previewMontoCobro(alumnoId){
 }
 // ----- (v185/v285) Elegir a qué caja entra el cobro: efectivo, banco, tarjeta o la que hayas creado. Aparece si la sede del alumno tiene 2+ cajas activas -----
 function cobrarCajaTipo(m){ return m === 'efectivo' ? 'efectivo' : m === 'mercado_pago' ? 'mercado_pago' : (m === 'tarjeta_credito' || m === 'tarjeta_debito') ? m : 'banco'; }
+// (v287) Cajas que se pueden elegir al cobrar: el administrador las lee de la tabla; Recepción, de ingreso_manual_contexto (solo las de su sede)
+let COBCAJ = { lista: null, cargando: false, fallo: false };
+function cobCajasLista(id){
+  if (caj2On()) return caj2Todas().filter(c => c.activa);
+  if (PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin') return null;
+  if (COBCAJ.lista) return COBCAJ.lista;
+  if (!COBCAJ.cargando && !COBCAJ.fallo){
+    COBCAJ.cargando = true;
+    sb('rpc/ingreso_manual_contexto', { method: 'POST', body: JSON.stringify({}) })
+      .then(r => { COBCAJ.lista = ((r && r.cajas) || []).map((c, i) => Object.assign({}, c, { activa: true, orden: i })); })
+      .catch(() => { COBCAJ.fallo = true; })
+      .then(() => { COBCAJ.cargando = false; if (COBCAJ.lista){ try{ cobrarCajaPintar(id); }catch(e){} } });
+  }
+  return null;
+}
 function cobrarCajaPintar(id){
   const w = document.getElementById('cobrarCajaWrap' + id), s = document.getElementById('cobrarCaja' + id), m = document.getElementById('cobrarMetodo' + id);
   if (!w || !s || !m) return;
-  if (!caj2On()){ w.style.display = 'none'; return; }
+  const act = cobCajasLista(id);   // (v287)
+  if (!act || !act.length){ w.style.display = 'none'; return; }
   const tipo = cobrarCajaTipo(m.value);
   const al = ALUMNOS_CACHE.find(a => a.id === id) || (typeof ALUMNOS_LISTA_CACHE !== 'undefined' && ALUMNOS_LISTA_CACHE.find(a => a.id === id)) || {};
-  const act = caj2Todas().filter(c => c.activa);
   let sede = al.sucursal_id;
-  if (!sede || !act.some(c => c.sucursal_id === sede)) sede = sucPrincipal() && sucPrincipal().id;
+  if (!sede || !act.some(c => c.sucursal_id === sede)) sede = (sucPrincipal() && act.some(c => c.sucursal_id === sucPrincipal().id)) ? sucPrincipal().id : act[0].sucursal_id;
   // (v285) se puede elegir CUALQUIER caja activa de la sede; la sugerida (la del tipo del método, base primero) va arriba y viene marcada
   const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
   if (op.length < 2){ w.style.display = 'none'; s.innerHTML = ''; return; }   // una sola caja: el cobro va solo a esa
@@ -23994,6 +24015,7 @@ async function confirmarCobro(alumnoId){
   const usaCm = cmCobroAplica() && !!document.getElementById('cmCobDesg' + alumnoId);   // (v225)
   const cmc = usaCm ? (CM.cob[alumnoId] || {}) : null;
   if (usaCm && (!cmc.r || cmc.r.error)){ toast(cmc && cmc.r && cmc.r.error === 'sin_turnos' ? 'Primero cargá los turnos fijos del alumno.' : 'Revisá el detalle del cobro antes de confirmar.', true); return; }
+  if (usaCm && cmAdelantado(alumnoId)){ toast(cmMesNombre(cmMesIni(0)) + ' ya está cobrado. Para cobrar el mes que viene, elegilo en “Período a cobrar”.', true); return; }   // (v287)
   const usaPromos = PROMOS_OK === true;   // (v223)
   const promosIds = usaPromos ? Array.from(promosSync(alumnoId, metodo).st.sel).filter(x => !usaCm || (PROMOS_CACHE.find(p => p.id === x) || {}).meses <= 1 || !(PROMOS_CACHE.find(p => p.id === x) || {}).meses) : [];
   const formaPagoId = usaPromos ? null : (document.getElementById(`cobrarMeses${alumnoId}`).value || null);
