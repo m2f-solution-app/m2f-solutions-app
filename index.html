@@ -6416,7 +6416,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 289;
+const APP_VERSION = 290;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -18992,6 +18992,7 @@ async function cmGimEntrar(){
   try{
     sb('cm_creditos?select=id&limit=1').then(() => { CM.cred = true; cmGimPintar(); }).catch(() => { CM.cred = false; });   // (v226) ¿ya está el SQL de saldo?
     sb('cm_config?select=aviso_venc_activo&limit=1').then(() => { CM.aviso = true; cmGimPintar(); }).catch(() => { CM.aviso = false; });   // (v262) ¿ya está el SQL del aviso de vencimiento?
+    sb('cm_config?select=liberar_dia&limit=1').then(() => { CM.lib = true; cmGimPintar(); }).catch(() => { CM.lib = false; });   // (v290) ¿ya está el SQL de liberar lugares?
     const [c, f] = await Promise.all([
       sb(`cm_config?select=*&gimnasio_id=eq.${gid}`),
       sb(`cm_feriados?select=fecha,nombre,abre,origen&fecha=gte.${cmHoy()}&order=fecha.asc&limit=200`)
@@ -19020,15 +19021,16 @@ function cmAvisoProximo(dia, fer, hoyISO){
   }
   return null;
 }
-function cmAvisoTexto(tpl, nombre, mes, limiteISO, recargo){
+function cmAvisoTexto(tpl, nombre, mes, limiteISO, recargo, liberar){
   const r = String(+recargo).replace(/\.0+$/, '');
-  return String(tpl || CM_AV_DEF).replace(/\{nombre\}/g, nombre).replace(/\{mes\}/g, mes).replace(/\{limite\}/g, limiteISO.slice(8, 10) + '/' + limiteISO.slice(5, 7)).replace(/\{recargo\}/g, r);
+  const lib = liberar ? String(liberar).padStart(2, '0') + '/' + limiteISO.slice(5, 7) : '';   // (v290)
+  return String(tpl || CM_AV_DEF).replace(/\{nombre\}/g, nombre).replace(/\{mes\}/g, mes).replace(/\{limite\}/g, limiteISO.slice(8, 10) + '/' + limiteISO.slice(5, 7)).replace(/\{recargo\}/g, r).replace(/\{liberar\}/g, lib);
 }
 function cmAvisoHtml(c, adm){
   return `<div class="x-sec">🔔 Aviso automático de cuota</div>
     <div class="field"><label class="promo-opt" style="padding:0;"><input type="checkbox" id="cmAvOn" ${c.aviso_venc_activo ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="cmAvisoPrev()"> <span>Avisar a los socios con la app el último día hábil antes del día límite (10:00)</span></label></div>
     <div class="field"><label>Mensaje <span class="muted" style="font-weight:400;">(opcional · hasta 300 caracteres)</span></label><textarea id="cmAvMsg" rows="3" maxlength="300" placeholder="${xe(CM_AV_DEF)}" ${adm ? '' : 'disabled'} oninput="cmAvisoPrev()">${xe(c.aviso_venc_msg || '')}</textarea></div>
-    <div class="x-sub" style="margin:2px 0 6px;">Podés usar <b>{nombre}</b>, <b>{mes}</b>, <b>{limite}</b> y <b>{recargo}</b>. Vacío = mensaje de por defecto. No le llega a quien ya tiene la cuota del mes pagada, a quien nunca pagó ni a quien no tiene la app.</div>
+    <div class="x-sub" style="margin:2px 0 6px;">Podés usar <b>{nombre}</b>, <b>{mes}</b>, <b>{limite}</b>, <b>{recargo}</b>${CM.lib === true ? ' y <b>{liberar}</b> (el día en que se liberan los lugares)' : ''}. Vacío = mensaje de por defecto${CM.lib === true ? ' (si activás “Liberar lugares”, avisa también que se liberan los turnos)' : ''}. No le llega a quien ya tiene la cuota del mes pagada, a quien nunca pagó ni a quien no tiene la app.</div>
     <div class="x-sub" id="cmAvPrev" style="margin-bottom:12px;"></div>`;
 }
 function cmAvisoPrev(){
@@ -19039,8 +19041,10 @@ function cmAvisoPrev(){
   const p = cmAvisoProximo(dia, CM.fer);
   if (!p){ box.innerHTML = ''; return; }
   const d = new Date(p.aviso + 'T12:00:00');
-  const tpl = (msg && msg.value.trim()) ? msg.value : (recargo > 0 ? CM_AV_DEF : 'Hola {nombre}! Tu cuota de {mes} vence el {limite}. Recordá abonarla antes de esa fecha.');
-  box.innerHTML = `Próximo aviso: <b>${xe(CM_AV_DIAS[d.getDay()])} ${d.getDate()}/${d.getMonth() + 1}</b> a las 10:00 (vence el ${p.limite.slice(8, 10)}/${p.limite.slice(5, 7)}).<br><i>Ejemplo: “${xe(cmAvisoTexto(tpl, 'Laura', CM_MESES[p.periodo.getMonth()], p.limite, recargo))}”</i>`;
+  const lib = cmLibDiaForm();   // (v290) día de liberación que figura en el formulario (0 = apagado)
+  let tpl = (msg && msg.value.trim()) ? msg.value : (recargo > 0 ? CM_AV_DEF : 'Hola {nombre}! Tu cuota de {mes} vence el {limite}. Recordá abonarla antes de esa fecha.');
+  if (!(msg && msg.value.trim()) && lib) tpl += ' Si no la pagás antes del {liberar} se liberan tus turnos fijos.';
+  box.innerHTML = `Próximo aviso: <b>${xe(CM_AV_DIAS[d.getDay()])} ${d.getDate()}/${d.getMonth() + 1}</b> a las 10:00 (vence el ${p.limite.slice(8, 10)}/${p.limite.slice(5, 7)}).<br><i>Ejemplo: “${xe(cmAvisoTexto(tpl, 'Laura', CM_MESES[p.periodo.getMonth()], p.limite, recargo, lib))}”</i>`;
 }
 function cmGimPintar(){
   const box = document.getElementById('cmGimBox'); if (!box) return;
@@ -19053,12 +19057,13 @@ function cmGimPintar(){
   box.innerHTML = `
     <div class="x-sec">Reglas</div>
     <div class="row">
-      <div class="field" style="width:150px;"><label>Día límite del mes</label><input id="cmDiaLimite" inputmode="numeric" type="number" min="1" max="28" oninput="if (CM.aviso === true) cmAvisoPrev()" value="${xe(c.dia_limite)}" ${adm ? '' : 'disabled'}></div>
-      <div class="field" style="width:170px;"><label>Recargo por pago tardío (%)</label><input id="cmRecargo" inputmode="decimal" type="number" min="0" max="100" step="0.1" oninput="if (CM.aviso === true) cmAvisoPrev()" value="${xe(c.recargo_pct)}" ${adm ? '' : 'disabled'}></div>
+      <div class="field" style="width:150px;"><label>Día límite del mes</label><input id="cmDiaLimite" inputmode="numeric" type="number" min="1" max="28" oninput="if (CM.aviso === true) cmAvisoPrev(); cmLibPrev()" value="${xe(c.dia_limite)}" ${adm ? '' : 'disabled'}></div>
+      <div class="field" style="width:170px;"><label>Recargo por pago tardío (%)</label><input id="cmRecargo" inputmode="decimal" type="number" min="0" max="100" step="0.1" oninput="if (CM.aviso === true) cmAvisoPrev(); cmLibPrev()" value="${xe(c.recargo_pct)}" ${adm ? '' : 'disabled'}></div>
       <div class="field" style="width:150px;"><label>Semanas base</label><input id="cmSemanas" inputmode="numeric" type="number" min="1" max="6" value="${xe(c.semanas_base)}" ${adm ? '' : 'disabled'}></div>
     </div>
     ${CM.cred ? `<div class="field"><label>Clase que cae en feriado o con clase suspendida</label><select id="cmRecup" ${adm ? '' : 'disabled'}><option value="semana" ${(c.recupera_feriado || 'semana') === 'semana' ? 'selected' : ''}>El alumno la recupera esa misma semana (hasta el domingo)</option><option value="mes" ${c.recupera_feriado === 'mes' ? 'selected' : ''}>La recupera hasta fin de mes</option><option value="no" ${c.recupera_feriado === 'no' ? 'selected' : ''}>No se recupera</option></select></div>` : ''}
     <div class="field"><label class="promo-opt" style="padding:0;"><input type="checkbox" id="cmProp" ${c.proporcional ? 'checked' : ''} ${adm ? '' : 'disabled'}> <span>Cobrar proporcional si se anota después del día límite</span></label></div>
+    ${CM.lib === true ? cmLibHtml(c, adm) : ''}
     ${CM.aviso === true ? cmAvisoHtml(c, adm) : ''}
     ${adm ? '<div class="x-btns" style="margin-top:0;"><button onclick="cmCfgGuardar()">Guardar reglas</button></div>' : ''}
     <div class="x-sub" style="margin:6px 0 14px;">El día límite también dispara la alerta de Recepción. Después de ese día, el cobro suma el recargo; y si es la primera cuota, cobra proporcional (según las semanas base y los turnos fijos del alumno).</div>
@@ -19075,20 +19080,72 @@ function cmGimPintar(){
     <div class="x-btns" style="margin-top:0;"><button class="ghost" onclick="cmReservarMes(0)">Reservar el mes actual</button><button class="ghost" onclick="cmReservarMes(1)">Reservar el mes que viene</button></div>
     <div class="x-sec">⚠️ Pendientes para Recepción</div>
     <div id="cmPendBox" class="muted">Cargando…</div>`;
+  if (CM.lib === true) cmLibPrev();   // (v290)
   if (CM.aviso === true) cmAvisoPrev();   // (v262)
+}
+// ----- (v290) Liberar lugares si no pagó -----
+function cmLibDiaForm(){   // día de liberación del formulario (0 si está apagado o no hay SQL)
+  if (CM.lib !== true) return 0;
+  const on = document.getElementById('cmLibOn'); if (!on) return (CM.cfg && +CM.cfg.liberar_dia) || 0;
+  return on.checked ? (parseInt((document.getElementById('cmLibDia') || {}).value, 10) || 0) : 0;
+}
+function cmLibHtml(c, adm){
+  const lib = +c.liberar_dia || 0, dia = +c.dia_limite || 10;
+  return `<div class="x-sec">🔓 Liberar lugares si no pagó</div>
+    <div class="field"><label class="promo-opt" style="padding:0;"><input type="checkbox" id="cmLibOn" ${lib ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="cmLibPrev(); if (CM.aviso === true) cmAvisoPrev()"> <span>Liberar los turnos fijos de quien no pagó la cuota</span></label></div>
+    <div class="row"><div class="field" style="width:190px;"><label>Se liberan después del día</label><input id="cmLibDia" inputmode="numeric" type="number" min="1" max="28" value="${xe(lib || Math.max(15, dia))}" ${adm ? '' : 'disabled'} oninput="cmLibPrev(); if (CM.aviso === true) cmAvisoPrev()"></div></div>
+    <div class="x-sub" id="cmLibPrev" style="margin-bottom:8px;"></div>
+    ${adm ? '<div class="x-btns" style="margin-top:0;"><button class="ghost" onclick="cmLibVer(false)">Ver a quién se libera hoy</button><button class="ghost" onclick="cmLibVer(true)">Liberar ahora</button></div>' : ''}
+    <div id="cmLibRes" style="margin-bottom:12px;"></div>`;
+}
+function cmLibPrev(){
+  const box = document.getElementById('cmLibPrev'); if (!box) return;
+  const on = document.getElementById('cmLibOn'), lib = parseInt((document.getElementById('cmLibDia') || {}).value, 10);
+  const dia = parseInt((document.getElementById('cmDiaLimite') || {}).value, 10) || 10, rec = parseFloat((document.getElementById('cmRecargo') || {}).value) || 0;
+  if (!on || !on.checked){ box.innerHTML = 'Apagado: los turnos fijos de quien no paga se mantienen hasta que se los quites a mano.'; return; }
+  if (!(lib >= 1 && lib <= 28)){ box.innerHTML = '<b style="color:var(--danger-text);">El día tiene que estar entre 1 y 28.</b>'; return; }
+  if (lib < dia){ box.innerHTML = '<b style="color:var(--danger-text);">El día de liberación no puede ser anterior al día límite (' + dia + ').</b>'; return; }
+  box.innerHTML = `Hasta el <b>${dia}</b>: sin recargo${lib > dia ? ` · del ${dia + 1} al <b>${lib}</b>: ${rec > 0 ? 'con recargo del ' + xe(String(rec).replace(/\.0+$/, '')) + ' %' : 'sin recargo'}` : ''} · después del <b>${lib}</b>: se liberan los turnos fijos y las reservas de quien <b>ya venía pagando</b> y no pagó (el lugar queda para otros). Si paga más tarde, se le vuelven a anotar solos las fechas que queden del mes, si hay lugar. A quien nunca pagó no se le libera nada.`;
+}
+async function cmLibVer(ejecutar){
+  const res = document.getElementById('cmLibRes'); if (!res) return;
+  if (ejecutar && !confirm('¿Liberar ahora los lugares de los socios con la cuota vencida? Se sueltan sus turnos fijos y reservas. Si pagan, se les vuelven a anotar solos.')) return;
+  res.innerHTML = '<div class="muted">Consultando…</div>';
+  try{
+    const r = (await sb('rpc/cm_liberar_ahora', { method: 'POST', body: JSON.stringify({ p_ejecutar: !!ejecutar }) })) || {};
+    if (!r.activo){ res.innerHTML = '<div class="muted">Todavía no está activado: tildá “Liberar los turnos fijos…”, elegí el día y tocá <b>Guardar reglas</b>.</div>'; return; }
+    if (r.todavia){ res.innerHTML = `<div class="muted">Hoy todavía no corresponde: se libera después del día ${xe(r.dia)} de cada mes.</div>`; return; }
+    const cand = r.candidatos || [];
+    if (ejecutar){
+      res.innerHTML = `<div class="muted">${Number(r.liberados) ? 'Se liberaron los lugares de ' + Number(r.liberados) + ' socio' + (Number(r.liberados) === 1 ? '' : 's') + '. Aparecen en Pendientes → “Lugares liberados”.' : 'No había nadie para liberar.'}</div>`;
+      if (Number(r.liberados)) cmPendCargar();
+      return;
+    }
+    res.innerHTML = cand.length
+      ? `<div class="x-sub" style="margin-bottom:6px;"><b>${cand.length}</b> socio${cand.length === 1 ? '' : 's'} se ${cand.length === 1 ? 'liberaría' : 'liberarían'} hoy (todavía no se tocó nada):</div>` + cand.map(x => `<div class="x-item"><div style="flex:1;"><b>${xe(x.alumno)}</b><div class="x-sub">${xe(x.turnos || '')}</div></div></div>`).join('')
+      : '<div class="muted">Hoy no hay nadie para liberar ✓</div>';
+  }catch(e){ res.innerHTML = '<div class="muted">' + (rcFaltaSql(e) ? 'Falta correr el SQL de la v290.' : 'No se pudo consultar: ' + xe(extraerMensajeError(e))) + '</div>'; }
 }
 async function cmCfgGuardar(){
   const dia = parseInt(document.getElementById('cmDiaLimite').value, 10), rec = parseFloat(document.getElementById('cmRecargo').value), sem = parseInt(document.getElementById('cmSemanas').value, 10);
   if (!(dia >= 1 && dia <= 28)){ toast('El día límite tiene que estar entre 1 y 28.', true); return; }
   if (isNaN(rec) || rec < 0 || rec > 100){ toast('El recargo tiene que estar entre 0 y 100 %.', true); return; }
   if (!(sem >= 1 && sem <= 6)){ toast('Las semanas base van de 1 a 6.', true); return; }
+  let libV = {};   // (v290)
+  if (CM.lib === true && document.getElementById('cmLibOn')){
+    const lo = document.getElementById('cmLibOn').checked, ld = parseInt(document.getElementById('cmLibDia').value, 10);
+    if (lo && !(ld >= 1 && ld <= 28)){ toast('El día de liberación tiene que estar entre 1 y 28.', true); return; }
+    if (lo && ld < dia){ toast('El día de liberación no puede ser anterior al día límite (' + dia + ').', true); return; }
+    libV = { liberar_dia: lo ? ld : null };
+  }
   const avOn = document.getElementById('cmAvOn'), avMsg = document.getElementById('cmAvMsg');
   if (CM.aviso === true && avMsg && avMsg.value.trim().length > 300){ toast('El mensaje del aviso puede tener hasta 300 caracteres.', true); return; }
   const av = (CM.aviso === true && avOn) ? { aviso_venc_activo: avOn.checked, aviso_venc_msg: (avMsg && avMsg.value.trim()) || null } : {};   // (v262)
   try{
     const recup = (CM.cred && document.getElementById('cmRecup')) ? document.getElementById('cmRecup').value : null;   // (v226)
-    await cvUpsert('cm_config', 'gimnasio_id', Object.assign({ gimnasio_id: PERFIL_ACTUAL.gimnasio_id, dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av));
-    CM.cfg = Object.assign({}, CM.cfg, { dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av);
+    await cvUpsert('cm_config', 'gimnasio_id', Object.assign({ gimnasio_id: PERFIL_ACTUAL.gimnasio_id, dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av, libV));
+    CM.cfg = Object.assign({}, CM.cfg, { dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av, libV);
+    CM.libDia = undefined;   // (v290) que Pendientes vuelva a leer el día
     toast('Reglas guardadas ✓'); cmPendCargar();
   }catch(e){ toast('Error guardando: ' + extraerMensajeError(e), true); }
 }
@@ -19138,12 +19195,34 @@ async function cmPendCargar(boxId, rc){
   const box = document.getElementById(boxId); if (!box) return;
   try{
     const p = (await sb('rpc/cm_pendientes', { method: 'POST', body: JSON.stringify({}) })) || [];
-    if (!p.length){ box.innerHTML = '<div class="muted">Nada pendiente ✓</div>'; return; }
+    const lib = await cmLibAbiertos();   // (v290) lugares liberados por falta de pago
+    const libDia = p.some(x => x.tipo === 'sin_pago') ? await cmLibDiaLeer() : 0;
+    const libHtml = lib.length ? `<div class="x-sec" style="margin-top:14px;">🔓 Lugares liberados por falta de pago (${lib.length})</div><div class="x-sub" style="margin-bottom:6px;">Se les soltaron los turnos fijos para que entre otra gente. Si pagan la cuota, se les vuelven a anotar solos si hay lugar.</div>` + lib.map(x => `<div class="x-item" style="align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:200px;"><b>${xe(x.alumno)}</b><div class="x-sub">Liberado el ${xe(x.cuando)} · ${xe(x.turnos || '')}${Number(x.reservas) ? ' · ' + Number(x.reservas) + ' reserva' + (Number(x.reservas) === 1 ? '' : 's') : ''}</div></div>
+      <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button>${cmPuedeCobrar() ? `<button class="ghost" onclick="${rc ? `rcCmPendCobrar('${x.alumno_id}')` : `abrirCobroAlumno('${x.alumno_id}', true)`}">💰 Cobrar</button>` : ''}</div></div>`).join('') : '';
+    if (!p.length && !lib.length){ box.innerHTML = '<div class="muted">Nada pendiente ✓</div>'; return; }
+    if (!p.length){ box.className = ''; box.innerHTML = '<div class="muted">Nada pendiente ✓</div>' + libHtml; return; }
     box.className = '';
     box.innerHTML = p.map(x => `<div class="x-item" style="align-items:center;gap:10px;flex-wrap:wrap;">
-      <div style="flex:1;min-width:200px;"><b>${xe(x.alumno)}</b><div class="x-sub">${cmPendIcono(x)}${xe(x.detalle)}${cmPendExtra(x)}</div></div>
-      <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button>${cmPendBotones(x)}${x.tipo === 'sin_pago' && cmPuedeCobrar() ? `<button class="ghost" onclick="${rc ? `rcCmPendCobrar('${x.alumno_id}')` : `abrirCobroAlumno('${x.alumno_id}', true)`}">💰 Cobrar</button>` : ''}${x.tipo === 'sin_pago' && cmPuedeOperar() ? `<button class="ghost" onclick="cmLiberar('${x.alumno_id}', '${String(x.alumno || '').replace(/['"\\<>]/g, '')}')">🗑️ Liberar lugares</button>` : ''}</div></div>${x.credito_id ? `<div id="cmRepP${x.credito_id}"></div>` : ''}`).join('');
+      <div style="flex:1;min-width:200px;"><b>${xe(x.alumno)}</b><div class="x-sub">${cmPendIcono(x)}${xe(x.detalle)}${cmPendExtra(x)}${x.tipo === 'sin_pago' && libDia ? ' · <i>sus lugares se liberan después del día ' + libDia + '</i>' : ''}</div></div>
+      <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button>${cmPendBotones(x)}${x.tipo === 'sin_pago' && cmPuedeCobrar() ? `<button class="ghost" onclick="${rc ? `rcCmPendCobrar('${x.alumno_id}')` : `abrirCobroAlumno('${x.alumno_id}', true)`}">💰 Cobrar</button>` : ''}${x.tipo === 'sin_pago' && cmPuedeOperar() ? `<button class="ghost" onclick="cmLiberar('${x.alumno_id}', '${String(x.alumno || '').replace(/['"\\<>]/g, '')}')">🗑️ Liberar lugares</button>` : ''}</div></div>${x.credito_id ? `<div id="cmRepP${x.credito_id}"></div>` : ''}`).join('') + libHtml;
   }catch(e){ box.textContent = 'No se pudo cargar los pendientes.'; }
+}
+// ----- (v290) Lugares liberados: lecturas -----
+async function cmLibAbiertos(){   // liberados sin restaurar del gimnasio (o de la sede); [] si todavía no está el SQL
+  try{ const r = await sb('rpc/cm_liberados_listar', { method: 'POST', body: JSON.stringify({}) }); return Array.isArray(r) ? r : []; }
+  catch(e){ return []; }
+}
+async function cmLibDeAlumno(id){
+  try{ const r = await sb('rpc/cm_liberados_listar', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) }); return Array.isArray(r) ? r : []; }
+  catch(e){ return []; }
+}
+async function cmLibDiaLeer(){   // día de liberación configurado (0 = apagado o no se pudo leer); se guarda en memoria
+  if (CM.libDia !== undefined) return CM.libDia;
+  if (CM.cfg && CM.cfg.liberar_dia !== undefined) return (CM.libDia = +CM.cfg.liberar_dia || 0);
+  try{ const c = await sb('cm_config?select=liberar_dia&limit=1'); CM.libDia = (c && c[0] && +c[0].liberar_dia) || 0; }
+  catch(e){ CM.libDia = 0; }
+  return CM.libDia;
 }
 
 // ----- Ficha del alumno → Turnos fijos -----
@@ -19168,8 +19247,17 @@ async function cmTurnosCargar(id, planId){
     box.innerHTML = (t.length ? `<div class="srv-chips" style="margin-bottom:8px;">${t.map(x => `<span class="srv-chip">${xe(CM_DIAS[x.dia].slice(0, 3))} ${xe(cmHora(x.clases && x.clases.hora_inicio))}${x.clases && x.clases.hora_fin ? '–' + xe(cmHora(x.clases.hora_fin)) : ''} · ${xe((x.clases && x.clases.nombre) || 'Clase')}</span>`).join('')}</div>
       <div class="x-sub">Desde hoy: ${cnt.anotado || 0} reservadas${cnt.feriado ? ' · ' + cnt.feriado + ' en feriado' : ''}${cnt.suspendida ? ' · ' + cnt.suspendida + ' con clase suspendida' : ''}${cnt.sin_cupo ? ' · <b style="color:var(--danger-text);">' + cnt.sin_cupo + ' sin cupo</b>' : ''}.${pl && pl.dias_por_semana ? ' Plan: ' + pl.dias_por_semana + ' por semana.' : ''}</div>`
       : `<div class="muted" style="margin-bottom:8px;">Todavía no tiene turnos fijos.${L.puede ? ' Al definirlos se reserva solo su lugar todo el mes.' : ''}</div>`)
+      + `<div id="cmLibFicha${id}"></div>`
       + (L.puede ? `<div class="x-btns" style="margin-top:8px;"><button class="ghost" onclick="cmTurnosEditar('${id}', '${planId || ''}')">✏️ ${t.length ? 'Cambiar turnos fijos' : 'Definir turnos fijos'}</button>${t.length ? `<button class="ghost" onclick="cmLiberar('${id}')">🗑️ Liberar lugares</button>` : ''}</div>` : '');
+    cmLibFichaPintar(id);   // (v290)
   }catch(e){ box.className = 'muted'; box.textContent = 'No se pudieron cargar los turnos fijos.'; }
+}
+async function cmLibFichaPintar(id){   // (v290) aviso de lugares liberados / vueltos a anotar
+  const L = await cmLibDeAlumno(id); const host = document.getElementById('cmLibFicha' + id); if (!host || !L.length) return;
+  const ab = L.find(x => !x.restaurado);
+  if (ab){ host.innerHTML = `<div class="rc-msg warn" style="margin-top:8px;">🔓 Sus lugares se <b>liberaron el ${xe(ab.cuando)}</b> por falta de pago (${xe(ab.turnos || '')}). Al cobrarle la cuota se le vuelven a anotar solos las fechas que queden del mes, si hay lugar.</div>`; return; }
+  const u = L[0], r = u.resultado || {};
+  host.innerHTML = `<div class="x-sub" style="margin-top:8px;">🔓 Se le habían liberado los lugares el ${xe(u.cuando)}; al pagar, el ${xe(u.restaurado_cuando || '')} se le volvieron a anotar${Number(r.anotadas) ? ' ' + Number(r.anotadas) + ' fecha' + (Number(r.anotadas) === 1 ? '' : 's') : ''}${Number(r.sin_cupo) ? ' (' + Number(r.sin_cupo) + ' sin cupo)' : ''}.</div>`;
 }
 async function cmTurnosEditar(id, planId){
   const box = document.getElementById('cmTurnosBox' + id); if (!box) return;
@@ -19246,9 +19334,25 @@ function cmMesNombre(iso){ const m = ['enero','febrero','marzo','abril','mayo','
 function cmCobroCampos(id){
   if (!cmCobroAplica()) return '';
   CM.cob[id] = { r: null, per: '', prueba: '', seq: 0 };
-  return `<div class="field"><label>Período a cobrar</label><select id="cmCobPer${id}" onchange="cmCobroCambio('${id}')"><option value="">Automático</option><option value="${cmMesIni(0)}">Este mes (${xe(cmMesNombre(cmMesIni(0)))})</option><option value="${cmMesIni(1)}">El mes que viene (${xe(cmMesNombre(cmMesIni(1)))})</option></select></div>
+  setTimeout(() => { try{ cmCobLibCargar(id); }catch(e){} }, 30);   // (v290)
+  return `<div id="cmCobLib${id}" style="flex-basis:100%;"></div><div class="field"><label>Período a cobrar</label><select id="cmCobPer${id}" onchange="cmCobroCambio('${id}')"><option value="">Automático</option><option value="${cmMesIni(0)}">Este mes (${xe(cmMesNombre(cmMesIni(0)))})</option><option value="${cmMesIni(1)}">El mes que viene (${xe(cmMesNombre(cmMesIni(1)))})</option></select></div>
     <div class="field" id="cmCobPruebaW${id}" style="display:none;"><label>Clase de prueba (gratis)</label><input type="date" id="cmCobPrueba${id}" onchange="cmCobroCambio('${id}')"></div>
     <div id="cmCobDesg${id}" class="cuo-vig" style="display:none;flex-basis:100%;"></div>`;
+}
+async function cmCobLibCargar(id){   // (v290) ¿tenía los lugares liberados? avisar antes de cobrar
+  CM.cobLib = CM.cobLib || {}; CM.cobLib[id] = false;
+  const L = await cmLibDeAlumno(id); const host = document.getElementById('cmCobLib' + id); if (!host) return;
+  const ab = L.find(x => !x.restaurado);
+  if (!ab){ host.innerHTML = ''; return; }
+  CM.cobLib[id] = true;
+  host.innerHTML = `<div class="rc-msg warn" style="margin-top:0;">🔓 Sus lugares se liberaron el <b>${xe(ab.cuando)}</b> por falta de pago (${xe(ab.turnos || '')}). Al registrar este cobro se le vuelven a anotar solos las fechas que queden del mes; las que ya no tengan lugar quedan en Pendientes → sin cupo.</div>`;
+}
+async function cmCobLibResultado(id){   // (v290) texto para sumar al aviso de cobro registrado
+  if (!(CM.cobLib && CM.cobLib[id])) return '';
+  CM.cobLib[id] = false;
+  const L = await cmLibDeAlumno(id); const u = L.find(x => x.restaurado); if (!u) return '';
+  const r = u.resultado || {}, a = Number(r.anotadas) || 0, sc = Number(r.sin_cupo) || 0;
+  return ' · Se le volvieron a anotar ' + a + ' fecha' + (a === 1 ? '' : 's') + (sc ? ' (' + sc + ' sin cupo, revisá Pendientes)' : '');
 }
 function cmCobroCambio(id){
   const c = CM.cob[id] || (CM.cob[id] = { r: null, per: '', prueba: '', seq: 0 });
@@ -19657,8 +19761,9 @@ async function rcCmCobroConfirmar(id){
       try{ await sb('rpc/pago_asignar_caja', { method: 'POST', body: JSON.stringify({ p_pago_id: pago.id, p_caja_id: cajaElegida }) }); pago.caja_id = cajaElegida; }
       catch(e){ toast('El cobro se registró, pero no se pudo asignar la cuenta elegida: ' + extraerMensajeError(e), true); }
     }
-    toast('Cobro registrado ✓');
-    await rcRefrescar('Cobro registrado ✓ ' + formatearMonto(Number(pago && pago.monto != null ? pago.monto : c.r.total) || 0), id);
+    const extraLib = await cmCobLibResultado(id);   // (v290)
+    toast('Cobro registrado ✓' + extraLib);
+    await rcRefrescar('Cobro registrado ✓ ' + formatearMonto(Number(pago && pago.monto != null ? pago.monto : c.r.total) || 0) + extraLib, id);
     try{ cobComprobanteOfrecer(id, pago, (RC.ficha && RC.ficha.nombre) || '', (RC.ficha && RC.ficha.plan_nombre) || (COBRANZAS_CACHE[id] && COBRANZAS_CACHE[id].plan_nombre) || 'Plan'); }catch(e){}   // (v289) comprobante
   }catch(e){ CM.busy = false; toast('No se pudo registrar el cobro: ' + extraerMensajeError(e), true); }
 }
@@ -24062,7 +24167,8 @@ async function confirmarCobro(alumnoId){
       try{ await sb('rpc/pago_asignar_caja', { method: 'POST', body: JSON.stringify({ p_pago_id: pago.id, p_caja_id: cajaElegida }) }); pago.caja_id = cajaElegida; }
       catch(e){ toast('El pago se registró, pero no se pudo asignar la cuenta elegida: ' + extraerMensajeError(e), true); }
     }
-    toast('Pago registrado ✓');
+    const extraLib = usaCm ? await cmCobLibResultado(alumnoId) : '';   // (v290)
+    toast('Pago registrado ✓' + extraLib);
     cerrarFicha();
     mostrarExitoCobro(alumnoId, pago, alumnoNombre, planNombre);
     try{ cobComprobanteOfrecer(alumnoId, pago, alumnoNombre, planNombre); }catch(e){}   // (v288)
