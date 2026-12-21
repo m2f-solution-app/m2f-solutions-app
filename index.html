@@ -1133,6 +1133,11 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .aj-det{ margin:0 0 8px; } .aj-det summary{ cursor:pointer; list-style:none; text-align:center; padding:10px 12px; border:1px solid var(--border); border-radius:12px; font-weight:700; font-size:14px; color:var(--muted); }
   .aj-det summary::-webkit-details-marker{ display:none; } .aj-det[open] summary{ color:var(--text); border-color:var(--muted); } .aj-det .aj-body{ margin-top:8px; }
   .osf-pl th, .osf-pl td{ text-align:left; } .osf-pl .r{ text-align:right; }
+  /* (v301) dividir un cobro entre cajas */
+  .dvx-row{ display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; margin-bottom:10px; }
+  .dvx-row .field{ margin:0; flex:1 1 150px; min-width:120px; } .dvx-row .dvx-monto{ flex:0 1 120px; min-width:100px; }
+  .dvx-acc{ display:flex; gap:4px; } .dvx-acc button{ padding:6px 10px; }
+  .dvx-tag{ font-size:12px; color:var(--muted); margin-left:6px; }
   .caj2-os td{ padding:0 0 8px 18px; border-top:0; } .caj2-os summary{ cursor:pointer; font-size:12.5px; padding:2px 0; } .caj2-os details[open] summary{ margin-bottom:6px; } .caj2-os .caj2-tab{ font-size:12.5px; } .caj2-os .caj2-tab th, .caj2-os .caj2-tab td{ text-align:left; } .caj2-os .caj2-tab th:last-child, .caj2-os .caj2-tab td:last-child{ text-align:right; }
   .modal-box{
     background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
@@ -4841,6 +4846,13 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalDividir" style="z-index:210;" onclick="if(event.target===this)dvxCerrar()">
+  <div class="modal-box" style="max-width:640px;width:min(640px,100%);text-align:left;max-height:92vh;overflow-y:auto;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="dvxCerrar()">✕</button></div>
+    <div id="dvxBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalAltaRapida" onclick="if(event.target===this)altaCerrar()">
   <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
     <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="altaCerrar()">✕</button></div>
@@ -6429,7 +6441,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 300;
+const APP_VERSION = 301;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -13937,7 +13949,7 @@ function osCobFilaCobrado(turnoId, i, nombre, x){
   if (!x) return '';
   const an = OSC.anul && OSC.anul.id === x.id;
   return `<div class="os-l">✅ ${nombre} cobrado <b>${osArPeso(x.monto)}</b> · ${xe(OSC_METODO_TXT[x.metodo] || x.metodo)} · ${xe(osArFechaTxt(x.fecha))}
-    ${i.es_admin && !an ? `<button type="button" class="ghost" style="margin-left:6px;padding:2px 8px;font-size:12px;" onclick="osCobAnularAbrir('${turnoId}','${x.id}')">Anular</button>` : ''}</div>
+    ${i.es_admin && !an ? `<button type="button" class="ghost" style="margin-left:6px;padding:2px 8px;font-size:12px;" onclick="osCobAnularAbrir('${turnoId}','${x.id}')">Anular</button>` : ''}${an ? '' : dvxBtn({ origen: 'os', id: x.id, total: x.monto, metodo: x.metodo, alumnoId: (OSC.alu[turnoId] || {}).id, titulo: ((OSC.alu[turnoId] || {}).nombre ? (OSC.alu[turnoId] || {}).nombre + ' · ' : '') + nombre, onOk: () => { const e = OSC.c[turnoId]; const asis = e ? e.asis : 0; delete OSC.c[turnoId]; osCobCargar(turnoId, asis); } })}</div>
     ${an ? `<div class="row" style="gap:6px;align-items:flex-end;margin:4px 0 8px;flex-wrap:wrap;"><div class="field" style="margin:0;flex:1;min-width:150px;"><label>Motivo de la anulación</label><input maxlength="120" value="${xe(OSC.anul.motivo)}" oninput="OSC.anul.motivo=this.value" placeholder="Ej: error de carga"></div>
       <button type="button" onclick="osCobAnular()">Anular cobro</button><button type="button" class="ghost" onclick="osCobAnularCerrar()">Cancelar</button></div>` : ''}`;
 }
@@ -14201,7 +14213,7 @@ function svcHtml(turnoId){
   if (i.cobrado){
     const x = i.cobrado;
     return `<div class="os-ord" style="margin:12px 0;"><div class="os-l">✅ Sesión de <b>${xe(i.servicio)}</b> cobrada <b>${osArPeso(x.monto)}</b> · ${xe(OSC_METODO_TXT[x.metodo] || x.metodo)} · ${xe(osArFechaTxt(x.fecha))}
-      ${i.es_admin && !an ? `<button type="button" class="ghost" style="margin-left:6px;padding:2px 8px;font-size:12px;" onclick="svcAnularAbrir('${turnoId}','${x.id}')">Anular</button>` : ''}</div>
+      ${i.es_admin && !an ? `<button type="button" class="ghost" style="margin-left:6px;padding:2px 8px;font-size:12px;" onclick="svcAnularAbrir('${turnoId}','${x.id}')">Anular</button>` : ''}${an ? '' : dvxBtn({ origen: 'os', id: x.id, total: x.monto, metodo: x.metodo, alumnoId: (OSC.alu[turnoId] || {}).id, titulo: ((OSC.alu[turnoId] || {}).nombre ? (OSC.alu[turnoId] || {}).nombre + ' · ' : '') + (i.servicio || 'Sesión'), onOk: () => { svcCargar(turnoId, true); } })}</div>
       ${an ? `<div class="row" style="gap:6px;align-items:flex-end;margin:4px 0 8px;flex-wrap:wrap;"><div class="field" style="margin:0;flex:1;min-width:150px;"><label>Motivo de la anulación</label><input maxlength="120" value="${xe(SVC.anul.motivo)}" oninput="SVC.anul.motivo=this.value"></div>
         <button type="button" onclick="svcAnular()">Anular cobro</button><button type="button" class="ghost" onclick="svcAnularCerrar()">Cancelar</button></div>` : ''}</div>`;
   }
@@ -14515,7 +14527,7 @@ function ingFormHtml(){
 }
 function ingFilasHtml(rows, conAnular){
   if (!rows || !rows.length) return '<div class="muted" style="padding:8px 0;">Todavía no hay ingresos cargados.</div>';
-  const fila = r => `<tr style="${r.anulado ? 'opacity:.55;text-decoration:line-through;' : ''}"><td>${xe(ingF(r.fecha))}${r.hora ? ' <span class="muted">' + xe(r.hora) + '</span>' : ''}</td><td>${xe(r.concepto)}${r.alumno ? '<div class="muted" style="font-size:12px;">' + xe(r.alumno) + '</div>' : ''}${r.anulado ? '<div style="font-size:12px;text-decoration:none;">Anulado: ' + xe(r.anulado_motivo || '') + '</div>' : ''}</td><td>${xe(r.caja || '')}</td><td>${xe(IMN_METN[r.metodo] || r.metodo || '')}</td><td style="text-align:right;"><b>${xe(ingM(r.monto))}</b></td><td>${xe(r.por || '')}</td>${conAnular ? `<td>${r.anulado ? '' : `<button type="button" class="ghost" style="padding:4px 10px;" onclick="ingAnularAbrir('${r.id}')">Anular</button>`}</td>` : ''}</tr>${(conAnular && IMN.anular && IMN.anular.id === r.id) ? `<tr><td colspan="7"><div class="row" style="gap:8px;align-items:end;"><div class="field" style="flex:1;min-width:200px;"><label>Motivo de la anulación *</label><input id="ing_motivo" maxlength="300" autocomplete="off" oninput="IMN.anular.motivo = this.value"></div><button type="button" onclick="ingAnularOk()">Confirmar anulación</button><button type="button" class="ghost" onclick="IMN.anular = null; ingTabPintar();">No</button></div></td></tr>` : ''}`;
+  const fila = r => `<tr style="${r.anulado ? 'opacity:.55;text-decoration:line-through;' : ''}"><td>${xe(ingF(r.fecha))}${r.hora ? ' <span class="muted">' + xe(r.hora) + '</span>' : ''}</td><td>${xe(r.concepto)}${r.alumno ? '<div class="muted" style="font-size:12px;">' + xe(r.alumno) + '</div>' : ''}${r.anulado ? '<div style="font-size:12px;text-decoration:none;">Anulado: ' + xe(r.anulado_motivo || '') + '</div>' : ''}</td><td>${xe(r.caja || '')}${r.anulado ? '' : '<div>' + dvxBtn({ origen: 'manual', id: r.id, total: r.monto, metodo: r.metodo, cajaId: r.caja_id, sedeId: r.sucursal_id, alumnoId: r.alumno_id, titulo: r.concepto, mini: true, onOk: dvxIngRefrescar }) + '</div>'}</td><td>${xe(IMN_METN[r.metodo] || r.metodo || '')}</td><td style="text-align:right;"><b>${xe(ingM(r.monto))}</b></td><td>${xe(r.por || '')}</td>${conAnular ? `<td>${r.anulado ? '' : `<button type="button" class="ghost" style="padding:4px 10px;" onclick="ingAnularAbrir('${r.id}')">Anular</button>`}</td>` : ''}</tr>${(conAnular && IMN.anular && IMN.anular.id === r.id) ? `<tr><td colspan="7"><div class="row" style="gap:8px;align-items:end;"><div class="field" style="flex:1;min-width:200px;"><label>Motivo de la anulación *</label><input id="ing_motivo" maxlength="300" autocomplete="off" oninput="IMN.anular.motivo = this.value"></div><button type="button" onclick="ingAnularOk()">Confirmar anulación</button><button type="button" class="ghost" onclick="IMN.anular = null; ingTabPintar();">No</button></div></td></tr>` : ''}`;
   return `<div style="overflow-x:auto;"><table class="caj2-tab"><tr><th>Fecha</th><th>Concepto</th><th>Caja</th><th>Método</th><th style="text-align:right;">Monto</th><th>Cargó</th>${conAnular ? '<th></th>' : ''}</tr>${rows.map(fila).join('')}</table></div>`;
 }
 function ingPintar(){
@@ -24545,6 +24557,195 @@ async function cobComprobantePdf(){
   const c = COBCOMP; if (!c) return;
   await descargarReciboPago(c.pago, c.nombre, c.plan);
 }
+// ===== (v301) Dividir un cobro entre cajas (SQL v300): un solo editor para cuotas, sesiones de servicio e ingresos manuales =====
+// El cobro sigue siendo UNO (total, recibo, vigencia, estado de cuenta). El reparto (cobro_partes) solo dice a qué cajas y con qué forma de pago entró la plata.
+const DVX = { ctx: null, partes: [], sede: '', busy: false, err: '', cargando: false, parts: {}, cola: {}, tmr: null, off: false, reg: {} };
+function dvxM(n){ return formatearMonto(Number(n) || 0); }
+function dvxFmt(n){ const v = Math.round((Number(n) || 0) * 100) / 100; return Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ','); }
+function dvxCajas(){ let l = null; try{ l = cobCajasLista(null); }catch(e){ l = null; } return (l || []).filter(c => c && c.id && c.activa !== false); }
+function dvxPuede(){ return !DVX.off && anuPuede() && dvxCajas().length >= 2; }
+function dvxSedesIds(){ return Array.from(new Set(dvxCajas().map(c => c.sucursal_id))); }
+function dvxSedeNombre(id){ const s = ((typeof SUC !== 'undefined' && SUC.lista) || []).find(x => x.id === id); return s ? s.nombre : 'Sede'; }
+function dvxCajasSede(sede){ return dvxCajas().filter(c => c.sucursal_id === sede).sort((a, b) => ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || ((a.orden || 0) - (b.orden || 0))); }
+function dvxCajaDe(id){ return dvxCajas().find(c => c.id === id) || null; }
+function dvxMetDeCaja(c, base){
+  const t = c && c.tipo;
+  if (t === 'efectivo') return 'efectivo';
+  if (t === 'banco') return 'transferencia';
+  if (t === 'mercado_pago' || t === 'tarjeta_credito' || t === 'tarjeta_debito') return t;
+  return base || 'efectivo';
+}
+function dvxErr(e){
+  const m = String(extraerMensajeError(e) || '');
+  return /cobro_dividir|cobro_partes_de|PGRST202|42883|Could not find the function/i.test(m) ? 'Falta correr el SQL v300 en Supabase.' : m;
+}
+// La sede del cobro: la de su caja, y si no la conocemos, la del alumno o la principal. La base la valida igual.
+function dvxSedeDe(o){
+  const cajas = dvxCajas(), ids = dvxSedesIds(), ok = id => !!id && ids.includes(id);
+  if (o.cajaId){ const c = cajas.find(x => x.id === o.cajaId); if (c) return c.sucursal_id; }
+  if (ok(o.sedeId)) return o.sedeId;
+  if (o.alumnoId){
+    let al = null;
+    try{ al = (typeof ALUMNOS_CACHE !== 'undefined' && ALUMNOS_CACHE.find(a => a.id === o.alumnoId)) || (typeof ALUMNOS_LISTA_CACHE !== 'undefined' && ALUMNOS_LISTA_CACHE.find(a => a.id === o.alumnoId)) || null; }catch(e){}
+    if (al && ok(al.sucursal_id)) return al.sucursal_id;
+  }
+  let pr = null; try{ pr = sucPrincipal(); }catch(e){}
+  if (pr && ok(pr.id)) return pr.id;
+  return ids[0] || '';
+}
+// Botón "✂️ Dividir" + etiqueta con el reparto actual. o = { origen, id, total, metodo, cajaId, sedeId, alumnoId, titulo, onOk, mini }
+function dvxBtn(o){
+  if (!o || !o.id || !dvxPuede() || !(Number(o.total) > 0)) return '';
+  const k = o.origen + ':' + o.id;
+  DVX.reg[k] = o;
+  const est = o.mini ? 'padding:2px 8px;font-size:12px;' : 'margin-left:6px;padding:2px 8px;font-size:12px;';
+  return `<button type="button" class="ghost" style="${est}" title="Repartir este cobro entre dos o más cajas" onclick="dvxAbrirKey('${xe(k)}')">✂️ Dividir</button>${dvxTag(o.origen, o.id)}`;
+}
+function dvxTag(origen, id){
+  if (!id || DVX.off || !anuPuede()) return '';
+  const k = origen + ':' + id;
+  if (!(k in DVX.parts)) dvxPedir(origen, id);
+  return `<span class="dvx-tag" data-dvx="${xe(k)}">${xe(dvxTagTxt(DVX.parts[k]))}</span>`;
+}
+function dvxTagTxt(p){ return (p && p.length > 1) ? '✂️ ' + p.map(x => (x.caja || 'caja') + ' ' + dvxM(x.monto)).join(' + ') : ''; }
+function dvxPintarTags(){
+  try{ document.querySelectorAll('[data-dvx]').forEach(el => { el.textContent = dvxTagTxt(DVX.parts[el.getAttribute('data-dvx')]); }); }catch(e){}
+}
+function dvxPedir(origen, id){
+  const k = origen + ':' + id;
+  DVX.parts[k] = null;   // "pendiente": se completa cuando llega la respuesta
+  (DVX.cola[origen] = DVX.cola[origen] || []).push(id);
+  if (DVX.tmr) return;
+  DVX.tmr = setTimeout(async () => {
+    DVX.tmr = null;
+    const cola = DVX.cola; DVX.cola = {};
+    for (const og of Object.keys(cola)){
+      const ids = Array.from(new Set(cola[og]));
+      try{
+        const r = await sb('rpc/cobro_partes_de', { method: 'POST', body: JSON.stringify({ p_origen: og, p_ids: ids }) }) || {};
+        ids.forEach(i => { DVX.parts[og + ':' + i] = (r[i] && r[i].length) ? r[i] : null; });
+      }catch(e){ if (/cobro_partes_de|PGRST202|42883|Could not find the function/i.test(String(extraerMensajeError(e) || ''))) DVX.off = true; }
+    }
+    dvxPintarTags();
+  }, 40);
+}
+function dvxAbrirKey(k){ const o = DVX.reg[k]; if (o) dvxAbrir(o); }
+async function dvxAbrir(o){
+  if (!o || !o.id) return;
+  DVX.ctx = o; DVX.busy = false; DVX.err = ''; DVX.partes = []; DVX.cargando = true; DVX.sede = '';
+  const m = document.getElementById('modalDividir'); if (m) m.classList.add('show');
+  dvxPintar();
+  let ex = null;
+  try{
+    const r = await sb('rpc/cobro_partes_de', { method: 'POST', body: JSON.stringify({ p_origen: o.origen, p_ids: [o.id] }) }) || {};
+    ex = r[o.id] || null;
+  }catch(e){ DVX.err = dvxErr(e); }
+  if (DVX.ctx !== o) return;
+  DVX.cargando = false;
+  if (ex && ex.length){
+    const c0 = dvxCajaDe(ex[0].caja_id);
+    DVX.sede = c0 ? c0.sucursal_id : dvxSedeDe(o);
+    DVX.partes = ex.map(p => ({ caja_id: p.caja_id, metodo: p.metodo, monto: dvxFmt(p.monto) }));
+  }else{
+    DVX.sede = dvxSedeDe(o);
+    const cs = dvxCajasSede(DVX.sede);
+    const c1 = (o.cajaId && cs.find(c => c.id === o.cajaId)) || cs[0];
+    const c2 = cs.find(c => c !== c1) || c1;
+    DVX.partes = [
+      { caja_id: c1 ? c1.id : '', metodo: o.metodo || dvxMetDeCaja(c1), monto: dvxFmt(o.total) },
+      { caja_id: c2 ? c2.id : '', metodo: dvxMetDeCaja(c2, o.metodo), monto: '' }
+    ];
+  }
+  dvxPintar();
+}
+function dvxCerrar(){ const m = document.getElementById('modalDividir'); if (m) m.classList.remove('show'); DVX.ctx = null; DVX.partes = []; }
+function dvxSuma(){ return DVX.partes.reduce((s, p) => { const n = osArNum(p.monto); return s + (isNaN(n) ? 0 : n); }, 0); }
+function dvxResumenHtml(){
+  const c = DVX.ctx; if (!c) return '';
+  const total = Number(c.total) || 0, suma = dvxSuma(), dif = Math.round((total - suma) * 100) / 100;
+  if (Math.abs(dif) < 0.005) return `<div class="rc-msg ok" style="margin:0;">✅ Suman ${xe(dvxM(suma))}: coincide con el cobro.</div>`;
+  return `<div class="rc-msg warn" style="margin:0;">Suman ${xe(dvxM(suma))} de ${xe(dvxM(total))} · ${dif > 0 ? 'faltan <b>' + xe(dvxM(dif)) + '</b>' : 'se pasan <b>' + xe(dvxM(-dif)) + '</b>'}</div>`;
+}
+function dvxResumenPintar(){ const el = document.getElementById('dvxSuma'); if (el) el.innerHTML = dvxResumenHtml(); }
+function dvxPintar(){
+  const b = document.getElementById('dvxBody'), c = DVX.ctx; if (!b || !c) return;
+  const cab = `<h3 style="margin:0 0 4px;">✂️ Dividir el pago</h3><div class="muted" style="margin-bottom:10px;">${xe(c.titulo || '')}${c.titulo ? ' · ' : ''}Total <b>${xe(dvxM(c.total))}</b></div>`;
+  if (DVX.cargando){ b.innerHTML = cab + '<div class="muted">Cargando…</div>'; return; }
+  const sedes = dvxSedesIds();
+  const selSede = sedes.length > 1 ? `<div class="field" style="max-width:280px;margin-bottom:8px;"><label>Sede de las cajas</label><select onchange="dvxSede(this.value)">${sedes.map(id => `<option value="${xe(id)}" ${id === DVX.sede ? 'selected' : ''}>${xe(dvxSedeNombre(id))}</option>`).join('')}</select></div>` : '';
+  const cs = dvxCajasSede(DVX.sede);
+  const filas = DVX.partes.map((p, i) => `<div class="dvx-row">
+      <div class="field"><label>Caja</label><select id="dvxC${i}" onchange="dvxSetCaja(${i}, this.value)">${cs.map(k => `<option value="${xe(k.id)}" ${k.id === p.caja_id ? 'selected' : ''}>${xe(caj2Ico(k.tipo))} ${xe(k.nombre)}</option>`).join('')}${(p.caja_id && !cs.some(k => k.id === p.caja_id)) ? `<option value="${xe(p.caja_id)}" selected>(otra caja)</option>` : ''}</select></div>
+      <div class="field"><label>Forma de pago</label><select id="dvxF${i}" onchange="dvxSetMet(${i}, this.value)">${OSC_METODOS.map(m => `<option value="${m[0]}" ${m[0] === p.metodo ? 'selected' : ''}>${xe(m[1])}</option>`).join('')}</select></div>
+      <div class="field dvx-monto"><label>Monto</label><input id="dvxA${i}" inputmode="decimal" autocomplete="off" value="${xe(p.monto)}" oninput="dvxMonto(${i}, this.value)"></div>
+      <div class="dvx-acc"><button type="button" class="ghost" title="Completar con lo que falta" onclick="dvxResto(${i})">＝ resto</button>${DVX.partes.length > 1 ? `<button type="button" class="ghost" title="Quitar esta parte" onclick="dvxQuitar(${i})">✕</button>` : ''}</div>
+    </div>`).join('');
+  b.innerHTML = cab + selSede + filas
+    + `<div class="row" style="gap:8px;align-items:center;margin:6px 0 10px;">${DVX.partes.length < 6 ? '<button type="button" class="ghost" onclick="dvxAgregar()">＋ Agregar parte</button>' : ''}</div>
+    <div id="dvxSuma">${dvxResumenHtml()}</div>
+    <div class="muted" style="font-size:12.5px;margin:8px 0 0;">El cobro, el recibo y la cuota del alumno no cambian: solo se reparte a qué cajas entró la plata. Con una sola parte, todo el cobro va a esa caja y forma de pago.</div>
+    ${DVX.err ? `<div class="rc-msg bad" style="margin-top:10px;">${xe(DVX.err)}</div>` : ''}
+    <div class="x-btns" style="margin-top:12px;"><button type="button" id="dvxOk" onclick="dvxGuardar()">Guardar reparto</button><button type="button" class="ghost" onclick="dvxCerrar()">Cancelar</button></div>`;
+}
+function dvxSede(v){
+  DVX.sede = v; DVX.err = '';
+  const cs = dvxCajasSede(v);
+  DVX.partes.forEach((p, i) => { if (!cs.some(k => k.id === p.caja_id)){ const k = cs[Math.min(i, cs.length - 1)] || cs[0]; if (k){ p.caja_id = k.id; p.metodo = dvxMetDeCaja(k, p.metodo); } } });
+  dvxPintar();
+}
+function dvxSetCaja(i, v){ const p = DVX.partes[i]; if (!p) return; p.caja_id = v; const k = dvxCajaDe(v); if (k){ p.metodo = dvxMetDeCaja(k, p.metodo); const f = document.getElementById('dvxF' + i); if (f) f.value = p.metodo; } }
+function dvxSetMet(i, v){ const p = DVX.partes[i]; if (p) p.metodo = v; }
+function dvxMonto(i, v){
+  const p = DVX.partes[i], c = DVX.ctx; if (!p || !c) return;
+  p.monto = v; DVX.err = '';
+  if (DVX.partes.length === 2){   // con dos partes, la otra se completa sola
+    const n = osArNum(v), j = 1 - i, total = Number(c.total) || 0;
+    if (!isNaN(n) && n >= 0 && n <= total + 0.005){ DVX.partes[j].monto = dvxFmt(Math.max(0, total - n)); const el = document.getElementById('dvxA' + j); if (el) el.value = DVX.partes[j].monto; }
+  }
+  dvxResumenPintar();
+}
+function dvxResto(i){
+  const p = DVX.partes[i], c = DVX.ctx; if (!p || !c) return;
+  const otros = DVX.partes.reduce((s, q, j) => { if (j === i) return s; const n = osArNum(q.monto); return s + (isNaN(n) ? 0 : n); }, 0);
+  p.monto = dvxFmt(Math.max(0, (Number(c.total) || 0) - otros)); DVX.err = '';
+  const el = document.getElementById('dvxA' + i); if (el) el.value = p.monto;
+  dvxResumenPintar();
+}
+function dvxAgregar(){
+  if (DVX.partes.length >= 6) return;
+  const cs = dvxCajasSede(DVX.sede), usadas = DVX.partes.map(p => p.caja_id);
+  const k = cs.find(x => !usadas.includes(x.id)) || cs[0];
+  DVX.partes.push({ caja_id: k ? k.id : '', metodo: dvxMetDeCaja(k, DVX.ctx && DVX.ctx.metodo), monto: '' });
+  dvxPintar();
+}
+function dvxQuitar(i){ if (DVX.partes.length <= 1) return; DVX.partes.splice(i, 1); DVX.err = ''; dvxPintar(); }
+async function dvxGuardar(){
+  const c = DVX.ctx; if (!c || DVX.busy) return;
+  const total = Number(c.total) || 0, out = [];
+  for (let i = 0; i < DVX.partes.length; i++){
+    const p = DVX.partes[i], n = osArNum(p.monto);
+    if (!p.caja_id){ DVX.err = `Parte ${i + 1}: elegí la caja.`; dvxPintar(); return; }
+    if (isNaN(n) || n <= 0){ DVX.err = `Parte ${i + 1}: poné un monto mayor a 0.`; dvxPintar(); return; }
+    out.push({ caja_id: p.caja_id, metodo_pago: p.metodo, monto: Math.round(n * 100) / 100 });
+  }
+  const suma = out.reduce((s, x) => s + x.monto, 0);
+  if (Math.abs(suma - total) > 0.005){ DVX.err = `Las partes suman ${dvxM(suma)} y el cobro es de ${dvxM(total)}. Tienen que coincidir.`; dvxPintar(); return; }
+  DVX.busy = true; DVX.err = '';
+  const b = document.getElementById('dvxOk'); if (b){ b.disabled = true; b.textContent = 'Guardando…'; }
+  try{
+    await sb('rpc/cobro_dividir', { method: 'POST', body: JSON.stringify({ p_origen: c.origen, p_id: c.id, p_partes: out }) });
+    DVX.parts[c.origen + ':' + c.id] = out.length > 1 ? out.map(x => ({ caja_id: x.caja_id, caja: (dvxCajaDe(x.caja_id) || {}).nombre || '', metodo: x.metodo_pago, monto: x.monto })) : null;
+    DVX.busy = false; dvxCerrar();
+    toast(out.length > 1 ? 'Pago dividido ✓' : 'Pago guardado en una sola caja ✓');
+    dvxPintarTags();
+    try{ if (c.onOk) c.onOk(); }catch(e){}
+    try{ if (document.getElementById('cobTabCajas') && document.getElementById('cobTabCajas').style.display !== 'none') caj2Render(); }catch(e){}
+  }catch(e){
+    DVX.busy = false; DVX.err = dvxErr(e); dvxPintar();
+  }
+}
+function dvxIngRefrescar(){ try{ ingHoyCargar(); }catch(e){} try{ if (IMN.lista) ingListaCargar(); }catch(e){} }
+
 // ===== (v289) Anular un cobro de cuota o plan: se borra el pago y queda el registro de quién, cuándo y por qué =====
 const ANU = { sel: null, busy: false, lista: null, listaCarg: false, listaErr: '', desde: '', hasta: '', sede: '', rc: {} };
 const ANU_MET = { efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', tarjeta_credito: 'Tarjeta de crédito', tarjeta_debito: 'Tarjeta de débito' };
@@ -24624,7 +24825,7 @@ async function anuRcToggle(id){
     ANU.rc[id] = l;
     const nombre = (RC.ficha && RC.ficha.nombre) || '';
     const filas = l.map((p, i) => { const bl = anuBloqueo(p);
-      return `<tr><td><b>${xe(formatearFechaCorta(String(p.fecha || '').slice(0, 10)))}</b> <span class="x-sub">${xe(p.hora || '')}</span></td><td>${xe(anuM(p.monto))}</td><td>${xe(ANU_MET[p.metodo] || p.metodo || '')}${p.caja ? '<div class="x-sub">' + xe(p.caja) + '</div>' : ''}</td><td>${p.vigencia_hasta ? xe(formatearFechaCorta(String(p.vigencia_hasta).slice(0, 10))) : ''}</td><td>${bl ? `<span class="x-sub" title="${xe(bl)}">🔒</span>` : `<button class="ghost rc-mini" title="Anular este cobro" onclick="anuRcAbrir('${id}', ${i})">🗑️ Anular</button>`}</td></tr>`; }).join('');
+      return `<tr><td><b>${xe(formatearFechaCorta(String(p.fecha || '').slice(0, 10)))}</b> <span class="x-sub">${xe(p.hora || '')}</span></td><td>${xe(anuM(p.monto))}</td><td>${xe(ANU_MET[p.metodo] || p.metodo || '')}${p.caja ? '<div class="x-sub">' + xe(p.caja) + '</div>' : ''}</td><td>${p.vigencia_hasta ? xe(formatearFechaCorta(String(p.vigencia_hasta).slice(0, 10))) : ''}</td><td>${bl ? `<span class="x-sub" title="${xe(bl)}">🔒</span>` : `<button class="ghost rc-mini" title="Anular este cobro" onclick="anuRcAbrir('${id}', ${i})">🗑️ Anular</button>${(!p.mp && !p.cerrado) ? '<div style="margin-top:4px;">' + dvxBtn({ origen: 'pago', id: p.id, total: p.monto, metodo: p.metodo, alumnoId: id, titulo: nombre + ' · ' + anuM(p.monto), mini: true, onOk: () => { try{ delete ANU.rc[id]; }catch(e){} anuRcToggle(id); anuRcToggle(id); } }) + '</div>' : ''}`}</td></tr>`; }).join('');
     const ya = await anuAnuladosAlumnoHtml(id);
     host.innerHTML = `<div class="cuo-vig" style="margin-top:8px;">${l.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubría hasta</th><th></th></tr></thead><tbody>${filas}</tbody></table></div><div class="x-sub" style="margin-top:6px;">Los cobros con 🔒 no se anulan desde acá (Mercado Pago online, cuota variable o día con el cierre de caja hecho).</div>` : '<div class="muted">Todavía no tiene cobros.</div>'}${ya}</div>`;
   }catch(e){ host.dataset.open = ''; host.innerHTML = `<div class="rc-msg bad">${xe(anuErr(e))}</div>`; }
@@ -24679,6 +24880,7 @@ function mostrarExitoCobro(alumnoId, pago, alumnoNombre, planNombre){
         <button onclick='descargarReciboPago(${JSON.stringify(pago)}, ${JSON.stringify(alumnoNombre)}, ${JSON.stringify(planNombre)})'>🧾 Descargar recibo</button>
         <button class="secondary" onclick='reciboWhatsApp(${JSON.stringify(pago)}, ${JSON.stringify(alumnoId)}, ${JSON.stringify(alumnoNombre)}, ${JSON.stringify(planNombre)})'>💬 Comprobante por WhatsApp</button>
         <button id="${idBtn}" style="display:none;" onclick='compartirReciboPago(${JSON.stringify(pago)}, ${JSON.stringify(alumnoNombre)}, ${JSON.stringify(planNombre)})'>📲 Enviar PDF</button>
+        ${dvxBtn({ origen: 'pago', id: pago.id, total: pago.monto, metodo: pago.metodo_pago, cajaId: pago.caja_id, alumnoId: alumnoId, titulo: alumnoNombre, onOk: () => {} })}
       </div>
     </div>
   `;
@@ -25374,7 +25576,7 @@ async function xFichaPagos(a, tok){
     const b = body(); if (!b) return;
     FICHA_PAGOS = pagos;
     const met = { mercado_pago:'💳 Mercado Pago', transferencia:'🏦 Transferencia', efectivo:'💵 Efectivo', tarjeta_credito:'💳 Tarjeta de crédito', tarjeta_debito:'💳 Tarjeta de débito' };
-    b.innerHTML = (pagos.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubre</th><th></th></tr></thead><tbody>${pagos.map((p, i) => `<tr><td><b>${xe(formatearFechaCorta((p.creado_en || '').slice(0, 10)))}</b></td><td>${xe(formatearMonto(p.monto))}</td><td>${xe(met[p.metodo_pago] || p.metodo_pago)}</td><td>${xe(formatearFechaCorta(p.vigencia_desde))} → ${xe(formatearFechaCorta(p.vigencia_hasta))}</td><td><button class="ghost" title="Descargar comprobante" onclick="fichaRecibo(${i})">🧾</button> <button class="ghost" title="Mandar por WhatsApp" onclick="fichaReciboWa(${i})">💬</button>${(anuPuede() && !p.mp_payment_id) ? ` <button class="ghost" title="Anular este cobro" onclick="anuAbrirFicha(${i})">🗑️</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Todavía no hay pagos registrados.</div>')
+    b.innerHTML = (pagos.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubre</th><th></th></tr></thead><tbody>${pagos.map((p, i) => `<tr><td><b>${xe(formatearFechaCorta((p.creado_en || '').slice(0, 10)))}</b></td><td>${xe(formatearMonto(p.monto))}</td><td>${xe(met[p.metodo_pago] || p.metodo_pago)}</td><td>${xe(formatearFechaCorta(p.vigencia_desde))} → ${xe(formatearFechaCorta(p.vigencia_hasta))}</td><td><button class="ghost" title="Descargar comprobante" onclick="fichaRecibo(${i})">🧾</button> <button class="ghost" title="Mandar por WhatsApp" onclick="fichaReciboWa(${i})">💬</button>${(anuPuede() && !p.mp_payment_id) ? ` <button class="ghost" title="Anular este cobro" onclick="anuAbrirFicha(${i})">🗑️</button>` : ''}${(anuPuede() && !p.mp_payment_id) ? ' ' + dvxBtn({ origen: 'pago', id: p.id, total: p.monto, metodo: p.metodo_pago, cajaId: p.caja_id, alumnoId: a.id, titulo: a.nombre + ' · ' + formatearMonto(p.monto), mini: true, onOk: () => { try{ if (FICHA_ALU && FICHA_ALU.a) xFichaPagos(FICHA_ALU.a, FICHA_TOK); }catch(e){} } }) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Todavía no hay pagos registrados.</div>')
       + `<div class="x-btns">${(VIGENTES_POR_ALUMNO[a.id] && VIGENTES_POR_ALUMNO[a.id].plan_id) ? '<button onclick="fichaCobrar()">💰 Cobrar</button>' : ''}${(pagos.length && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' && CUO.ok !== false) ? '<button class="ghost" onclick="cuoAjusteAbrir()">✏️ Corregir vencimiento</button>' : ''}</div><div id="cuoAjuste"></div>`
       + (pagos.length && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' ? await cuoAjustesHtml(a.id) : '')
       + (anuPuede() ? await anuAnuladosAlumnoHtml(a.id) : '');   // (v289)
