@@ -367,6 +367,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .adm-fila .adm-n b{ display:block; }
   .adm-fila .adm-n span{ font-size:12px; color:var(--muted); }
   .adm-fila select{ width:auto; min-width:170px; }
+  .adm-fila .adm-quitar{ width:auto; padding:7px 12px; font-size:13px; background:transparent; color:var(--danger-text); border:1px solid currentColor; }
   .adm-nuevo{ border:1px dashed var(--accent); border-radius:var(--radius); padding:14px; margin-top:14px; background:var(--panel2); }
   .adm-nuevo .row{ gap:8px; align-items:flex-end; flex-wrap:wrap; }
   /* (v144) cajas por sede */
@@ -6422,7 +6423,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 295;
+const APP_VERSION = 296;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -17229,6 +17230,7 @@ function sucAdmPintar(){
   const filas = (SUC.adm || []).map(a => `<div class="adm-fila">
       <div class="adm-n"><b>${xe(a.nombre || a.email || 'Administrador')}${a.id === yo ? ' <span class="pill">Vos</span>' : ''}</b><span>${xe(a.email || '')}</span></div>
       ${a.id === yo ? '<span class="pill ok">🌐 General</span>' : `<select aria-label="Sede de ${xe(a.nombre || '')}" onchange="sucAdmAsignar('${a.id}', this.value)">${sucAdmOpts(a.sucursal_id)}</select>`}
+      ${(a.id !== yo && a.sucursal_id) ? `<button type="button" class="adm-quitar" onclick="sucAdmQuitar('${a.id}')" title="Deja de ser administrador y no puede volver a entrar">Quitar acceso</button>` : ''}
     </div>`).join('') || '<div class="muted">No hay administradores.</div>';
   const cand = (PROFESORES_CACHE || []).filter(p => p.perfil_id && p.perfiles && p.perfiles.rol === 'profesor');
   const nuevo = `<div class="adm-nuevo"><b>＋ Nuevo administrador de sede</b>
@@ -17245,6 +17247,24 @@ async function sucAdmAsignar(perfilId, sedeId){
     await sb('rpc/perfil_asignar_sede', { method:'POST', body: JSON.stringify({ p_perfil_id: perfilId, p_sucursal_id: sedeId || null }) });
     toast(sedeId ? 'Listo: administra solo ' + sucNombre(sedeId) + ' ✓' : 'Listo: ahora es administrador general ✓');
   }catch(e){ toast(extraerMensajeError(e), true); }
+  SUC.busy = false;
+  await sucAdmCargar(); sucAdmPintar();
+  try{ if (typeof renderListaProfesores === 'function') renderListaProfesores(); }catch(e){}
+}
+async function sucAdmQuitar(perfilId){
+  if (SUC.busy) return;
+  const a = (SUC.adm || []).find(x => x.id === perfilId);
+  const nom = a ? (a.nombre || a.email || 'esta persona') : 'esta persona';
+  if (!confirm(`¿Quitarle el acceso a ${nom}?\n\nDeja de ser administrador y no va a poder volver a entrar con esa cuenta. No se borra nada de su historial.\n\nSi ahora trabaja en Recepción, tiene que usar su usuario de Recepción.`)) return;
+  SUC.busy = true;
+  try{
+    await sb('rpc/perfil_quitar_acceso', { method:'POST', body: JSON.stringify({ p_perfil_id: perfilId }) });
+    toast('Listo: ' + nom + ' ya no es administrador y no puede entrar con esa cuenta ✓');
+    const p = (PROFESORES_CACHE || []).find(x => x.perfil_id === perfilId); if (p) p.perfiles = { rol: 'profesor' };
+  }catch(e){
+    const m = extraerMensajeError(e);
+    toast(/Could not find the function|PGRST202|perfil_quitar_acceso/i.test(m) && !/Solo|Usuario|general|vos mismo/i.test(m) ? 'Falta activar esta función en la base de datos: corré v296-quitar-acceso-admin-sede.sql en Supabase (SQL Editor) y recargá la app.' : m, true);
+  }
   SUC.busy = false;
   await sucAdmCargar(); sucAdmPintar();
   try{ if (typeof renderListaProfesores === 'function') renderListaProfesores(); }catch(e){}
@@ -20581,6 +20601,11 @@ async function confirmarBajaProfesor(){
     }
     await sb('rpc/dar_de_baja_profesor', { method:'POST', body: JSON.stringify({ p_profesor_id: profesorId }) });
     toast('Profesor dado de baja ✓');
+    try{   // (v296) la baja no le saca el acceso: si además administra una sede, avisamos dónde quitárselo
+      const pr = (PROFESORES_CACHE || []).find(x => x.id === profesorId);
+      const adm = pr && (SUC.adm || []).find(x => x.id === pr.perfil_id && x.sucursal_id);
+      if (adm) setTimeout(() => toast(`${pr.nombre} sigue siendo administrador de ${sucNombre(adm.sucursal_id)} y puede entrar. Para quitárselo: Mi gimnasio → Administradores por sede → Quitar acceso.`, true), 1800);
+    }catch(e){}
     cerrarModalBajaProfesor();
     await cargarPersonas();
     cargarListaProfesores();
