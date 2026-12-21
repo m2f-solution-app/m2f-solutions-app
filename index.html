@@ -4067,7 +4067,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="field" style="width:112px;"><label>Turnos/mes</label><input inputmode="numeric" type="number" min="0" id="planTurnosMes" placeholder="Sin límite"></div>
             <div class="field" style="width:92px;"><label>Dura (días)</label><input inputmode="numeric" type="number" min="1" id="planDuracionDias" value="30"></div>
             <div class="field" style="width:136px;"><label>Precio transf.</label><input inputmode="decimal" type="number" min="0" step="0.01" id="planPrecio" oninput="previewPrecioEfectivoPlan()"></div>
-            <div class="field" style="width:164px;"><label>Efectivo (con desc.)</label><input disabled id="planPrecioEfectivoPreview" placeholder="—"></div>
+            <div class="field" id="planEfectivoWrap" style="width:164px;"><label>Efectivo (con desc.)</label><input disabled id="planPrecioEfectivoPreview" placeholder="—"></div>
             <button onclick="guardarPlan()" id="btnGuardarPlan">Guardar plan</button>
             <button class="ghost" onclick="cancelarEdicionPlan()" style="display:none;" id="btnCancelarEdicionPlan">Cancelar edición</button>
           </div>
@@ -6446,7 +6446,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 302;
+const APP_VERSION = 303;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -18978,6 +18978,7 @@ async function promosCargar(){
     PROMOS_OK = true;
   }catch(e){ PROMOS_OK = false; PROMOS_CACHE = []; PROMOS_TOPE = null; }
   try{ promosPintarConfig(); }catch(e){}
+  try{ planEfectivoSync(); }catch(e){}   // (v303)
 }
 function promosPintarConfig(){
   const sec = document.getElementById('secGimPromos'); if (!sec) return;
@@ -22253,6 +22254,8 @@ function sugerirTurnosPorMes(){
   }
 }
 
+// (v303) Con promociones vigentes, el descuento por efectivo ya no es un porcentaje fijo del gimnasio: el plan solo lleva su precio.
+function planEfectivoSync(){ const w = document.getElementById('planEfectivoWrap'); if (w) w.style.display = PROMOS_OK === true ? 'none' : ''; }
 function previewPrecioEfectivoPlan(){
   const precio = parseFloat(document.getElementById('planPrecio').value);
   const pct = GIMNASIO_ACTUAL?.descuento_efectivo_pct ?? 10;
@@ -22263,6 +22266,7 @@ function previewPrecioEfectivoPlan(){
 async function cargarPlanes(){
   try{ cvPlanesAvisoPintar(); }catch(e){}   // (v164)
   tcPlanPintar();   // (v264)
+  planEfectivoSync();   // (v303)
   const cont = document.getElementById('listaPlanes');
   cont.innerHTML = 'Cargando...';
   try{
@@ -22271,11 +22275,12 @@ async function cargarPlanes(){
     if (!PLANES_CACHE.length){ cont.innerHTML = '<div class="empty">Todavía no cargaste ningún plan.</div>'; return; }
     const pct = GIMNASIO_ACTUAL?.descuento_efectivo_pct ?? 10;
     const ef = p => formatearMonto(p.precio_transferencia * (1 - pct / 100));
+    const conEf = PROMOS_OK !== true;   // (v303)
     const acc = p => `<button class="ghost" onclick="editarPlan('${p.id}')">✏️ Editar</button> <button class="ghost" onclick="togglePlanActivo('${p.id}', ${!p.activo})">${p.activo ? 'Desactivar' : 'Activar'}</button>`;
-    const rows = PLANES_CACHE.map(p => `<tr style="cursor:default; ${p.activo ? '' : 'opacity:.5;'}"><td><b>${xe(p.nombre)}</b>${p.activo ? '' : ' <span class="pill">inactivo</span>'}${tcPlanLinea(p)}</td><td>${p.dias_por_semana ?? 'Libre'}</td><td>${p.turnos_por_mes ?? 'Sin límite'}</td><td>${p.duracion_dias} días</td><td>${xe(formatearMonto(p.precio_transferencia))}</td><td>${xe(ef(p))}</td><td class="r">${acc(p)}</td></tr>`).join('');
-    const lista = PLANES_CACHE.map(p => `<div class="x-item" style="display:block; ${p.activo ? '' : 'opacity:.5;'}"><div style="font-weight:700;">${xe(p.nombre)}${p.activo ? '' : ' <span class="pill">inactivo</span>'}</div>${tcPlanLinea(p)}<div class="x-sub" style="margin:2px 0 6px;">${p.dias_por_semana ? p.dias_por_semana + ' día(s)/semana' : 'Libre'}${p.turnos_por_mes ? ` · hasta ${p.turnos_por_mes} turnos/mes` : ''} · dura ${p.duracion_dias} días</div><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>Transferencia <b>${xe(formatearMonto(p.precio_transferencia))}</b></span><span>Efectivo <b>${xe(ef(p))}</b></span></div><div class="x-btns" style="margin-top:8px;">${acc(p)}</div></div>`).join('');
+    const rows = PLANES_CACHE.map(p => `<tr style="cursor:default; ${p.activo ? '' : 'opacity:.5;'}"><td><b>${xe(p.nombre)}</b>${p.activo ? '' : ' <span class="pill">inactivo</span>'}${tcPlanLinea(p)}</td><td>${p.dias_por_semana ?? 'Libre'}</td><td>${p.turnos_por_mes ?? 'Sin límite'}</td><td>${p.duracion_dias} días</td><td>${xe(formatearMonto(p.precio_transferencia))}</td>${conEf ? `<td>${xe(ef(p))}</td>` : ''}<td class="r">${acc(p)}</td></tr>`).join('');
+    const lista = PLANES_CACHE.map(p => `<div class="x-item" style="display:block; ${p.activo ? '' : 'opacity:.5;'}"><div style="font-weight:700;">${xe(p.nombre)}${p.activo ? '' : ' <span class="pill">inactivo</span>'}</div>${tcPlanLinea(p)}<div class="x-sub" style="margin:2px 0 6px;">${p.dias_por_semana ? p.dias_por_semana + ' día(s)/semana' : 'Libre'}${p.turnos_por_mes ? ` · hasta ${p.turnos_por_mes} turnos/mes` : ''} · dura ${p.duracion_dias} días</div><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>Transferencia <b>${xe(formatearMonto(p.precio_transferencia))}</b></span>${conEf ? `<span>Efectivo <b>${xe(ef(p))}</b></span>` : ''}</div><div class="x-btns" style="margin-top:8px;">${acc(p)}</div></div>`).join('');
     cont.className = '';
-    cont.innerHTML = `<div class="x-tbl-wrap" style="overflow-x:auto;"><table class="x-tbl"><thead><tr><th>Plan</th><th>Días/sem</th><th>Turnos/mes</th><th>Dura</th><th>Transferencia</th><th>Efectivo</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="x-lst" style="padding:10px; background:none; border:0;">${lista}</div>`;
+    cont.innerHTML = `<div class="x-tbl-wrap" style="overflow-x:auto;"><table class="x-tbl"><thead><tr><th>Plan</th><th>Días/sem</th><th>Turnos/mes</th><th>Dura</th><th>${conEf ? 'Transferencia' : 'Precio'}</th>${conEf ? '<th>Efectivo</th>' : ''}<th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="x-lst" style="padding:10px; background:none; border:0;">${lista}</div>`;
   }catch(e){ cont.innerHTML = 'Error: ' + e.message; }
 }
 
