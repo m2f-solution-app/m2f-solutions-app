@@ -6423,7 +6423,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 296;
+const APP_VERSION = 297;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -8193,14 +8193,19 @@ async function cargarInicioProfesor(){
     const lunes = ipSumarDias(hoy, -((dow + 6) % 7));
     const domingo = ipSumarDias(lunes, 6);
     const desde14 = ipSumarDias(hoy, -13);
-    const [tHoy, horarios, tRango, tSinRutina] = await Promise.all([
-      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,asistencia_marcada_en,duracion_min,rutina_dia_id,rutina_ajustada_en,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)&fecha=eq.${hoy}&estado=neq.cancelado${pf}&order=hora`),
+    const conSede = !!(typeof sucOn === 'function' && sucOn() && SUC.ok === true), sedeIni = conSede ? sucSel() : null;   // (v297)
+    const cSuc = conSede ? ',sucursal_id' : '';
+    const [tHoy0, horarios0, tRango0, tSinRutina0] = await Promise.all([
+      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,asistencia_marcada_en,duracion_min,rutina_dia_id,rutina_ajustada_en,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)${cSuc}&fecha=eq.${hoy}&estado=neq.cancelado${pf}&order=hora`),
       (salaHorario()   // (v105) por horario: el cupo de cada hora es el de la sala
         ? sb(`sala_horarios?select=hora_inicio,hora_fin,cupo&gimnasio_id=eq.${salaGym()}&dia_semana=eq.${dow}&activo=eq.true`).then(r => r.map(x => ({ hora_inicio: x.hora_inicio, hora_fin: x.hora_fin, cupo_por_turno: x.cupo })))
-        : sb(`horarios_trabajo?select=profesor_id,hora_inicio,hora_fin,cupo_por_turno&dia_semana=eq.${dow}&activo=eq.true${profId ? '&profesor_id=eq.' + profId : ''}`)),
-      sb(`turnos?select=fecha,hora,asistio&fecha=gte.${desde14}&fecha=lte.${domingo}&estado=neq.cancelado${pf}&limit=3000`),
-      sb(`turnos?select=alumno_id,fecha,alumnos(nombre,tipo_alumno_id)&rutina_dia_id=is.null&fecha=gte.${hoy}&fecha=lte.${ipSumarDias(hoy, 7)}&estado=neq.cancelado${srvOn() ? '&servicio_id=is.null' : ''}${pf}&limit=300`),   // (v263) los turnos de un servicio (Quiropraxia, Kinesiología…) no llevan rutina: no cuentan como "sin rutina"
+        : sb(`horarios_trabajo?select=profesor_id,hora_inicio,hora_fin,cupo_por_turno${cSuc}&dia_semana=eq.${dow}&activo=eq.true${profId ? '&profesor_id=eq.' + profId : ''}`)),
+      sb(`turnos?select=fecha,hora,asistio${cSuc}&fecha=gte.${desde14}&fecha=lte.${domingo}&estado=neq.cancelado${pf}&limit=3000`),
+      sb(`turnos?select=alumno_id,fecha,alumnos(nombre,tipo_alumno_id)${cSuc}&rutina_dia_id=is.null&fecha=gte.${hoy}&fecha=lte.${ipSumarDias(hoy, 7)}&estado=neq.cancelado${srvOn() ? '&servicio_id=is.null' : ''}${pf}&limit=300`),   // (v263) los turnos de un servicio (Quiropraxia, Kinesiología…) no llevan rutina: no cuentan como "sin rutina"
     ]);
+    const enSedeIni = t => !sedeIni || !t.sucursal_id || t.sucursal_id === sedeIni;   // (v297) sin sede cargada = se ve en todas, como en la Agenda
+    const tHoy = tHoy0.filter(enSedeIni), tRango = tRango0.filter(enSedeIni), tSinRutina = tSinRutina0.filter(enSedeIni);
+    const horarios = (sedeIni && !salaHorario()) ? sucFiltrarHor(horarios0) : horarios0;
     const [wMap, prog, rotFin, recs, bajas] = await Promise.all([ cargarWellnessDelDia(hoy, tHoy), cargarProgresoTurnos(tHoy), cargarRotativasPorTerminar(hoy), cargarRecordsRecientes(hoy), cargarBajasPeso() ]);
     WELLNESS_DIA = wMap;   // (v117) el popup del turno lee WELLNESS_DIA: sin esto, abierto desde Inicio decía "todavía no completó el Wellness" aunque lo hubiera completado
 
@@ -11991,7 +11996,8 @@ async function sucCambiar(id){
   const vis = n => { const e = document.getElementById('subvista' + n); return e && e.style.display !== 'none'; };
   try{
     if (vis('Agenda')) renderAgenda();
-    if (vis('Profesores')){ await sucRecargarProfSedes(); renderListaProfesores(); }
+    if (vis('Profesores')){ await sucRecargarProfSedes(); renderListaProfesores(); cargarListaRecepcion(); }   // (v297) también la lista de Recepción
+    if (vis('Inicio')) cargarInicioProfesor();   // (v297) el Inicio sigue la sede elegida
     if (vis('Alumnos')) renderListaAlumnos();
     if (vis('Dashboard')) cargarDashboardAdmin();
     if (vis('Clases')){ clAplicarSede(); clRenderEn(); }   // (v146)
@@ -16312,14 +16318,18 @@ async function cargarListaRecepcion(){
       try{ rows = await sb(`perfiles?select=id,nombre,email,sucursal_id&rol=eq.recepcion&gimnasio_id=eq.${PERFIL_ACTUAL.gimnasio_id}&order=nombre.asc`); conSede = true; }catch(e){ rows = null; }
     }
     if (!rows) rows = await sb(`perfiles?select=id,nombre,email&rol=eq.recepcion&gimnasio_id=eq.${PERFIL_ACTUAL.gimnasio_id}&order=nombre.asc`);
-    cont.innerHTML = rows.length ? rows.map(p => {
+    const SR = (conSede && typeof sucSel === 'function') ? sucSel() : null;   // (v297) sede elegida arriba: solo las cuentas de esa sede y las que ven todas
+    const totalRec = rows.length;
+    if (SR) rows = rows.filter(p => !p.sucursal_id || p.sucursal_id === SR);
+    const notaRec = SR ? `<div class="muted" style="font-size:12.5px; margin-bottom:6px;">📍 ${escaparHtml(sucNombre(SR))}: ${rows.length} de ${totalRec}. Se ven las cuentas de esa sede y las que ven todas las sedes. Para ver todas, elegí <b>Todas</b> arriba.</div>` : '';
+    cont.innerHTML = notaRec + (rows.length ? rows.map(p => {
       const dni = (p.email || '').replace(/^rec-/, '').replace(/@m2fsolutions\.local$/, '');
       const nom = escaparHtml(p.nombre || '').replace(/'/g, '&apos;');
       return `<div class="rc-row"><span>${escaparHtml(p.nombre || '')} <span class="muted">· DNI ${escaparHtml(dni)}</span></span><span class="rc-act">
         ${conSede ? `<select class="rc-sede" aria-label="Sede de ${escaparHtml(p.nombre || '')}" onchange="recAsignarSede('${p.id}', this.value)">${sucRecOpts(p.sucursal_id)}</select>` : ''}
         <button class="secondary rc-mini" onclick="resetearAccesoRecepcion('${p.id}','${nom}')">🔁 Contraseña nueva</button>
         <button class="secondary rc-mini" style="color:var(--danger);" onclick="quitarRecepcion('${p.id}','${nom}')">Quitar</button></span></div>`;
-    }).join('') : '<div class="muted" style="font-size:13px;">Todavía no creaste ningún usuario de Recepción.</div>';
+    }).join('') : `<div class="muted" style="font-size:13px;">${SR && totalRec ? 'No hay usuarios de Recepción en esta sede.' : 'Todavía no creaste ningún usuario de Recepción.'}</div>`);
   }catch(e){ cont.innerHTML = ''; }
 }
 async function resetearAccesoRecepcion(perfilId, nombre){
