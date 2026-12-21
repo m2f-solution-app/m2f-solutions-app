@@ -6422,7 +6422,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 293;
+const APP_VERSION = 294;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -13847,6 +13847,7 @@ function osCobTotal(turnoId){
 }
 function osCobSet(turnoId, k, v){
   const F = OSC.f[turnoId]; if (!F) return; F[k] = v;
+  if (k === 'metodo'){ osCobRepintar(turnoId); return; }   // (v294) cambia la caja sugerida
   const tot = osCobTotal(turnoId), t = document.getElementById('osCobTot_' + turnoId), b = document.getElementById('osCobBtn_' + turnoId);
   if (t) t.textContent = Number.isFinite(tot) ? osArPeso(tot) : '—';
   if (b) b.disabled = !(tot > 0) || OSC.busy;
@@ -13916,6 +13917,7 @@ function osCobHtml(turnoId){
           ${!cos.cobrado ? `<div class="field"><label>Coseguro ($)</label><input inputmode="decimal" value="${xe(F.cos)}" oninput="osCobSet('${turnoId}','cos',this.value)"></div>` : ''}
           ${!est.cobrado ? `<div class="field"><label>Estampillado ($)</label><input inputmode="decimal" value="${xe(F.est)}" oninput="osCobSet('${turnoId}','est',this.value)"></div>` : ''}
           <div class="field"><label>Pagó con</label><select onchange="osCobSet('${turnoId}','metodo',this.value)">${OSC_METODOS.map(m => `<option value="${m[0]}" ${F.metodo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></div>
+          ${cajxHtml('osc_' + turnoId, turnoId, F.metodo)}
         </div>
         <div style="margin-top:6px;">Total a cobrar: <b id="osCobTot_${turnoId}">${Number.isFinite(osCobTotal(turnoId)) ? osArPeso(osCobTotal(turnoId)) : '—'}</b></div>
         <button type="button" id="osCobBtn_${turnoId}" style="margin-top:8px;" ${osCobTotal(turnoId) > 0 && !OSC.busy ? '' : 'disabled'} onclick="osCobRegistrar('${turnoId}')">💵 Cobrar</button>`;
@@ -13928,10 +13930,12 @@ async function osCobRegistrar(turnoId){
   const i = e.info, cos = i.coseguro.cobrado ? 0 : osArNum(F.cos || '0'), est = i.estampillado.cobrado ? 0 : osArNum(F.est || '0');
   if (!Number.isFinite(cos) || !Number.isFinite(est) || cos < 0 || est < 0){ toast('Revisá los montos.', true); return; }
   if (cos + est <= 0){ toast('Poné el coseguro o el estampillado.', true); return; }
+  const cajaX = cajxElegida('osc_' + turnoId, turnoId, F.metodo);   // (v294)
   OSC.busy = true; osCobRepintar(turnoId);
   try{
     const r = await sb('rpc/os_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_coseguro: cos, p_estampillado: est, p_metodo: F.metodo || 'efectivo' }) });
-    toast('Cobro registrado ✓ ' + osArPeso(r && r.total));
+    const avisoX = await cajxAsignar(r, (r && r.ids) || [], cajaX);
+    toast('Cobro registrado ✓ ' + osArPeso(r && r.total) + avisoX, !!avisoX);
     const asis = e.asis; delete OSC.c[turnoId]; OSC.busy = false;
     await osCobCargar(turnoId, asis);
   }catch(x){ OSC.busy = false; toast(extraerMensajeError(x), true); osCobRepintar(turnoId); }
@@ -13955,6 +13959,7 @@ function osCobPopupPintar(){
   const el = document.getElementById('modalAsistenciaOs'); if (!el) return;
   const c = ASISTENCIA_MODAL_CTX;
   if (!c || !c.turnoId || (!osCobPuede() && !svcPuede())){ el.innerHTML = ''; return; }
+  CAJX.alu[c.turnoId] = c.alumnoId;   // (v294)
   let h = '';
   if (osCobPuede()){
     OSC.alu[c.turnoId] = { id: c.alumnoId, nombre: c.nombre, serv: !!((typeof AGENDA_TURNOS !== 'undefined' && AGENDA_TURNOS[c.turnoId] || {}).servicio_id) };   // (v267)
@@ -13968,6 +13973,7 @@ function osCobPopupPintar(){
 // Recepción: ficha del paciente (turno de hoy)
 function rcOsBloque(f, tHoy){
   if (!tHoy) return '';
+  CAJX.alu[tHoy.id] = f.alumno_id;   // (v294)
   let h = '';
   if (osCobPuede()){
     OSC.alu[tHoy.id] = { id: f.alumno_id, nombre: f.nombre, serv: !!tHoy.servicio_id };   // (v267)
@@ -13984,6 +13990,52 @@ function rcOsBloque(f, tHoy){
 // SQL: v276-servicios-precios.sql. Los precios viven en una tabla cerrada (el paciente no los ve). Cada profesional puede tener el suyo; si no, rige el del servicio; al cobrar se puede cambiar el monto.
 const SVP = { ok: null, filas: [], general: false, yo: null, cargando: false, busy: false, vals: {}, fallo: false };
 const SVC = { ok: null, c: {}, f: {}, busy: false, anul: null };
+// ===== (v294) Elegir a qué caja entra el cobro de una sesión o del coseguro / estampillado =====
+// SQL: v294-cobro-elegir-caja.sql (os_ingresos_asignar_caja). El cobro se registra en la caja sugerida según cómo pagó y, si se eligió otra, se mueve ahí.
+// El selector aparece solo si la sede tiene 2+ cajas activas y el SQL está instalado.
+const CAJX = { ok: null, probando: false, alu: {}, sel: {} };   // sel[clave] = { tipo, caja }
+function cajxProbar(){
+  if (CAJX.ok !== null || CAJX.probando) return;
+  CAJX.probando = true;
+  sb('rpc/os_ingresos_asignar_caja', { method: 'POST', body: JSON.stringify({ p_ids: [], p_caja_id: null }) })
+    .then(() => { CAJX.ok = true; }).catch(() => { CAJX.ok = false; })
+    .then(() => { CAJX.probando = false; cajxRepintar(); });
+}
+function cajxRepintar(){
+  try{ Object.keys(SVC.c).forEach(t => svcRepintar(t)); }catch(e){}
+  try{ Object.keys(OSC.c).forEach(t => osCobRepintar(t)); }catch(e){}
+}
+function cajxOpciones(turnoId, metodo){
+  if (CAJX.ok === null){ cajxProbar(); return null; }
+  if (!CAJX.ok) return null;
+  const act = cobCajasLista(turnoId);
+  if (!act || !act.length) return null;
+  const tipo = cobrarCajaTipo(metodo || 'efectivo');
+  const aid = CAJX.alu[turnoId] || ((OSC.alu[turnoId] || {}).id);
+  const al = aid ? (ALUMNOS_CACHE.find(a => a.id === aid) || (typeof ALUMNOS_LISTA_CACHE !== 'undefined' && ALUMNOS_LISTA_CACHE.find(a => a.id === aid)) || {}) : {};
+  let sede = al.sucursal_id;
+  if (!sede || !act.some(c => c.sucursal_id === sede)) sede = (sucPrincipal() && act.some(c => c.sucursal_id === sucPrincipal().id)) ? sucPrincipal().id : act[0].sucursal_id;
+  const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
+  return op.length >= 2 ? { op, tipo } : null;
+}
+function cajxElegida(clave, turnoId, metodo){
+  const o = cajxOpciones(turnoId, metodo); if (!o) return null;
+  const S = CAJX.sel[clave] || {};
+  return (S.tipo === o.tipo && S.caja && o.op.some(c => c.id === S.caja)) ? S.caja : o.op[0].id;
+}
+function cajxSet(clave, tipo, caja){ CAJX.sel[clave] = { tipo, caja }; }
+function cajxHtml(clave, turnoId, metodo){
+  const o = cajxOpciones(turnoId, metodo); if (!o) return '';
+  const val = cajxElegida(clave, turnoId, metodo);
+  return `<div class="field" style="grid-column:1 / -1;"><label>¿A qué caja entra la plata?</label><select onchange="cajxSet('${clave}','${o.tipo}',this.value)">${o.op.map((c, i) => `<option value="${c.id}" ${c.id === val ? 'selected' : ''}>${caj2Ico(c.tipo)} ${xe(c.nombre)}${(i === 0 && c.tipo === o.tipo) ? ' · sugerida' : ''}</option>`).join('')}</select></div>`;
+}
+// Si se eligió una caja distinta de la que usó el sistema, mueve el/los cobros a esa caja. Devuelve '' o un aviso.
+async function cajxAsignar(r, ids, cajaElegida){
+  if (!cajaElegida || !ids || !ids.length) return '';
+  if (r && r.caja_id === cajaElegida) return '';
+  try{ await sb('rpc/os_ingresos_asignar_caja', { method: 'POST', body: JSON.stringify({ p_ids: ids, p_caja_id: cajaElegida }) }); return ''; }
+  catch(x){ return ' · pero no se pudo asignar la caja elegida (quedó en la sugerida): ' + extraerMensajeError(x); }
+}
 function svpSinSql(e){ return /servicio_precios_listar|servicio_cobro|_sv_ctx|42883|PGRST202|Could not find/i.test(String((e && e.message) || e || '')); }
 function fosOk(){ return !!(SRV.lista && SRV.lista.length && ('factura_os' in SRV.lista[0])); }
 function svpOn(){ return srvOn() && SVP.ok !== false; }
@@ -14091,6 +14143,7 @@ function svcRepintar(turnoId){ const el = document.getElementById('svcHost_' + t
 function svcSet(turnoId, k, v){
   const F = SVC.f[turnoId]; if (!F) return; F[k] = v;
   if (k === 'monto'){ const n = osArNum(v), b = document.getElementById('svcBtn_' + turnoId); if (b) b.disabled = !(n > 0) || SVC.busy; }
+  if (k === 'metodo') svcRepintar(turnoId);   // (v294) cambia la caja sugerida
 }
 function svcHtml(turnoId){
   const e = SVC.c[turnoId]; if (!e) return '';
@@ -14114,6 +14167,7 @@ function svcHtml(turnoId){
     <div class="os-grid">
       <div class="field"><label>Monto ($)</label><input inputmode="decimal" value="${xe(F.monto)}" oninput="svcSet('${turnoId}','monto',this.value)"></div>
       <div class="field"><label>Pagó con</label><select onchange="svcSet('${turnoId}','metodo',this.value)">${OSC_METODOS.map(m => `<option value="${m[0]}" ${F.metodo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></div>
+      ${cajxHtml('svc_' + turnoId, turnoId, F.metodo)}
     </div>
     <div class="muted" style="font-size:12px;margin-top:4px;">Entra a la caja de la sede según cómo pagó y suma en el cierre de caja del día.</div>
     <button type="button" id="svcBtn_${turnoId}" style="margin-top:8px;" ${n > 0 && !SVC.busy ? '' : 'disabled'} onclick="svcRegistrar('${turnoId}')">💵 Cobrar sesión</button></div>`;
@@ -14122,10 +14176,12 @@ async function svcRegistrar(turnoId){
   const F = SVC.f[turnoId]; if (!F || SVC.busy) return;
   const n = osArNum(F.monto);
   if (!(n > 0)){ toast('Poné el monto que pagó.', true); return; }
+  const cajaX = cajxElegida('svc_' + turnoId, turnoId, F.metodo);   // (v294)
   SVC.busy = true; svcRepintar(turnoId);
   try{
     const r = await sb('rpc/servicio_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_monto: n, p_metodo: F.metodo || 'efectivo' }) });
-    toast('Sesión cobrada ✓ ' + osArPeso(r && r.monto));
+    const avisoX = await cajxAsignar(r, r && r.id ? [r.id] : [], cajaX);
+    toast('Sesión cobrada ✓ ' + osArPeso(r && r.monto) + avisoX, !!avisoX);
     delete SVC.f[turnoId]; SVC.busy = false; await svcCargar(turnoId, true);
   }catch(x){ SVC.busy = false; toast(extraerMensajeError(x), true); svcRepintar(turnoId); }
 }
@@ -24228,7 +24284,7 @@ function cobCajasLista(id){
     sb('rpc/ingreso_manual_contexto', { method: 'POST', body: JSON.stringify({}) })
       .then(r => { COBCAJ.lista = ((r && r.cajas) || []).map((c, i) => Object.assign({}, c, { activa: true, orden: i })); })
       .catch(() => { COBCAJ.fallo = true; })
-      .then(() => { COBCAJ.cargando = false; if (COBCAJ.lista){ try{ cobrarCajaPintar(id); }catch(e){} } });
+      .then(() => { COBCAJ.cargando = false; if (COBCAJ.lista){ try{ cobrarCajaPintar(id); }catch(e){} try{ cajxRepintar(); }catch(e){} } });   // (v294)
   }
   return null;
 }
