@@ -404,6 +404,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .avi-h{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
   .avi-chips{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
   .avi-fecha{ width:auto; max-width:160px; padding:7px 10px; font-size:13.5px; }
+  .avi-dia{ font-weight:800; font-size:12.5px; text-transform:capitalize; margin:12px 0 0; color:var(--muted); }
   .avi-row{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 0; border-top:1px solid var(--border); }
   .avi-quien{ min-width:200px; flex:1; }
   .avi-acc{ display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
@@ -3178,7 +3179,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="ip-pn-b" id="ipTurnos"><div class="ip-vacio">Cargando...</div></div>
           </section>
           <section class="card ip-pn" id="ipPnAvisar" style="display:none;">
-            <div class="ip-pn-h"><div><b>📣 Avisar hoy</b><div class="ip-sub">A quién recordarle su turno de mañana</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnAvisar" onclick="ipPnMax('ipPnAvisar')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill acc" id="ipAviCount" style="display:none;"></span></div></div>
+            <div class="ip-pn-h"><div><b>📣 Avisar hoy</b><div class="ip-sub">Los turnos del próximo día hábil</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnAvisar" onclick="ipPnMax('ipPnAvisar')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill acc" id="ipAviCount" style="display:none;"></span></div></div>
             <div class="ip-pn-b" id="aviInicio" style="padding:0 18px 14px;"></div>
           </section>
           <section class="card ip-pn" id="ipPnWell">
@@ -5523,6 +5524,7 @@ async function modulosCargar(){
   try{ await cvCargar(); }catch(e){ console.error(e); }   // (v155) cuota variable
   try{ await pftCargar(); }catch(e){ console.error(e); }   // (v162) transferencia de plan fijo
   try{ aplicarPermisosPorRol(); }catch(e){ modAplicarMenu(); }
+  try{ aviCargar(); }catch(e){}   // (v292) ya se sabe si el gimnasio usa Servicios: se arma la ventana 'Avisar hoy' del Inicio
 }
 
 // ---------- (v212) Menú: ítems "a la vista" y "guardados" en ⋯ Más ----------
@@ -14712,32 +14714,56 @@ function hsPintar(){
 }
 
 // ----- (v152) Avisos de turno: "a quién avisar" (el turno es mañana) -----
-const AVI = { ok: null, dias: 1, fecha: null, items: [], cargando: false, busy: {}, ts: 0, err: '' };
+const AVI = { ok: null, modo: 'auto', dias: 1, fecha: null, fechas: [], key: '', fer: {}, ferDia: '', items: [], cargando: false, busy: {}, ts: 0, err: '' };   // (v292) modo 'auto' = lo que toca avisar hoy
 function aviOn(){ return srvOn() && AVI.ok !== false; }
 function aviFechaDe(dias){ const d = new Date(); d.setDate(d.getDate() + dias); return fechaLocalISO(d); }
 function aviHoraAR(){   // hora actual en Argentina (0-23.99)
   try{ const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()); const h = +p.find(x => x.type === 'hour').value, m = +p.find(x => x.type === 'minute').value; return (h % 24) + m / 60; }catch(e){ return new Date().getHours(); }
 }
 // ¿lo va a avisar solo la app a las 10:00? (tiene la app, es para mañana y todavía no son las 10)
-function aviAutoPendiente(it){ return !!(it.tiene_app && !it.aviso_estado && AVI.dias === 1 && aviHoraAR() < 10); }
+function aviAutoPendiente(it){ return !!(it.tiene_app && !it.aviso_estado && it.fecha === aviFechaDe(1) && aviHoraAR() < 10); }   // (v292) la app avisa sola solo los turnos de mañana
+// (v292) Qué fechas toca avisar: desde mañana hasta el próximo día hábil (lunes a viernes, sin feriados cargados).
+// Lunes a jueves = mañana. Viernes = sábado, domingo y lunes. Antes de un feriado, también los días del feriado.
+function aviEsHabil(iso, fer){ const d = new Date(iso + 'T12:00:00').getDay(); return d >= 1 && d <= 5 && !(fer && fer[iso]); }
+function aviFechasAuto(base, fer){
+  const b = new Date((base || aviFechaDe(0)) + 'T12:00:00'), out = [];
+  for (let i = 1; i <= 7; i++){
+    const d = new Date(b); d.setDate(d.getDate() + i); const iso = fechaLocalISO(d);
+    out.push(iso); if (aviEsHabil(iso, fer)) break;
+  }
+  return out;
+}
 function aviPendientes(){ return (AVI.items || []).filter(it => !it.aviso_estado && !aviAutoPendiente(it)); }
 async function aviCargar(dias, forzar){
   if (!srvOn() || !PERFIL_ACTUAL || AVI.ok === false) { aviRender(); return; }
-  if (dias != null) AVI.dias = dias;
-  const fecha = AVI.fecha && AVI.dias === 0 ? AVI.fecha : aviFechaDe(AVI.dias);
-  if (!forzar && AVI.ts && Date.now() - AVI.ts < 15000 && AVI.fecha === fecha) { aviRender(); return; }
-  AVI.cargando = true; AVI.err = ''; aviRender();
+  if (AVI.cargando && !forzar) return;   // (v292) ya se está cargando
+  if (dias != null){ AVI.dias = dias; AVI.modo = 'dia'; }
+  const hoyIso = aviFechaDe(0);
+  AVI.cargando = true; AVI.err = ''; 
   try{
-    const r = await sb('rpc/avisos_turnos_pendientes', { method: 'POST', body: JSON.stringify({ p_fecha: fecha }) });
-    AVI.ok = true; AVI.fecha = (r && r.fecha) || fecha; AVI.items = (r && r.items) || []; AVI.ts = Date.now();
-    if (r && r.servicios === false) { AVI.items = []; }
+    // feriados cargados (solo gimnasios con Cuota mensual): una vez por día
+    if (AVI.modo === 'auto' && AVI.ferDia !== hoyIso){
+      AVI.fer = {};
+      try{ if (typeof cmOn === 'function' && cmOn()){ const fr = await sb(`cm_feriados?select=fecha,abre&fecha=gte.${hoyIso}&fecha=lte.${aviFechaDe(14)}`); (fr || []).forEach(f => { if (f.abre === false) AVI.fer[f.fecha] = 1; }); } }catch(e){}
+      AVI.ferDia = hoyIso;
+    }
+    const fechas = AVI.modo === 'auto' ? aviFechasAuto(hoyIso, AVI.fer) : [AVI.fecha && AVI.dias === 0 ? AVI.fecha : aviFechaDe(AVI.dias)];
+    const key = AVI.modo + ':' + fechas.join(',');
+    if (!forzar && AVI.ts && Date.now() - AVI.ts < 15000 && AVI.key === key){ AVI.cargando = false; aviRender(); return; }
+    aviRender();
+    const rs = await Promise.all(fechas.map(f => sb('rpc/avisos_turnos_pendientes', { method: 'POST', body: JSON.stringify({ p_fecha: f }) })));
+    AVI.ok = true; AVI.key = key; AVI.ts = Date.now(); AVI.fechas = fechas;
+    AVI.fecha = AVI.modo === 'auto' ? null : ((rs[0] && rs[0].fecha) || fechas[0]);
+    AVI.items = [].concat(...rs.map(r => (r && r.items) || [])).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.hora).localeCompare(String(b.hora)));
+    if (rs.some(r => r && r.servicios === false)) AVI.items = [];
   }catch(e){
     const m = rpxMsg(e);
-    if (/avisos_turnos_pendientes|42883|PGRST202|Could not find/i.test(m)) AVI.ok = false;   // v152.sql sin correr: el panel no aparece
+    if (/42883|PGRST202|Could not find the function/i.test(m)) AVI.ok = false;   // v152.sql sin correr: el panel no aparece
     else { AVI.err = extraerMensajeError(e); }
   }
   AVI.cargando = false; aviRender();
 }
+function aviAuto(){ AVI.modo = 'auto'; AVI.fecha = null; aviCargar(null, true); }
 function aviDia(n){ AVI.dias = n; AVI.fecha = null; aviCargar(n, true); }
 function aviFechaElegida(v){
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return;
@@ -14749,7 +14775,7 @@ function aviFechaElegida(v){
 function aviMsg(it){
   const nom = String(it.alumno || '').trim().split(/\s+/)[0] || '';
   const nombre = nom ? nom.charAt(0).toUpperCase() + nom.slice(1).toLowerCase() : '';
-  const cuando = AVI.dias === 1 ? 'mañana' : (AVI.dias === 0 ? 'hoy' : 'el ' + fechaLegible(AVI.fecha));
+  const cuando = it.fecha === aviFechaDe(1) ? 'mañana' : (it.fecha === aviFechaDe(0) ? 'hoy' : 'el ' + fechaLegible(it.fecha));   // (v292) cada turno con su fecha
   const gim = (typeof GIMNASIO_ACTUAL !== 'undefined' && GIMNASIO_ACTUAL && GIMNASIO_ACTUAL.nombre) ? GIMNASIO_ACTUAL.nombre : '';
   const donde = (it.sucursal && sucOn()) ? ' en ' + it.sucursal : (gim ? ' en ' + gim : '');
   const con = it.profesor ? ' con ' + it.profesor : '';
@@ -14789,14 +14815,17 @@ function aviFila(it){
 }
 function aviHtml(compacto){
   const pend = aviPendientes().length, tot = (AVI.items || []).length;
-  const chips = [[1, 'Mañana'], [2, 'Pasado mañana']].map(([n, t]) => `<button type="button" class="srv-chip ${AVI.dias === n && !AVI.fecha ? 'on' : ''}" onclick="aviDia(${n})">${t}</button>`).join('')
-    + `<input type="date" class="avi-fecha" min="${aviFechaDe(0)}" max="${aviFechaDe(7)}" value="${xe(AVI.fecha || '')}" onchange="aviFechaElegida(this.value)" title="Otra fecha">`;
-  const cuando = AVI.fecha ? fechaLegible(AVI.fecha) : fechaLegible(aviFechaDe(AVI.dias));
+  const auto = AVI.modo === 'auto';
+  const chips = `<button type="button" class="srv-chip ${auto ? 'on' : ''}" onclick="aviAuto()" title="Los turnos del próximo día hábil">Toca avisar hoy</button>`
+    + [[1, 'Mañana'], [2, 'Pasado mañana']].map(([n, t]) => `<button type="button" class="srv-chip ${!auto && AVI.dias === n && !AVI.fecha ? 'on' : ''}" onclick="aviDia(${n})">${t}</button>`).join('')
+    + `<input type="date" class="avi-fecha" min="${aviFechaDe(0)}" max="${aviFechaDe(7)}" value="${xe((!auto && AVI.fecha) || '')}" onchange="aviFechaElegida(this.value)" title="Otra fecha">`;
+  const fs = (auto && AVI.fechas && AVI.fechas.length) ? AVI.fechas : [AVI.fecha || aviFechaDe(AVI.dias)];
+  const cuando = fs.length > 1 ? fechaLegible(fs[0]) + ' al ' + fechaLegible(fs[fs.length - 1]) : fechaLegible(fs[0]);
   let cuerpo;
   if (AVI.cargando && !tot) cuerpo = '<div class="muted">Cargando…</div>';
   else if (AVI.err) cuerpo = `<div class="rpx-ban">⚠️ ${xe(AVI.err)}</div>`;
-  else if (!tot) cuerpo = `<div class="muted">No hay turnos para avisar ${AVI.dias === 1 ? 'mañana' : 'ese día'}. Solo se avisan los servicios que tienen activada la casilla “🔔 Avisar el día anterior” (Mi gimnasio → Servicios).</div>`;
-  else cuerpo = (AVI.items || []).map(aviFila).join('');
+  else if (!tot) cuerpo = `<div class="muted">No hay turnos para avisar ${auto ? (fs.length > 1 ? 'del ' + xe(cuando) : 'del ' + xe(cuando)) : 'ese día'}. Solo se avisan los servicios que tienen activada la casilla “🔔 Avisar el día anterior” (Mi gimnasio → Servicios).</div>`;
+  else { let ult = null; cuerpo = (AVI.items || []).map(it => { const cab = (auto && fs.length > 1 && it.fecha !== ult) ? `<div class="avi-dia">${xe(fechaLegible(it.fecha))}</div>` : ''; ult = it.fecha; return cab + aviFila(it); }).join(''); }
   return `<div class="avi-h"><div>${compacto ? '' : '<b>📣 Avisar hoy</b> '}<span class="muted" style="font-size:13px;">${compacto ? 'Turnos del ' : '· turnos del '}${xe(cuando)}</span></div>
     <div style="display:flex;gap:8px;align-items:center;">${tot ? `<span class="pill ${pend ? 'warn' : ''}">${pend ? pend + ' por avisar' : 'Todo avisado ✓'}</span>` : ''}<button type="button" class="ghost avi-b" onclick="aviCargar(null, true)" title="Actualizar">↻</button></div></div>
     <div class="avi-chips">${chips}</div><div class="avi-lista">${cuerpo}</div>`;
@@ -21368,7 +21397,7 @@ let agendaSoloLibres = false;
 function agendaFechaISO(offsetDias){
   const d = new Date();
   d.setDate(d.getDate() + offsetDias);
-  return d.toISOString().slice(0,10);
+  return fechaLocalISO(d);   // (v292) antes era toISOString(): de noche en Argentina ya daba la fecha de mañana
 }
 
 function iniciales(nombre){
@@ -25697,7 +25726,7 @@ async function onCambiarEvalAlumno(){
     return;
   }
   nuevaWrap.style.display = ''; evolWrap.style.display = ''; histWrap.style.display = '';
-  if (!document.getElementById('evalFecha').value) document.getElementById('evalFecha').value = new Date().toISOString().slice(0,10);
+  if (!document.getElementById('evalFecha').value) document.getElementById('evalFecha').value = fechaLocalISO();   // (v292)
   document.getElementById('evalMetricasExtra').innerHTML = '';
   // (24/9) El historial se trae ANTES de armar los módulos para poder precargar
   // "Historial y contexto" / "Observaciones y plan de acción" con lo último
@@ -27638,7 +27667,7 @@ async function guardarEvaluacion(){
   const alumnoId = document.getElementById('evalAlumno').value;
   if (!alumnoId){ toast('Elegí un alumno.', true); return; }
   const profesorId = document.getElementById('profActual').value || null;
-  const fecha = document.getElementById('evalFecha').value || new Date().toISOString().slice(0,10);
+  const fecha = document.getElementById('evalFecha').value || fechaLocalISO();   // (v292)
   const notas = document.getElementById('evalNotas').value.trim() || null;
 
   const metricas = [];
@@ -31967,7 +31996,7 @@ function limitesSemanaEquipo(offset){
   lunes.setHours(0, 0, 0, 0);
   const domingo = new Date(lunes);
   domingo.setDate(lunes.getDate() + 6);
-  const iso = d => d.toISOString().slice(0, 10);
+  const iso = d => fechaLocalISO(d);   // (v292)
   return { desde: iso(lunes), hasta: iso(domingo) };
 }
 
@@ -33856,7 +33885,7 @@ function renderReporteHoja(datos){
       </div>
       ${rfxHtml(datos)}
       <div style="padding:0 20px 18px; font-size:11px; color:#9ca3af; text-align:center;">
-        ${GIMNASIO_ACTUAL?.nombre || ''} · Reporte generado el ${formatearFechaCorta(new Date().toISOString().slice(0,10))}
+        ${GIMNASIO_ACTUAL?.nombre || ''} · Reporte generado el ${formatearFechaCorta(fechaLocalISO())}
       </div>
     </div>
   `;
@@ -34185,7 +34214,7 @@ async function descargarReportePdf(){
 
     if (fx){ try{ await rfxPdf(doc, y + 8, { alumno, fx }); }catch(e){ console.warn('PDF evaluación funcional', e); toast('El PDF se generó, pero la parte de Evaluación funcional falló: ' + e.message, true); } }   // (v241)
 
-    doc.save(`Reporte - ${alumno.nombre} - ${new Date().toISOString().slice(0,10)}.pdf`);
+    doc.save(`Reporte - ${alumno.nombre} - ${fechaLocalISO()}.pdf`);
     toast('PDF descargado ✓');
   }catch(e){
     toast('Error generando el PDF: ' + e.message, true);
@@ -36328,7 +36357,7 @@ async function avisarSiSuperaLimitePlan(alumnoId, fecha){
     const inicioMes = fecha.slice(0,8) + '01'; // YYYY-MM-01
     const d = new Date(inicioMes + 'T00:00:00');
     d.setMonth(d.getMonth() + 1);
-    const inicioMesSiguiente = d.toISOString().slice(0,10);
+    const inicioMesSiguiente = dateAIso(d);   // (v292)
     const delMes = await sb(`turnos?select=id&alumno_id=eq.${alumnoId}&estado=neq.cancelado&fecha=gte.${inicioMes}&fecha=lt.${inicioMesSiguiente}`);
     if (delMes.length > plan.turnos_por_mes){
       toast(`Aviso: ya usaste ${delMes.length} de ${plan.turnos_por_mes} turnos de tu plan "${plan.plan_nombre}" este mes.`, true);
@@ -37107,7 +37136,7 @@ async function comenzarEntrenamiento(rutinaDiaId, alumnoId, nombreDia){
   let rutinaIdDelDia = null;
   try{
     const [diaInfo] = await sb(`rutina_dias?id=eq.${rutinaDiaId}&select=fecha,rutina_id`);
-    const hoy = new Date().toISOString().slice(0,10);
+    const hoy = fechaLocalISO();   // (v292)
     if (diaInfo && diaInfo.fecha > hoy){
       toast(`Esa rutina es del ${formatearFechaCorta(diaInfo.fecha)}, todavía no llegó ese día — vas a poder empezarla recién ese día.`, true);
       return;
