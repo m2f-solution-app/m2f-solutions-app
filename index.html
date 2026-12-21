@@ -6422,7 +6422,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 292;
+const APP_VERSION = 293;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -14714,14 +14714,15 @@ function hsPintar(){
 }
 
 // ----- (v152) Avisos de turno: "a quién avisar" (el turno es mañana) -----
-const AVI = { ok: null, modo: 'auto', dias: 1, fecha: null, fechas: [], key: '', fer: {}, ferDia: '', items: [], cargando: false, busy: {}, ts: 0, err: '' };   // (v292) modo 'auto' = lo que toca avisar hoy
+const AVI = { ok: null, hasta: null, infoDia: '', modo: 'auto', dias: 1, fecha: null, fechas: [], key: '', fer: {}, ferDia: '', items: [], cargando: false, busy: {}, ts: 0, err: '' };   // (v292) modo 'auto' = lo que toca avisar hoy
 function aviOn(){ return srvOn() && AVI.ok !== false; }
 function aviFechaDe(dias){ const d = new Date(); d.setDate(d.getDate() + dias); return fechaLocalISO(d); }
 function aviHoraAR(){   // hora actual en Argentina (0-23.99)
   try{ const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()); const h = +p.find(x => x.type === 'hour').value, m = +p.find(x => x.type === 'minute').value; return (h % 24) + m / 60; }catch(e){ return new Date().getHours(); }
 }
 // ¿lo va a avisar solo la app a las 10:00? (tiene la app, es para mañana y todavía no son las 10)
-function aviAutoPendiente(it){ return !!(it.tiene_app && !it.aviso_estado && it.fecha === aviFechaDe(1) && aviHoraAR() < 10); }   // (v292) la app avisa sola solo los turnos de mañana
+// (v293) con el SQL v293 la app avisa sola hasta el próximo día hábil (AVI.hasta); sin ese SQL, solo los de mañana
+function aviAutoPendiente(it){ return !!(it.tiene_app && !it.aviso_estado && aviHoraAR() < 10 && it.fecha > aviFechaDe(0) && (it.fecha === aviFechaDe(1) || (AVI.hasta && it.fecha <= AVI.hasta))); }
 // (v292) Qué fechas toca avisar: desde mañana hasta el próximo día hábil (lunes a viernes, sin feriados cargados).
 // Lunes a jueves = mañana. Viernes = sábado, domingo y lunes. Antes de un feriado, también los días del feriado.
 function aviEsHabil(iso, fer){ const d = new Date(iso + 'T12:00:00').getDay(); return d >= 1 && d <= 5 && !(fer && fer[iso]); }
@@ -14746,6 +14747,11 @@ async function aviCargar(dias, forzar){
       AVI.fer = {};
       try{ if (typeof cmOn === 'function' && cmOn()){ const fr = await sb(`cm_feriados?select=fecha,abre&fecha=gte.${hoyIso}&fecha=lte.${aviFechaDe(14)}`); (fr || []).forEach(f => { if (f.abre === false) AVI.fer[f.fecha] = 1; }); } }catch(e){}
       AVI.ferDia = hoyIso;
+    }
+    if (AVI.infoDia !== hoyIso){   // (v293) hasta qué día avisa sola la app (SQL v293); sin el SQL queda null = solo mañana
+      AVI.hasta = null;
+      try{ const inf = await sb('rpc/avisos_auto_info', { method: 'POST', body: '{}' }); AVI.hasta = (inf && inf.hasta) || null; }catch(e){}
+      AVI.infoDia = hoyIso;
     }
     const fechas = AVI.modo === 'auto' ? aviFechasAuto(hoyIso, AVI.fer) : [AVI.fecha && AVI.dias === 0 ? AVI.fecha : aviFechaDe(AVI.dias)];
     const key = AVI.modo + ':' + fechas.join(',');
