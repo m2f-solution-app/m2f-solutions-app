@@ -2344,13 +2344,14 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   /* Celu: orden pensado para el día a día (turnos → atención → wellness → números) */
   /* (v149) gimnasio sin Wellness: se esconden las piezas que solo existen por él */
   body.sin-wellness .se-sem, body.sin-wellness .se-wl, body.sin-wellness .se-alr, body.sin-wellness .wl-col{ display:none !important; }
-  #ipPnTurnos{ order:1; } #ipPnAlertas{ order:2; } #ipPnWell{ order:3; } #ipPnDash{ order:4; }
+  #ipPnTurnos{ order:1; } #ipPnAvisar{ order:2; } #ipPnAlertas{ order:3; } #ipPnWell{ order:4; } #ipPnDash{ order:5; }   /* (v292) Avisar hoy vive en el Inicio */
   /* PC: 4 paneles a la vista, sin scroll de página */
   @media (min-width:1000px){
     #ipHero, #ipTiles{ display:none; }
     .ip-acts{ display:flex; }
     .ip-grid{ grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:16px; height:calc(100vh - 330px); min-height:680px; }
-    #ipPnTurnos, #ipPnWell, #ipPnAlertas, #ipPnDash{ order:0; }
+    #ipPnTurnos, #ipPnAvisar, #ipPnWell, #ipPnAlertas, #ipPnDash{ order:0; }
+    .ip-grid{ grid-auto-rows:minmax(340px, auto); }   /* (v292) si hay más de 4 ventanas, las de abajo no quedan aplastadas */
     .ip-turnos{ display:grid; grid-template-columns:150px 1fr; height:100%; }
     .ip-slots{ flex-direction:column; overflow:auto; padding:0; gap:0; border-right:1px solid var(--border); }
     .ip-sl{ border-radius:0; min-width:0; background:transparent; border:0; border-bottom:1px solid var(--border); border-left:3px solid transparent; padding:10px 14px; }
@@ -3176,6 +3177,10 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="ip-pn-h"><div><b>Turnos de hoy</b><div class="ip-sub" id="ipTurnosSub"></div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnTurnos" onclick="ipPnMax('ipPnTurnos')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><button class="sec-link" onclick="cambiarSubvista('agenda')">Ver agenda ›</button></div></div>
             <div class="ip-pn-b" id="ipTurnos"><div class="ip-vacio">Cargando...</div></div>
           </section>
+          <section class="card ip-pn" id="ipPnAvisar" style="display:none;">
+            <div class="ip-pn-h"><div><b>📣 Avisar hoy</b><div class="ip-sub">A quién recordarle su turno de mañana</div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnAvisar" onclick="ipPnMax('ipPnAvisar')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill acc" id="ipAviCount" style="display:none;"></span></div></div>
+            <div class="ip-pn-b" id="aviInicio" style="padding:0 18px 14px;"></div>
+          </section>
           <section class="card ip-pn" id="ipPnWell">
             <div class="ip-pn-h"><div><b>Wellness a revisar</b><div class="ip-sub" id="ipWellSub"></div></div><div class="ip-hr"><button type="button" class="ip-max-btn" data-pn="ipPnWell" onclick="ipPnMax('ipPnWell')" title="Ver esta ventana a pantalla completa">⤢ Ampliar</button><span class="ip-pill acc" id="ipWellCount"></span></div></div>
             <div class="ip-sem" id="ipSem"></div>
@@ -3913,7 +3918,6 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
           <div class="dias-scroll" id="agendaDiasScroll"></div>
         </div>
         <div class="card avi-card conf-card" id="confAgenda" style="display:none;"></div>
-        <div class="card avi-card" id="aviAgenda" style="display:none;"></div>
         <div class="kpis" id="agendaKpis"></div>
         <div id="agendaTimelineWrap">Elegí un día.</div>
       </div>
@@ -6416,7 +6420,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 291;
+const APP_VERSION = 292;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -8172,6 +8176,7 @@ async function cargarInicioProfesor(){
   const root = document.getElementById('subvistaInicio');
   if (!root || root.style.display === 'none') return;
   if (typeof pftRefrescar === 'function') pftRefrescar();   // (v162) transferencias de plan fijo por confirmar
+  try{ aviCargar(); }catch(e){}   // (v292) ventana 'Avisar hoy' del Inicio (usa caché de 15 s)
   try{
     const ahora = new Date();
     const hoy = dateAIso(ahora);
@@ -14782,7 +14787,7 @@ function aviFila(it){
   return `<div class="avi-row"><div class="avi-quien"><b>${xe(it.hora)}–${xe(it.hora_fin)}</b> ${xe(it.alumno)}${it.tiene_app ? ' <span class="pill" title="Tiene la app">📱</span>' : ''}
     <div class="muted" style="font-size:12.5px;">${it.icono ? xe(it.icono) + ' ' : ''}${xe(it.servicio)}${it.profesor ? ' · ' + xe(it.profesor) : ''}${sede}</div></div><div class="avi-acc">${acc}</div></div>`;
 }
-function aviHtml(){
+function aviHtml(compacto){
   const pend = aviPendientes().length, tot = (AVI.items || []).length;
   const chips = [[1, 'Mañana'], [2, 'Pasado mañana']].map(([n, t]) => `<button type="button" class="srv-chip ${AVI.dias === n && !AVI.fecha ? 'on' : ''}" onclick="aviDia(${n})">${t}</button>`).join('')
     + `<input type="date" class="avi-fecha" min="${aviFechaDe(0)}" max="${aviFechaDe(7)}" value="${xe(AVI.fecha || '')}" onchange="aviFechaElegida(this.value)" title="Otra fecha">`;
@@ -14792,24 +14797,31 @@ function aviHtml(){
   else if (AVI.err) cuerpo = `<div class="rpx-ban">⚠️ ${xe(AVI.err)}</div>`;
   else if (!tot) cuerpo = `<div class="muted">No hay turnos para avisar ${AVI.dias === 1 ? 'mañana' : 'ese día'}. Solo se avisan los servicios que tienen activada la casilla “🔔 Avisar el día anterior” (Mi gimnasio → Servicios).</div>`;
   else cuerpo = (AVI.items || []).map(aviFila).join('');
-  return `<div class="avi-h"><div><b>📣 Avisar hoy</b> <span class="muted" style="font-size:13px;">· turnos del ${xe(cuando)}</span></div>
+  return `<div class="avi-h"><div>${compacto ? '' : '<b>📣 Avisar hoy</b> '}<span class="muted" style="font-size:13px;">${compacto ? 'Turnos del ' : '· turnos del '}${xe(cuando)}</span></div>
     <div style="display:flex;gap:8px;align-items:center;">${tot ? `<span class="pill ${pend ? 'warn' : ''}">${pend ? pend + ' por avisar' : 'Todo avisado ✓'}</span>` : ''}<button type="button" class="ghost avi-b" onclick="aviCargar(null, true)" title="Actualizar">↻</button></div></div>
     <div class="avi-chips">${chips}</div><div class="avi-lista">${cuerpo}</div>`;
 }
 function aviRender(){
-  ['aviAgenda', 'aviRecep'].forEach(id => {
-    const el = document.getElementById(id); if (!el) return;
-    const ver = !!(PERFIL_ACTUAL && srvOn() && AVI.ok !== false);
-    el.style.display = ver ? '' : 'none';
-    if (ver) el.innerHTML = aviHtml();
-  });
+  const ver = !!(PERFIL_ACTUAL && srvOn() && AVI.ok !== false);
+  const rc = document.getElementById('aviRecep');
+  if (rc){ rc.style.display = ver ? '' : 'none'; if (ver) rc.innerHTML = aviHtml(); }
+  // (v292) la ventana del Inicio: no está dentro de la Agenda para no mezclar "turnos de mañana" con el día que se mira
+  const pn = document.getElementById('ipPnAvisar'), ini = document.getElementById('aviInicio');
+  if (pn && ini){
+    pn.style.display = ver ? '' : 'none';
+    if (ver){
+      ini.innerHTML = aviHtml(true);
+      const cnt = document.getElementById('ipAviCount'), pend = aviPendientes().length;
+      if (cnt){ cnt.style.display = pend ? '' : 'none'; cnt.textContent = pend ? pend + ' por avisar' : ''; }
+    }
+  }
 }
 (function aviEngancharVistas(){
   try{
     const o = window.cambiarSubvista; if (typeof o !== 'function') return;
     window.cambiarSubvista = function(v){
       const r = o.apply(this, arguments);
-      try{ if (v === 'agenda' || v === 'recepcion'){ aviCargar(); confCargar(); } if (v === 'recepcion') dcpCargar(); }catch(e){}
+      try{ if (v === 'agenda' || v === 'recepcion'){ confCargar(); } if (v === 'recepcion'){ aviCargar(); } if (v === 'recepcion') dcpCargar(); }catch(e){}   // (v292) 'Avisar hoy' ya no va en la Agenda: está en el Inicio (lo carga cargarInicioProfesor) y en Recepción
       try{ osqBotonesSync(); if (v === 'recepcion') osqRenovCargar(); }catch(e){}   // (v267)
       return r;
     };
