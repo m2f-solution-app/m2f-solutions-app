@@ -6416,7 +6416,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 290;
+const APP_VERSION = 291;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -21459,7 +21459,7 @@ async function renderAgenda(){
   wrap.innerHTML = 'Cargando...';
   try{
     const idsProf = profesores.map(p => p.id);
-    let horarios, turnosDelDia; const esperaSala = {};
+    let horarios, turnosDelDia; const esperaSala = {}; let srvRangosDia = [];
     if (SH){
       const gid = salaGym();
       const [fr, tu, esp] = await Promise.all([
@@ -21479,9 +21479,10 @@ async function renderAgenda(){
     } else {
     [horarios, turnosDelDia] = await Promise.all([
       sb(`horarios_trabajo?profesor_id=in.(${idsProf.join(',')})&dia_semana=eq.${dow}&activo=eq.true`),
-      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,rutina_dia_id,rutina_ajustada_en,rutina_ajuste_motivo,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)${srvCols()}&fecha=eq.${fecha}&profesor_id=in.(${idsProf.join(',')})&estado=neq.cancelado`),
+      sb(`turnos?select=id,hora,profesor_id,alumno_id,asistio,rutina_dia_id,rutina_ajustada_en,rutina_ajuste_motivo,rutina_dias(nombre_dia),alumnos(nombre,tipo_alumno_id)${srvCols()}${(sucOn() && SUC.ok === true) ? ',sucursal_id' : ''}&fecha=eq.${fecha}&profesor_id=in.(${idsProf.join(',')})&estado=neq.cancelado`),
     ]);
     horarios = sucFiltrarHor(horarios);   // (v140) solo la sede elegida
+    srvRangosDia = await agendaRangosServicio(idsProf, dow);   // (v291) horarios propios de cada servicio
     }
 
     // Progreso en vivo (24/9, pedido de Martin): a medida que el alumno va finalizando
@@ -21517,6 +21518,7 @@ async function renderAgenda(){
     // antes se sobreescribía y solo quedaba el último rango cargado).
     const horariosPorProfesor = {};
     horarios.forEach(h => (horariosPorProfesor[h.profesor_id] = horariosPorProfesor[h.profesor_id] || []).push(h));
+    agendaCompletarHoras(horariosPorProfesor, srvRangosDia, turnosDelDia, SH);   // (v291) que ningún turno quede sin dibujar
 
     let totalOcup = 0, totalReservados = 0, totalCupos = 0, franjasVacias = 0, totalPresentes = 0, totalAusentes = 0, totalAusentesAuto = 0;
     const bloquesHtml = [];
@@ -21612,15 +21614,77 @@ async function renderAgenda(){
       <div class="kpi"><div class="num">${totalPresentes}/${totalReservados}</div><div class="label">Asistencia marcada${totalAusentes?` · ${totalAusentes} ausente${totalAusentes===1?'':'s'}`:''}${totalAusentesAuto?` (${totalAusentesAuto} sin confirmar)`:''}</div></div>
     `;
 
+    const clasesHtml = await agendaClasesHtml(fecha, dow);   // (v291) 🏋️ clases del día (Cuota mensual)
     if (!bloquesHtml.length){
-      wrap.innerHTML = SH ? '<div class="empty">La sala no tiene horarios cargados para ese día. Se cargan en Horarios → Sala y cupos.</div>' : '<div class="empty">Sin horario de trabajo cargado para ese día.</div>';
+      wrap.innerHTML = (SH ? '<div class="empty">La sala no tiene horarios cargados para ese día. Se cargan en Horarios → Sala y cupos.</div>' : '<div class="empty">Sin horario de trabajo cargado para ese día.</div>') + clasesHtml;
       return;
     }
     const aviso = agendaSoloLibres
       ? `<div class="filtro-aviso">🔎 Mostrando solo horarios sin nadie anotado <button onclick="toggleAgendaFiltroLibres()">Ver todos</button></div>`
       : '';
-    wrap.innerHTML = aviso + bloquesHtml.join('');
+    wrap.innerHTML = aviso + bloquesHtml.join('') + clasesHtml;
   }catch(e){ wrap.innerHTML = 'Error: ' + e.message; }
+}
+// ----- (v291) Agenda: horarios propios del servicio, red de seguridad y clases del día -----
+async function agendaRangosServicio(idsProf, dow){   // horas del día en que cada profesional da un servicio con horario propio
+  if (!srvOn() || SRV.ok !== true || !idsProf.length) return [];
+  try{
+    const lista = idsProf.join(',');
+    const [ps, sh] = await Promise.all([
+      sb(`profesor_servicios?select=profesor_id,servicio_id&horario_modo=eq.propio&profesor_id=in.(${lista})`),
+      sb(`servicio_horarios?select=profesor_id,servicio_id,hora_inicio,hora_fin,sucursal_id&activo=eq.true&dia_semana=eq.${dow}&profesor_id=in.(${lista})`)
+    ]);
+    const propio = new Set((ps || []).map(x => x.profesor_id + '|' + x.servicio_id));
+    return sucFiltrarHor((sh || []).filter(x => propio.has(x.profesor_id + '|' + x.servicio_id)));
+  }catch(e){ return []; }
+}
+function agendaCompletarHoras(hp, srv, turnos, SH){   // suma las horas que faltan: servicios con horario propio y cualquier turno suelto
+  if (SH) return;   // la sala ya muestra los turnos sueltos
+  const hh = t => parseInt(String(t).slice(0, 2), 10), cub = {};
+  const marcar = (pid, h) => { (cub[pid] = cub[pid] || new Set()).add(h); };
+  Object.keys(hp).forEach(pid => hp[pid].forEach(r => { for (let h = hh(r.hora_inicio); h < hh(r.hora_fin); h++) marcar(pid, h); }));
+  const sumar = (pid, h) => {
+    if (!pid || isNaN(h) || (cub[pid] && cub[pid].has(h))) return;
+    marcar(pid, h);
+    (hp[pid] = hp[pid] || []).push({ profesor_id: pid, hora_inicio: String(h).padStart(2, '0') + ':00:00', hora_fin: String(h + 1).padStart(2, '0') + ':00:00', cupo_por_turno: 1, _extra: true });
+  };
+  (srv || []).forEach(r => { for (let h = hh(r.hora_inicio); h < hh(r.hora_fin); h++) sumar(r.profesor_id, h); });
+  const suc = sucSel();
+  (turnos || []).forEach(t => { if (!t.hora || !t.profesor_id) return; if (suc && t.sucursal_id && t.sucursal_id !== suc) return; sumar(t.profesor_id, hh(t.hora)); });
+  Object.keys(hp).forEach(pid => hp[pid].sort((a, b) => String(a.hora_inicio).localeCompare(String(b.hora_inicio))));
+}
+async function agendaClasesHtml(fecha, dow){   // clases del día con sus anotados (solo gimnasios con Cuota mensual)
+  if (!cmOn() || !PERFIL_ACTUAL) return '';
+  try{
+    const gid = PERFIL_ACTUAL.gimnasio_id, k = (dow + 6) % 7, suc = sucSel();
+    const [cl, ins, su] = await Promise.all([
+      sb(`clases?select=id,nombre,dias,hora_inicio,hora_fin,cupo,sucursal_id&gimnasio_id=eq.${gid}&order=hora_inicio.asc`),
+      sb(`clases_inscripciones?select=id,clase_id,estado,asistio,alumnos(nombre)&gimnasio_id=eq.${gid}&fecha=eq.${fecha}&estado=neq.cancelado&limit=3000`),
+      sb(`clases_suspensiones?select=clase_id,motivo&fecha=eq.${fecha}`).catch(() => [])
+    ]);
+    const porClase = {}; (ins || []).forEach(i => { (porClase[i.clase_id] = porClase[i.clase_id] || []).push(i); });
+    const susp = {}; (su || []).forEach(x => { susp[x.clase_id] = x.motivo || ''; });
+    const lista = (cl || []).filter(c => ((c.dias || []).map(Number).includes(k) || porClase[c.id]) && (!suc || !c.sucursal_id || c.sucursal_id === suc));
+    if (!lista.length) return '';
+    const filas = lista.map(c => {
+      const an = (porClase[c.id] || []).filter(i => i.estado !== 'espera'), es = (porClase[c.id] || []).filter(i => i.estado === 'espera');
+      const ch = an.map(i => { const nom = (i.alumnos && i.alumnos.nombre) || 'Alumno'; return `<div class="alumno-chip asistencia-${i.asistio === true ? 'presente' : i.asistio === false ? 'ausente' : 'sinmarcar'}"><span class="avatar">${iniciales(nom)}</span><div class="chip-info"><div class="chip-nombre">${escaparHtml(nom)}${i.asistio === true ? ' ✅' : i.asistio === false ? ' ❌' : ''}</div></div></div>`; }).join('');
+      const sp = (c.id in susp);
+      return `<div class="franja ${an.length ? '' : 'sin-reservas'}"><div class="franja-hora">${String(c.hora_inicio).slice(0, 5)}</div><div class="franja-cuerpo">
+        <div class="franja-cupo-txt"><b>${escaparHtml(c.nombre || 'Clase')}</b> · ${sp ? '⛔ suspendida' + (susp[c.id] ? ' (' + escaparHtml(susp[c.id]) + ')' : '') : an.length + (c.cupo ? ' de ' + c.cupo : '') + ' anotado' + (an.length === 1 ? '' : 's') + (es.length ? ' · ⏳ ' + es.length + ' en espera' : '')}${an.length || es.length ? ` · <a href="#" onclick="agendaClaseLista('${c.id}', '${fecha}'); return false;">Ver lista</a>` : ''}</div>
+        ${an.length ? `<div class="alumnos-chips">${ch}</div>` : ''}</div></div>`;
+    }).join('');
+    return `<div class="prof-titulo" style="margin-top:18px;">🏋️ Clases del día</div>${filas}`;
+  }catch(e){ return ''; }
+}
+async function agendaClaseLista(id, fecha){   // abre la lista de anotados (con asistencia) de la pantalla Clases
+  try{
+    if (!clClase(id)){
+      if (!document.getElementById('agClCont')) document.body.insertAdjacentHTML('beforeend', '<div id="agClCont" style="display:none"></div>');
+      await clCargar('agClCont', PERFIL_ACTUAL.rol !== 'admin', false, true);
+    }
+    clListaAbrir(id, fecha);
+  }catch(e){ toast('No se pudo abrir la lista: ' + extraerMensajeError(e), true); }
 }
 
 // ---------- HU10: marcar asistencia directo desde la Agenda ----------
