@@ -6422,7 +6422,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 294;
+const APP_VERSION = 295;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12125,29 +12125,30 @@ function sucPintar(forzar){
     const p = { lat: e.lat, lng: e.lng };
     form = `<div class="suc-form"><div style="font-weight:700;margin-bottom:10px;">${e.id ? 'Editar sucursal' : 'Nueva sucursal'}</div>
       <div class="suc-grid">
-        <div class="field"><label>Nombre</label><input id="sucF_nombre" maxlength="60" value="${xe(e.nombre || '')}" placeholder="Ej: Norte"></div>
-        <div class="field"><label>Teléfono (opcional)</label><input id="sucF_tel" maxlength="30" inputmode="tel" value="${xe(e.telefono || '')}"></div>
-        <div class="field"><label>Dirección</label><input id="sucF_dir" maxlength="200" value="${xe(e.direccion || '')}" placeholder="Calle y número"></div>
-        <div class="field"><label>Localidad</label><input id="sucF_loc" maxlength="80" value="${xe(e.localidad || '')}" placeholder="Ej: Vicente López"></div>
+        <div class="field"><label>Nombre</label><input id="sucF_nombre" oninput="sucFormGuardarCampos()" maxlength="60" value="${xe(e.nombre || '')}" placeholder="Ej: Norte"></div>
+        <div class="field"><label>Teléfono (opcional)</label><input id="sucF_tel" oninput="sucFormGuardarCampos()" maxlength="30" inputmode="tel" value="${xe(e.telefono || '')}"></div>
+        <div class="field"><label>Dirección</label><input id="sucF_dir" oninput="sucFormGuardarCampos()" maxlength="200" value="${xe(e.direccion || '')}" placeholder="Calle y número"></div>
+        <div class="field"><label>Localidad</label><input id="sucF_loc" oninput="sucFormGuardarCampos()" maxlength="80" value="${xe(e.localidad || '')}" placeholder="Ej: Vicente López"></div>
       </div>
-      ${sucV189() ? `<div class="field" style="margin-top:8px;"><label>WhatsApp de la sede (opcional)</label><input id="sucF_wa" maxlength="30" inputmode="tel" value="${xe(e.whatsapp || '')}" placeholder="Si lo dejás vacío, el link usa el teléfono de la sede o el del gimnasio"></div>
-      <div class="field" style="margin-top:8px;"><label>Horario de atención (opcional)</label><textarea id="sucF_hor" rows="3" maxlength="300" placeholder="Ej: Lun a Vie 8 a 20&#10;Sáb 9 a 13">${xe(e.horario_atencion || '')}</textarea><div class="muted" style="font-size:12.5px; margin-top:4px;">Es un texto para la portada del link público. No cambia los horarios de los profesionales ni de los turnos.</div></div>` : ''}
-      <div class="field" style="margin-top:8px;"><label>Link de Google Maps (opcional)</label><input id="sucF_url" maxlength="500" value="${xe(e.maps_url || '')}" placeholder="Pegá el link de “Compartir” de Google Maps"></div>
+      ${sucV189() ? `<div class="field" style="margin-top:8px;"><label>WhatsApp de la sede (opcional)</label><input id="sucF_wa" oninput="sucFormGuardarCampos()" maxlength="30" inputmode="tel" value="${xe(e.whatsapp || '')}" placeholder="Si lo dejás vacío, el link usa el teléfono de la sede o el del gimnasio"></div>
+      <div class="field" style="margin-top:8px;"><label>Horario de atención (opcional)</label><textarea id="sucF_hor" oninput="sucFormGuardarCampos()" rows="3" maxlength="300" placeholder="Ej: Lun a Vie 8 a 20&#10;Sáb 9 a 13">${xe(e.horario_atencion || '')}</textarea><div class="muted" style="font-size:12.5px; margin-top:4px;">Es un texto para la portada del link público. No cambia los horarios de los profesionales ni de los turnos.</div></div>` : ''}
+      <div class="field" style="margin-top:8px;"><label>Link de Google Maps (opcional · solo links, no direcciones)</label><input id="sucF_url" oninput="sucFormGuardarCampos()" maxlength="500" value="${xe(e.maps_url || '')}" placeholder="Pegá el link de “Compartir” de Google Maps"></div>
       <div class="row" style="margin-top:10px;align-items:center;"><button type="button" class="ghost" id="sucBtnUbicar" onclick="sucFormGuardarCampos();sucGeocodificar()">📍 Ubicar en el mapa</button>
         <span class="muted" style="font-size:12.5px;">${sucTieneMapa(p) ? 'Ubicada ✓' : 'Escribí la dirección y tocá el botón.'}</span></div>
       ${sucTieneMapa(p) ? `<iframe class="suc-mapa" title="Mapa" src="${sucMapaSrc(p)}"></iframe>` : ''}
+      <div id="sucErr" class="rpx-ban" style="display:none;margin-top:12px;"></div>
       <div class="row" style="margin-top:14px;"><button type="button" id="sucBtnGuardar" onclick="sucGuardar()">Guardar sucursal</button><button type="button" class="ghost" onclick="sucCancelar()">Cancelar</button></div></div>`;
   }
   body.innerHTML = `<div class="muted" style="margin-bottom:12px;">Cada sucursal tiene su dirección y mapa. Los profesores eligen en qué sede trabajan cada día desde <b>🕒 Horarios</b>, y los turnos quedan en la sede del profesor. Una sede no se borra: se desactiva.</div>
     <div class="suc-lista">${tarjetas}</div>
-    ${form || '<div class="row" style="margin-top:14px;"><button type="button" onclick="sucNueva()">＋ Agregar sucursal</button></div>'}`;
+    ${(!e || e.id) ? '<div class="row" style="margin-top:14px;"><button type="button" onclick="sucNueva()">＋ Agregar sucursal</button></div>' : ''}${form}`;   // (v295) el botón no desaparece mientras se edita
 }
 async function sucActivarClick(){
   if (SUC.busy) return; SUC.busy = true;
   try{
     const nom = ((document.getElementById('sucNomPrincipal') || {}).value || '').trim();
     await sb('rpc/sucursales_activar', { method: 'POST', body: JSON.stringify({ p_nombre: nom || null }) });
-    await sucCargar();
+    await Promise.race([sucCargar(), new Promise(r => setTimeout(r, 12000))]);   // (v295) nunca queda trabado
     toast('Sucursales activadas ✓ Ahora agregá las otras sedes.');
     SUC.edit = { id: null, nombre: '', direccion: '', localidad: '', telefono: '', maps_url: '', lat: null, lng: null }; sucPintar(true);
   }catch(e){ toast(extraerMensajeError(e), true); }
@@ -12156,34 +12157,67 @@ async function sucActivarClick(){
 function sucNueva(){ SUC.edit = { id: null, nombre: '', direccion: '', localidad: '', telefono: '', maps_url: '', lat: null, lng: null }; sucPintar(true); }
 function sucEditar(id){ const s = sucPorId(id); if (!s) return; SUC.edit = Object.assign({}, s); sucPintar(true); }
 function sucCancelar(){ SUC.edit = null; sucPintar(true); }
+function sucErrMostrar(msg){
+  const el = document.getElementById('sucErr'); if (!el) return;
+  el.textContent = msg || ''; el.style.display = msg ? '' : 'none';
+  if (msg){ try{ el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }catch(x){} }
+}
 async function sucGuardar(){
-  if (SUC.busy || !SUC.edit) return; sucFormGuardarCampos();
+  if (!SUC.edit) return;
+  if (SUC.busy){ toast('Todavía se está guardando. Esperá un instante y volvé a tocar Guardar.', true); return; }   // (v295) antes no decía nada
+  sucFormGuardarCampos(); sucErrMostrar('');
   const e = SUC.edit; const nombre = (e.nombre || '').trim();
-  if (nombre.length < 2){ toast('Poné el nombre de la sucursal.', true); return; }
+  if (nombre.length < 2){ sucErrMostrar('Poné el nombre de la sucursal.'); toast('Poné el nombre de la sucursal.', true); return; }
+  // (v295) "Link de Google Maps" es solo para links: si escribieron una dirección, la pasamos a Dirección; si ya hay una, avisamos (antes el servidor lo rechazaba y no quedaba nada guardado)
+  let url = (e.maps_url || '').trim();
+  if (url && !/^https?:\/\//i.test(url)){
+    if (/^(www\.|maps\.|goo\.gl|g\.page|google\.[a-z.]+\/maps)/i.test(url)){ url = 'https://' + url; }
+    else if (!(e.direccion || '').trim()){
+      e.direccion = url; url = '';
+      const d = document.getElementById('sucF_dir'), u = document.getElementById('sucF_url'); if (d) d.value = e.direccion; if (u) u.value = '';
+      toast('Lo que escribiste en "Link de Google Maps" no era un link: lo pasé al campo Dirección.');
+    } else {
+      const m = 'El campo "Link de Google Maps" es solo para links (empiezan con https://). Borralo, o pegá el link de "Compartir" de Google Maps. La dirección va en el campo Dirección.';
+      sucErrMostrar(m); toast(m, true); const u = document.getElementById('sucF_url'); if (u){ try{ u.focus(); }catch(x){} } return;
+    }
+    e.maps_url = url; const u2 = document.getElementById('sucF_url'); if (u2) u2.value = url;
+  }
   const p = sucParseMapsUrl(e.maps_url);   // si pegó un link con coordenadas y no ubicó a mano, las toma de ahí
   let lat = e.lat, lng = e.lng; if (!sucTieneMapa({ lat, lng }) && p){ lat = p.lat; lng = p.lng; }
   const fila = { nombre, direccion: (e.direccion || '').trim() || null, localidad: (e.localidad || '').trim() || null, telefono: (e.telefono || '').trim() || null,
     maps_url: (e.maps_url || '').trim() || null, lat: sucTieneMapa({ lat, lng }) ? lat : null, lng: sucTieneMapa({ lat, lng }) ? lng : null };
   if (sucV189()){ fila.whatsapp = (e.whatsapp || '').trim() || null; fila.horario_atencion = (e.horario_atencion || '').trim().slice(0, 300) || null; }   // (v189)
   SUC.busy = true; const btn = document.getElementById('sucBtnGuardar'); if (btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
+  let guardado = false;
   try{
-    if (e.id) await sb(`sucursales?id=eq.${e.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fila) });
+    if (e.id){
+      // (v295) con return=representation se ve si el servidor de verdad actualizó la sede (si no tenía permiso, respondía "ok" sin guardar nada)
+      const r = await sb(`sucursales?id=eq.${e.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(fila) });
+      if (Array.isArray(r) && r.length === 0) throw new Error('No se pudo guardar la sucursal: el servidor no la actualizó. Cerrá sesión, volvé a entrar e intentá de nuevo.');
+    }
     else await sb('sucursales', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([Object.assign({ gimnasio_id: PERFIL_ACTUAL.gimnasio_id, orden: (SUC.lista || []).length }, fila)]) });
-    SUC.edit = null; await sucCargar(); toast(e.id ? 'Sucursal guardada ✓' : 'Sucursal creada ✓');
+    guardado = true;
   }catch(err){
     const m = extraerMensajeError(err);
-    toast(/sucursales_nombre_uk|duplicate/i.test(m) ? 'Ya tenés una sucursal con ese nombre.' : m, true);
+    const t = /sucursales_nombre_uk|duplicate/i.test(m) ? 'Ya tenés una sucursal con ese nombre.' : m;
+    sucErrMostrar(t); toast(t, true);
     if (btn){ btn.disabled = false; btn.textContent = 'Guardar sucursal'; }
   }
-  SUC.busy = false;
+  SUC.busy = false;   // (v295) se libera ANTES de recargar: si la recarga tarda o falla, el botón nunca queda trabado
+  if (guardado){
+    SUC.edit = null; toast(e.id ? 'Sucursal guardada ✓' : 'Sucursal creada ✓');
+    try{ await Promise.race([sucCargar(), new Promise(r => setTimeout(r, 12000))]); }catch(x){ console.error(x); }
+    sucPintar(true);
+  }
 }
 async function sucActivoToggle(id, activo){
   if (SUC.busy) return;
   if (!activo && !confirm('¿Desactivar esta sucursal? Deja de aparecer para elegir; el historial se conserva. Los profesores con horarios en esta sede siguen figurando ahí hasta que cambies su sede.')) return;
-  SUC.busy = true;
-  try{ await sb(`sucursales?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ activo }) }); await sucCargar(); toast(activo ? 'Sucursal activada ✓' : 'Sucursal desactivada'); }
+  SUC.busy = true; let ok = false;
+  try{ await sb(`sucursales?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ activo }) }); ok = true; }
   catch(err){ toast(extraerMensajeError(err), true); }
   SUC.busy = false;
+  if (ok){ toast(activo ? 'Sucursal activada ✓' : 'Sucursal desactivada'); try{ await Promise.race([sucCargar(), new Promise(r => setTimeout(r, 12000))]); }catch(x){ console.error(x); } }
 }
 
 // ---------- (v148) SERVICIOS: turnos con duración (kinesiología, quiropraxia, estética…) ----------
