@@ -6429,7 +6429,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 299;
+const APP_VERSION = 300;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -7849,7 +7849,8 @@ async function hacerLogin(){
   try{
     let { data, error } = await supaAuth.auth.signInWithPassword({ email, password });
     // (v85) Si puso solo el DNI y no es de un profesor, probamos si es un usuario de Recepción.
-    if (error && !valor.includes('@') && /invalid login credentials/i.test(error.message || '')){
+    // (v300) también si la cuenta de profesor del mismo DNI está bloqueada (ej.: cuenta vieja de alguien que ahora es de Recepción)
+    if (error && !valor.includes('@') && (/invalid login credentials|user is banned/i.test(error.message || '') || error.code === 'user_banned')){
       const r2 = await supaAuth.auth.signInWithPassword({ email: `rec-${valor}@m2fsolutions.local`, password });
       if (!r2.error){ data = r2.data; error = null; }
     }
