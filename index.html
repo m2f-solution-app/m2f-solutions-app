@@ -3143,6 +3143,12 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
           <input id="nuevoProfesorDni" inputmode="numeric" placeholder="Ej: 30123456" />
         </div>
       </div>
+      <div style="margin:2px 0 10px;"><a href="#" id="nuevoProfesorUsrLink" onclick="profUsrToggle(); return false;" style="font-size:13px;">¿Ya tiene usuario en otro gimnasio?</a></div>
+      <div class="field" id="nuevoProfesorUsrWrap" style="display:none;">
+        <label>Usuario alternativo para este gimnasio</label>
+        <input id="nuevoProfesorUsr" inputmode="numeric" maxlength="10" placeholder="Ej: 301234561" />
+        <div class="x-sub" style="margin-top:4px;">Solo números (6 a 10) y distinto de su DNI: por ejemplo su DNI con un 1 al final. Con ese número entra a este gimnasio. Su DNI queda cargado igual en la ficha. Anotalo: es el usuario que tiene que escribir para entrar.</div>
+      </div>
       <div class="x-btns"><button class="ghost" onclick="cerrarModalNuevoProfesor()">Cancelar</button><button onclick="crearProfesor()" id="btnCrearProfesor">Crear profesor</button></div>
     </div>
   </div>
@@ -6423,7 +6429,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 298;
+const APP_VERSION = 299;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -6854,20 +6860,20 @@ async function actualizarBotonesDosPasos(){
 
 // Datos de acceso recién generados (alta o reseteo): se muestran UNA vez para pasárselos
 // a la persona; no se guardan en ningún lado.
-function mostrarCredenciales({ titulo, nombre, usuario, password, telefono }){
+function mostrarCredenciales({ titulo, nombre, usuario, password, telefono, alias }){   // (v299) alias: el usuario no es el DNI de la persona
   // (v126) Un solo mensaje: quién escribe + link de la app + usuario + contraseña temporal.
   const pn = String(nombre || '').trim().split(' ')[0];
   const quien = String(PERFIL_ACTUAL?.nombre || '').trim().split(' ')[0];
   const gim = GIMNASIO_ACTUAL?.nombre || 'el gimnasio';
   const url = window.location.origin + window.location.pathname;
-  const texto = `Hola ${pn}! ${quien ? 'Soy ' + quien + ' de ' + gim : 'Te escribo de ' + gim}. Ya podés entrar a la app 💪\nEntrá desde acá: ${url}\nUsuario: ${usuario} (tu DNI)\nContraseña temporal: ${password}\nLa primera vez te va a pedir que elijas tu propia contraseña.`;
+  const texto = `Hola ${pn}! ${quien ? 'Soy ' + quien + ' de ' + gim : 'Te escribo de ' + gim}. Ya podés entrar a la app 💪\nEntrá desde acá: ${url}\nUsuario: ${usuario}${alias ? ' (tu usuario de este gimnasio, no es tu DNI)' : ' (tu DNI)'}\nContraseña temporal: ${password}\nLa primera vez te va a pedir que elijas tu propia contraseña.`;
   let tel = String(telefono || '').replace(/\D/g, '').replace(/^0/, '');
   if (tel.length === 10) tel = '549' + tel; // número argentino cargado sin código de país
   const box = modalSeguridadAbrir(`
     <h3>${escaparHtml(titulo)}</h3>
     <p class="muted" style="margin:0 0 10px;">Pasale estos datos a ${escaparHtml(nombre)}. La contraseña es temporal: la primera vez que entre le vamos a pedir que elija una propia.</p>
     <div style="background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:10px;">
-      <div>Usuario: <strong>${escaparHtml(usuario)}</strong> <span class="muted">(DNI)</span></div>
+      <div>Usuario: <strong>${escaparHtml(usuario)}</strong> <span class="muted">${alias ? '(usuario de este gimnasio, no es el DNI)' : '(DNI)'}</span></div>
       <div style="margin-top:4px;">Contraseña temporal: <strong style="font-size:18px; letter-spacing:1px; font-family:monospace;">${escaparHtml(password)}</strong></div>
     </div>
     <p class="muted" style="font-size:12px; margin:8px 0 0;">No la guardamos en ningún lado: si se pierde, generás otra desde "🔁 Acceso".</p>
@@ -20373,13 +20379,21 @@ async function crearProfesor(){
   const dni = document.getElementById('nuevoProfesorDni').value.trim();
   if (!nombre || !dni){ toast('Completá nombre y DNI.', true); return; }
   if (!PERFIL_ACTUAL){ toast('Necesitás estar logueado.', true); return; }
+  // (v299) usuario alternativo (solo si se abrió el campo): solo números, 6 a 10 y distinto del DNI
+  const wUsr = document.getElementById('nuevoProfesorUsrWrap');
+  const usuarioAlt = (wUsr && wUsr.style.display !== 'none') ? String((document.getElementById('nuevoProfesorUsr') || {}).value || '').trim() : '';
+  if (usuarioAlt){
+    if (!/^[0-9]{6,10}$/.test(usuarioAlt)){ toast('El usuario alternativo tiene que tener solo números (entre 6 y 10).', true); return; }
+    if (usuarioAlt === dni.replace(/\D/g, '')){ toast('El usuario alternativo tiene que ser distinto del DNI.', true); return; }
+  }
   const btn = document.getElementById('btnCrearProfesor');
   btn.disabled = true;
   try{
-    const r = await sbFn('gestionar-acceso', { accion: 'crear_profesor', nombre, dni });
-    mostrarCredenciales({ titulo: 'Profesor creado ✓', nombre, usuario: r.usuario, password: r.password_temporal });
+    const r = await sbFn('gestionar-acceso', Object.assign({ accion: 'crear_profesor', nombre, dni }, usuarioAlt ? { usuario: usuarioAlt } : {}));
+    mostrarCredenciales({ titulo: 'Profesor creado ✓', nombre, usuario: r.usuario, password: r.password_temporal, alias: String(r.usuario) !== dni.replace(/\D/g, '') });
     document.getElementById('nuevoProfesorNombre').value = '';
     document.getElementById('nuevoProfesorDni').value = '';
+    if (usuarioAlt && r.usuario !== usuarioAlt) toast('Ojo: el servidor creó el usuario ' + r.usuario + ' (no el alternativo). Falta actualizar la función del servidor.', true);
     cerrarModalNuevoProfesor();
     await cargarPersonas();
     cargarListaProfesores();
@@ -20391,7 +20405,11 @@ async function crearProfesor(){
       document.getElementById('wrapHorarioNuevoProf').style.display = '';
       renderHorariosNuevo();
     }
-  }catch(e){ toast('Error creando el profesor: ' + extraerMensajeError(e), true); }
+  }catch(e){
+    const m = extraerMensajeError(e);
+    toast('Error creando el profesor: ' + m, true);
+    if (/ese DNI/.test(m)) profUsrToggle(true);   // (v299) ya existe: ofrece el usuario alternativo, con una sugerencia
+  }
   finally{ btn.disabled = false; }
 }
 
@@ -25158,7 +25176,21 @@ function nuevoAlumnoPanelPintar(){   // (v199) campos del Panel Deportistas en e
 function toggleFormNuevoAlumno(){ try{ const yw = document.getElementById('nuevoAlumnoYaWrap'); if (yw) yw.style.display = cmOn() ? '' : 'none'; }catch(e){}   /* (v284) */ try{ nuevoAlumnoPanelPintar(); }catch(e){} try{ sucAltaAlumnoPintar(); }catch(e){} try{ naCvReset(); naCvPintar(); }catch(e){} try{ cargarPlanesEnSelectAlumno().catch(() => {}); }catch(e){}   /* (v240) siempre cargar los planes al abrir el alta (antes solo con cuota variable: desde el Panel el select quedaba vacío) */ xAbrirModal('modalNuevoAlumno'); setTimeout(() => document.getElementById('nuevoAlumnoNombre')?.focus(), 60); }
 function cerrarModalNuevoAlumno(){ xCerrarModal('modalNuevoAlumno'); }
 function toggleFormNuevoProfesor(){ xAbrirModal('modalNuevoProfesor'); setTimeout(() => document.getElementById('nuevoProfesorNombre')?.focus(), 60); }
-function cerrarModalNuevoProfesor(){ xCerrarModal('modalNuevoProfesor'); }
+function cerrarModalNuevoProfesor(){ xCerrarModal('modalNuevoProfesor'); profUsrToggle(false); }
+// (v299) Usuario alternativo: para quien ya tiene usuario en otro gimnasio (el usuario sale del DNI y es único en toda la plataforma)
+function profUsrToggle(abrir){
+  const w = document.getElementById('nuevoProfesorUsrWrap'), l = document.getElementById('nuevoProfesorUsrLink'), i = document.getElementById('nuevoProfesorUsr');
+  if (!w) return;
+  const ver = (typeof abrir === 'boolean') ? abrir : (w.style.display === 'none');
+  w.style.display = ver ? '' : 'none';
+  if (l) l.style.display = ver ? 'none' : '';
+  if (!ver && i) i.value = '';
+  if (ver && i && !i.value){
+    const dni = ((document.getElementById('nuevoProfesorDni') || {}).value || '').replace(/\D/g, '');
+    if (dni.length >= 6 && dni.length <= 9) i.value = dni + '1';   // sugerencia: el DNI con un 1 al final
+    setTimeout(() => { try{ i.focus(); i.select(); }catch(e){} }, 40);
+  }
+}
 
 // ---------- Ficha del alumno ----------
 let FICHA_ALU = null, FICHA_TOK = 0, FICHA_PAGOS = [];
