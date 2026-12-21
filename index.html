@@ -6423,7 +6423,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 297;
+const APP_VERSION = 298;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -14375,6 +14375,10 @@ async function ingCtxCargar(){ IMN.ctx = await sb('rpc/ingreso_manual_contexto',
 function ingCajasDisp(){
   const cs = (IMN.ctx && IMN.ctx.cajas) || [];
   if (IMN.f && IMN.f.tipo === 'cuota' && IMN.info) return cs.filter(c => c.sucursal_id === IMN.info.sucursal_id);
+  // (v298) Recepción y administradores de sede ya reciben de la base solo las cajas de su sede (sede_fija). El administrador general las ve todas,
+  // salvo que haya elegido una sede arriba: entonces solo las de esa sede.
+  const SD = (IMN.ctx && !IMN.ctx.sede_fija && typeof sucSel === 'function') ? sucSel() : null;
+  if (SD){ const delaSede = cs.filter(c => c.sucursal_id === SD); if (delaSede.length) return delaSede; }
   return cs;
 }
 function ingCajaDef(forzar){
