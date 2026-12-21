@@ -2057,6 +2057,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .os-ord{border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:10px; background:var(--panel2);}
   .osf-aut{width:150px; max-width:100%; padding:6px 8px; font-size:13px;}
   .osf-aut.falta{border-color:var(--warn-text);}
+  .osf-aut.osf-autf{width:138px;}
   .os-ord .os-h{display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:space-between;}
   .os-ord .os-l{font-size:13px; line-height:1.55; margin-top:4px;}
   .os-ord .os-l b{font-weight:600;}
@@ -6446,7 +6447,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 304;
+const APP_VERSION = 305;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12749,7 +12750,7 @@ function titIngCelda(x){
 // ----- ficha del paciente → Cobertura -----
 async function osFichaCargar(a, tok){
   const body = () => (tok === FICHA_TOK) ? document.getElementById('fichaTabBody') : null;
-  OS.aluId = a.id; OS.f = null; OS.ords = null; OS.cob = null;
+  OS.aluId = a.id; OS.f = null; OS.ords = null; OS.cob = null; OS.ses = {}; OS.sesAb = {};
   const cfg = await osCfgCargar();
   if (!cfg){ const b = body(); if (b) b.innerHTML = osBanner(); return; }
   try{ OS.ords = await sb('rpc/os_ordenes', { method: 'POST', body: JSON.stringify({ p_alumno: a.id }) }) || []; }
@@ -12766,7 +12767,7 @@ function osFichaPintar(){
   const sinLista = !((OS.cfg.obras || []).some(o => o.activo));
   const aviso = sinLista ? `<div class="rpx-ban" style="margin-bottom:10px;">Todavía no hay obras sociales cargadas. ${osEsAdmin() ? '<button type="button" class="secondary" onclick="osIrConfig()">Cargar la lista</button>' : 'Pedile al administrador que cargue la lista (Mi gimnasio → Obras sociales).'}</div>` : '';
   b.innerHTML = `<div class="x-sec">Cobertura médica</div>
-    <div class="muted" style="font-size:12.5px;margin-bottom:10px;">Cada orden tiene sus propias sesiones y vigencia. El N° de autorización se carga en cada sesión (desde el turno atendido), si la obra social lo pide. El turno atendido toma la orden vigente ese día. Estos datos se exportan para facturar en otro sistema.</div>
+    <div class="muted" style="font-size:12.5px;margin-bottom:10px;">Cada orden tiene sus propias sesiones y vigencia. El N° de autorización (token) y la fecha en que se pidió se cargan en cada sesión (desde el turno atendido), si la obra social lo pide; abajo de cada orden podés ver las sesiones con su token. El turno atendido toma la orden vigente ese día. Estos datos se exportan para facturar en otro sistema.</div>
     ${aviso}
     ${osCobResumenHtml()}
     ${OS.f ? osFormHtml() : (esc && !sinLista ? '<div class="x-btns" style="margin:0 0 10px;"><button type="button" onclick="osNueva()">＋ Agregar orden</button></div>' : '')}
@@ -12823,7 +12824,37 @@ function osOrdenHtml(o){
   const vig = (o.desde || o.hasta) ? `Vigencia: <b>${o.desde ? xe(osFechaCsv(o.desde)) : '—'}</b> al <b>${o.hasta ? xe(osFechaCsv(o.hasta)) : '—'}</b>` : '';
   const acc = osPuedeEscribir() ? `<div class="x-btns" style="margin:8px 0 0;"><button type="button" class="ghost" onclick="osEditar('${o.id}')">✏️ Editar</button><button type="button" class="ghost" onclick="osBorrar('${o.id}')">🗑 Borrar</button></div>` : '';
   return `<div class="os-ord"><div class="os-h"><b>🏥 ${xe(o.obra_social)}${o.obra_activa === false ? ' <span class="muted">(desactivada)</span>' : ''}</b>${est}</div>
-    ${ln ? `<div class="os-l">${ln}</div>` : ''}${vig ? `<div class="os-l">${vig}</div>` : ''}${titOrdenHtml(o)}${ses}${o.nota ? `<div class="os-l muted">${xe(o.nota)}</div>` : ''}${acc}</div>`;
+    ${ln ? `<div class="os-l">${ln}</div>` : ''}${vig ? `<div class="os-l">${vig}</div>` : ''}${titOrdenHtml(o)}${ses}${osOrdSesHtml(o)}${o.nota ? `<div class="os-l muted">${xe(o.nota)}</div>` : ''}${acc}</div>`;
+}
+// ----- (v305) Cobertura → lista de sesiones de cada orden con su token y la fecha en que se pidió -----
+// SQL: v305-os-fecha-token.sql (os_orden_sesiones). Solo lectura: el token se carga desde el turno atendido o desde "A presentar".
+function osOrdSesHtml(o){
+  if (!o.usadas) return '';
+  OS.ses = OS.ses || {}; OS.sesAb = OS.sesAb || {};
+  const ab = !!OS.sesAb[o.id], L = OS.ses[o.id];
+  const btn = `<div class="x-btns" style="margin:8px 0 0;"><button type="button" class="ghost" onclick="osOrdSesToggle('${o.id}')">${ab ? '▲ Ocultar sesiones' : '▼ Ver sesiones y tokens'}</button></div>`;
+  if (!ab) return btn;
+  if (L === undefined || L === 'cargando') return btn + '<div class="muted" style="font-size:12.5px;margin-top:6px;">Cargando…</div>';
+  if (L === 'sinsql') return btn + '<div class="rpx-ban" style="margin-top:6px;">⚠️ Falta correr <b>v305-os-fecha-token.sql</b> en Supabase (SQL Editor) y recargar la app.</div>';
+  if (L === 'error') return btn + '<div class="rpx-ban" style="margin-top:6px;">No se pudo cargar la lista de sesiones. Probá de nuevo.</div>';
+  const ob = ((OS.cfg && OS.cfg.obras) || []).find(x => x.id === o.obra_social_id), pide = !!(ob && ob.pide_autorizacion);
+  const est = { pendiente: 'Pendiente', presentada: 'Presentada', cobrada: 'Cobrada', debitada: 'Debitada' };
+  if (!L.length) return btn + '<div class="muted" style="font-size:12.5px;margin-top:6px;">Todavía no hay sesiones registradas en esta orden.</div>';
+  const falta = '<span style="color:var(--warn-text);">falta</span>';
+  const filas = L.map(s => `<tr><td style="text-align:center;">${s.sesion || ''}</td><td>${xe(formatearFechaCorta(s.fecha))}${s.hora ? ' ' + xe(String(s.hora).slice(0, 5)) : ''}</td><td>${xe(s.servicio || '')}</td>
+    <td>${s.autorizacion ? '<b>' + xe(s.autorizacion) + '</b>' : (pide ? falta : '<span class="muted">—</span>')}</td><td>${s.autorizacion_fecha ? xe(osFechaCsv(s.autorizacion_fecha)) : (s.autorizacion && pide ? falta : '<span class="muted">—</span>')}</td><td>${xe(est[s.estado] || s.estado || '')}</td></tr>`).join('');
+  return btn + `<div style="overflow-x:auto;margin-top:8px;"><table class="x-mini"><thead><tr><th>Ses.</th><th>Fecha</th><th>Servicio</th><th>Token</th><th>Pedido el</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+}
+async function osOrdSesToggle(id){
+  OS.ses = OS.ses || {}; OS.sesAb = OS.sesAb || {};
+  OS.sesAb[id] = !OS.sesAb[id];
+  if (OS.sesAb[id] && (OS.ses[id] === undefined || OS.ses[id] === 'error' || OS.ses[id] === 'sinsql')){
+    OS.ses[id] = 'cargando'; osFichaPintar();
+    const alu = OS.aluId;
+    try{ const r = await sb('rpc/os_orden_sesiones', { method: 'POST', body: JSON.stringify({ p_orden: id }) }); if (OS.aluId === alu) OS.ses[id] = r || []; }
+    catch(e){ if (OS.aluId === alu) OS.ses[id] = osSinSql(e) ? 'sinsql' : 'error'; }
+  }
+  osFichaPintar();
 }
 function osCobResumenHtml(){
   const c = OS.cob; if (!c || c.sinSql || c.aluId !== OS.aluId) return '';
@@ -13426,7 +13457,7 @@ function osFinFacturarHtml(){
   const kpi = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">
     <div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Pendiente de presentar</div><div style="font-size:20px;font-weight:700;">${osFinPeso(pend)}</div></div>
     ${sin ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sin arancel (no suman)</div><div style="font-size:20px;font-weight:700;color:var(--bad,#e57373);">${sin}</div></div>` : ''}
-    ${sinA ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sesiones sin N° de autorización</div><div style="font-size:20px;font-weight:700;color:var(--warn-text);">${sinA}</div></div>` : ''}</div>`;
+    ${sinA ? `<div class="card" style="flex:1;min-width:160px;margin:0;"><div class="muted" style="font-size:12px;">Sesiones sin N° de autorización o fecha del token</div><div style="font-size:20px;font-weight:700;color:var(--warn-text);">${sinA}</div></div>` : ''}</div>`;
   let ult = '', h = '';
   for (const g of R){
     const per = osFinPer(g.periodo, g.quincena), key = osFinKey(g.obra_social_id, g.periodo, g.quincena, g.titular_id), tid = g.titular_id ? `'${g.titular_id}'` : 'null';
@@ -13439,7 +13470,7 @@ function osFinFacturarHtml(){
       </div>
       ${(g.facturas || []).length ? `<div class="muted" style="font-size:12.5px;margin-top:6px;">${g.facturas.map(f => `📤 Presentada el ${xe(formatearFechaCorta(f.fecha))}${f.nro_factura ? ' · N° ' + xe(f.nro_factura) : ''} · ${f.cantidad} prest. · ${osFinPeso(f.total)} <a href="#" onclick="osFinDeshacer('${f.id}');return false;" style="margin-left:4px;">deshacer</a>`).join('<br>')}</div>` : ''}
       ${g.sin_arancel ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_arancel} prestación(es) sin arancel. <a href="#" onclick="osFinCompletar('${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid});return false;"><b>Completar importes</b></a> (si ya cargaste el arancel de esta obra social) o cargalo en Mi gimnasio.</div>` : ''}
-      ${g.sin_autorizacion ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_autorizacion} sesión(es) sin N° de autorización: esta obra social lo pide en cada sesión. <a href="#" onclick="osFinAutAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid});return false;"><b>Cargarlos en la planilla</b></a> (o desde el turno de cada paciente) para poder presentar.</div>` : ''}
+      ${g.sin_autorizacion ? `<div class="rpx-ban" style="margin-top:8px;">⚠️ ${g.sin_autorizacion} sesión(es) sin N° de autorización o sin la fecha en que se pidió: esta obra social lo pide en cada sesión. <a href="#" onclick="osFinAutAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid});return false;"><b>Cargarlos en la planilla</b></a> (o desde el turno de cada paciente) para poder presentar.</div>` : ''}
       <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;">
         <button type="button" onclick="osFinPlanilla('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},${tid})">${abierto ? 'Ocultar planilla' : 'Ver planilla'}</button>
         ${g.pendientes && !g.sin_arancel && !g.sin_autorizacion ? ((!g.titular_id && titHay()) ? '<span class="muted" style="font-size:12.5px;">Asignale titular a las órdenes de estos pacientes para poder presentar.</span>' : `<button type="button" onclick="osFinPresAbrir('${key}','${g.obra_social_id}','${String(g.periodo).slice(0, 10)}',${g.quincena || 'null'},'${xe(g.cierre)}',${tid})">📤 Presentar ${g.pendientes}</button>`) : ''}
@@ -13504,14 +13535,21 @@ function osFinAutAbrir(key, obra, periodo, q, titular){
   if (OSF.abierto === key){ const el = document.getElementById('osFinPl'); if (el) el.scrollIntoView({ block: 'center' }); return; }
   osFinPlanilla(key, obra, periodo, q, titular);
 }
-async function osFinAutGuardar(key, id, v){
-  const val = String(v || '').trim(), F = OSF.det[key] || [], f = F.find(x => x.id === id); if (!f) return;
-  if (String(f.autorizacion || '') === val) return;
-  try{ await sb('rpc/os_prestacion_autorizacion_guardar', { method: 'POST', body: JSON.stringify({ p_prestacion: id, p_aut: val || null }) }); }
+async function osFinAutGuardar(key, id){
+  // (v305) token + fecha en que se pidió, en la misma fila
+  const ti = document.getElementById('osFinAut_' + id), di = document.getElementById('osFinAutF_' + id);
+  const F = OSF.det[key] || [], f = F.find(x => x.id === id); if (!f || !ti) return;
+  const val = String(ti.value || '').trim(), hoy = fechaLocalISO(), antF = String(f.autorizacion_fecha || '').slice(0, 10);
+  let fec = di ? String(di.value || '').trim().slice(0, 10) : '';
+  if (val && !fec) fec = antF || hoy;
+  if (!val) fec = '';
+  if (String(f.autorizacion || '') === val && antF === fec) return;
+  if (fec && fec > hoy){ toast('La fecha en que se pidió el token no puede ser futura.', true); osFinPintar(); return; }
+  try{ await osAutRpc(id, val, fec); }
   catch(e){ toast(osSinSql(e) ? 'Falta instalar la v280 en la base de datos.' : extraerMensajeError(e), true); osFinPintar(); return; }
-  f.autorizacion = val || null;
+  f.autorizacion = val || null; f.autorizacion_fecha = val ? fec : null;
   const g = (OSF.res || []).find(x => osFinKey(x.obra_social_id, x.periodo, x.quincena, x.titular_id) === key);
-  if (g) g.sin_autorizacion = F.filter(x => x.estado === 'pendiente' && !String(x.autorizacion || '').trim()).length;
+  if (g) g.sin_autorizacion = F.filter(x => x.estado === 'pendiente' && (!String(x.autorizacion || '').trim() || !x.autorizacion_fecha)).length;
   await new Promise(r => setTimeout(r, 0));   // deja que el navegador termine de pasar el foco al campo siguiente
   const a = document.activeElement, aid = a && a.id;
   osFinPintar();
@@ -13530,9 +13568,9 @@ function osFinPlanillaHtml(key, g){
   const F = OSF.det[key] || [];
   if (!F.length) return '<div class="muted" style="margin-top:8px;">Sin filas.</div>';
   const est = { pendiente: 'Pendiente', presentada: 'Presentada', cobrada: 'Cobrada', debitada: 'Debitada' };
-  const filas = F.map(f => `<tr><td>${xe(formatearFechaCorta(f.fecha))}</td><td>${xe(String(f.hora || '').slice(0, 5))}</td><td>${xe(f.paciente || '')}</td><td>${xe(f.dni || '')}</td><td>${xe(f.afiliado || '')}</td><td>${(g && g.pide_autorizacion && f.estado === 'pendiente') ? `<input id="osFinAut_${f.id}" class="osf-aut${String(f.autorizacion || '').trim() ? '' : ' falta'}" maxlength="60" value="${xe(f.autorizacion || '')}" placeholder="N° autorización" autocomplete="off" onchange="osFinAutGuardar('${key}','${f.id}',this.value)">` : xe(f.autorizacion || '')}</td>
+  const filas = F.map(f => `<tr><td>${xe(formatearFechaCorta(f.fecha))}</td><td>${xe(String(f.hora || '').slice(0, 5))}</td><td>${xe(f.paciente || '')}</td><td>${xe(f.dni || '')}</td><td>${xe(f.afiliado || '')}</td><td>${(g && g.pide_autorizacion && f.estado === 'pendiente') ? `<input id="osFinAut_${f.id}" class="osf-aut${String(f.autorizacion || '').trim() ? '' : ' falta'}" maxlength="60" value="${xe(f.autorizacion || '')}" placeholder="N° autorización" autocomplete="off" onchange="osFinAutGuardar('${key}','${f.id}')"> <input type="date" id="osFinAutF_${f.id}" class="osf-aut osf-autf${f.autorizacion_fecha ? '' : (String(f.autorizacion || '').trim() ? ' falta' : '')}" value="${xe(String(f.autorizacion_fecha || '').slice(0, 10))}" max="${xe(fechaLocalISO())}" title="Fecha en que se pidió el token" onchange="osFinAutGuardar('${key}','${f.id}')">` : xe((f.autorizacion || '') + (f.autorizacion && f.autorizacion_fecha ? ' · ' + osFechaCsv(f.autorizacion_fecha) : ''))}</td>
     <td style="text-align:center;">${f.sesion || ''}${f.sesiones_orden ? '/' + f.sesiones_orden : ''}</td><td class="r">${f.importe == null ? '<span style="color:var(--bad,#e57373);">sin arancel</span>' : osArPeso(f.importe)}</td><td>${xe(est[f.estado] || f.estado)}</td></tr>`).join('');
-  return `<div style="overflow-x:auto;margin-top:10px;"><table class="caj2-tab osf-pl" style="min-width:640px;width:100%;font-size:13px;"><thead><tr><th>Fecha</th><th>Hora</th><th>Paciente</th><th>DNI</th><th>Afiliado</th><th>Autorización</th><th>Sesión</th><th class="r">Importe</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>
+  return `<div style="overflow-x:auto;margin-top:10px;"><table class="caj2-tab osf-pl" style="min-width:640px;width:100%;font-size:13px;"><thead><tr><th>Fecha</th><th>Hora</th><th>Paciente</th><th>DNI</th><th>Afiliado</th><th>Autorización · fecha del token</th><th>Sesión</th><th class="r">Importe</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>
     <button type="button" onclick="osFinCsv('${key}')" style="margin-top:8px;">⬇️ Descargar planilla (CSV)</button>`;
 }
 function osFinCsv(key){
@@ -13917,36 +13955,70 @@ function osCobSet(turnoId, k, v){
   if (t) t.textContent = Number.isFinite(tot) ? osArPeso(tot) : '—';
   if (b) b.disabled = !(tot > 0) || OSC.busy;
 }
-// (v280) N° de autorización de ESTA sesión (obras sociales que lo piden en cada sesión). Se guarda en la sesión que se presenta; sin él no se puede presentar al Colegio.
-function osCobAutHintTxt(guardado, dirty){
-  return dirty ? 'Sin guardar: tocá Guardar.' : (guardado ? '✅ Guardado. Va en la planilla que se presenta a la obra social.' : '⚠ Falta cargarlo: la obra social lo pide en cada sesión y sin él no se puede presentar.');
+// (v280)(v305) N° de autorización de ESTA sesión + fecha en que se pidió el token (obras sociales que lo piden en cada sesión). Se guardan en la sesión que se presenta; sin los dos no se puede presentar al Colegio.
+function osCobAutFtxt(iso){ return iso ? osFechaCsv(iso) : ''; }
+function osCobAutHintTxt(guardado, gF, dirty){
+  if (dirty) return 'Sin guardar: tocá Guardar.';
+  if (!guardado) return '⚠ Falta cargarlo: la obra social lo pide en cada sesión y sin él no se puede presentar.';
+  if (!gF) return '⚠ Falta la fecha en que se pidió el token: sin ella no se puede presentar.';
+  return '✅ Guardado (token pedido el ' + osCobAutFtxt(gF) + '). Va en la planilla que se presenta a la obra social.';
+}
+function osCobAutEstado(turnoId){
+  const F = OSC.f[turnoId], e = OSC.c[turnoId]; if (!F || !e || !e.info || !e.info.prestacion) return null;
+  const p = e.info.prestacion, g = String(p.autorizacion || ''), gF = String(p.autorizacion_fecha || '').slice(0, 10);
+  const t = String(F.aut != null ? F.aut : g).trim(), f = String(F.autF != null ? F.autF : gF).slice(0, 10);
+  const dirty = t !== g.trim() || (t !== '' && f !== gF);
+  return { g, gF, t, f, dirty };
 }
 function osCobAutHtml(turnoId, i, p, F){
   if (!p || !i.pide_autorizacion) return '';
-  const guardado = String(p.autorizacion || ''), borrador = (F && F.aut != null) ? String(F.aut) : guardado;
-  if (!i.puede_cobrar) return `<div class="os-l">${guardado ? 'N° de autorización: <b>' + xe(guardado) + '</b>' : '<span style="color:var(--warn-text);">⚠ Falta el N° de autorización de esta sesión (lo carga Recepción).</span>'}</div>`;
-  const dirty = borrador.trim() !== guardado.trim();
-  return `<div class="field" style="margin:8px 0;max-width:420px;"><label>N° de autorización de esta sesión *</label>
-    <div class="row" style="gap:6px;flex-wrap:nowrap;align-items:center;"><input id="osCobAut_${turnoId}" maxlength="60" value="${xe(borrador)}" placeholder="Ej: código de la orden o token" autocomplete="off" style="flex:1;min-width:0;" oninput="osCobAutSet('${turnoId}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();osCobAutGuardar('${turnoId}');}">
+  const guardado = String(p.autorizacion || ''), gF = String(p.autorizacion_fecha || '').slice(0, 10), borrador = (F && F.aut != null) ? String(F.aut) : guardado, bF = (F && F.autF != null) ? String(F.autF).slice(0, 10) : gF;
+  if (!i.puede_cobrar) return `<div class="os-l">${guardado ? 'N° de autorización: <b>' + xe(guardado) + '</b>' + (gF ? ' · pedido el ' + xe(osCobAutFtxt(gF)) : '') : '<span style="color:var(--warn-text);">⚠ Falta el N° de autorización de esta sesión (lo carga Recepción).</span>'}</div>`;
+  const dirty = borrador.trim() !== guardado.trim() || (borrador.trim() !== '' && bF !== gF);
+  return `<div class="field" style="margin:8px 0;max-width:520px;"><label>N° de autorización de esta sesión (token) *</label>
+    <div class="row" style="gap:6px;flex-wrap:wrap;align-items:flex-end;">
+      <input id="osCobAut_${turnoId}" maxlength="60" value="${xe(borrador)}" placeholder="Ej: código de la orden o token" autocomplete="off" style="flex:1;min-width:170px;" oninput="osCobAutSet('${turnoId}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();osCobAutGuardar('${turnoId}');}">
+      <div style="display:flex;flex-direction:column;"><span class="muted" style="font-size:11.5px;">Fecha en que se pidió</span><input type="date" id="osCobAutF_${turnoId}" value="${xe(bF)}" max="${xe(fechaLocalISO())}" style="min-width:140px;" oninput="osCobAutFSet('${turnoId}',this.value)"></div>
       <button type="button" id="osCobAutBtn_${turnoId}" ${dirty && !OSC.busy ? '' : 'disabled'} onclick="osCobAutGuardar('${turnoId}')">Guardar</button></div>
-    <div class="muted" id="osCobAutHint_${turnoId}" style="font-size:12px;margin-top:3px;">${osCobAutHintTxt(guardado, dirty)}</div></div>`;
+    <div class="muted" id="osCobAutHint_${turnoId}" style="font-size:12px;margin-top:3px;">${osCobAutHintTxt(guardado, gF, dirty)}</div></div>`;
+}
+function osCobAutRefrescar(turnoId){
+  const s = osCobAutEstado(turnoId); if (!s) return;
+  const b = document.getElementById('osCobAutBtn_' + turnoId), h = document.getElementById('osCobAutHint_' + turnoId);
+  if (b) b.disabled = !s.dirty || OSC.busy;
+  if (h) h.textContent = osCobAutHintTxt(s.g, s.gF, s.dirty);
 }
 function osCobAutSet(turnoId, v){
   const F = OSC.f[turnoId], e = OSC.c[turnoId]; if (!F || !e || !e.info || !e.info.prestacion) return;
   F.aut = v;
-  const g = String(e.info.prestacion.autorizacion || ''), dirty = String(v || '').trim() !== g.trim();
-  const b = document.getElementById('osCobAutBtn_' + turnoId), h = document.getElementById('osCobAutHint_' + turnoId);
-  if (b) b.disabled = !dirty || OSC.busy;
-  if (h) h.textContent = osCobAutHintTxt(g, dirty);
+  // al escribir un token sin fecha, la fecha arranca con la de hoy (se puede cambiar)
+  const gF = String(e.info.prestacion.autorizacion_fecha || '').slice(0, 10);
+  if (String(v || '').trim() && !(F.autF != null ? F.autF : gF)){ F.autF = fechaLocalISO(); const d = document.getElementById('osCobAutF_' + turnoId); if (d) d.value = F.autF; }
+  osCobAutRefrescar(turnoId);
+}
+function osCobAutFSet(turnoId, v){
+  const F = OSC.f[turnoId]; if (!F) return;
+  F.autF = String(v || '').slice(0, 10);
+  osCobAutRefrescar(turnoId);
+}
+// (v305) Guarda token + fecha. Si la base todavía no tiene la v305, guarda solo el token (como antes).
+async function osAutRpc(id, v, fecha){
+  const body = { p_prestacion: id, p_aut: v || null }; if (v) body.p_fecha = fecha || null;
+  try{ return await sb('rpc/os_prestacion_autorizacion_guardar', { method: 'POST', body: JSON.stringify(body) }); }
+  catch(e){
+    if (v && osSinSql(e)){ delete body.p_fecha; return await sb('rpc/os_prestacion_autorizacion_guardar', { method: 'POST', body: JSON.stringify(body) }); }
+    throw e;
+  }
 }
 async function osCobAutGuardar(turnoId){
-  const e = OSC.c[turnoId], F = OSC.f[turnoId]; if (!e || !e.info || !e.info.prestacion || !F || OSC.busy) return;
-  const v = String((F.aut != null ? F.aut : e.info.prestacion.autorizacion) || '').trim();
+  const e = OSC.c[turnoId], F = OSC.f[turnoId], s = osCobAutEstado(turnoId); if (!e || !e.info || !e.info.prestacion || !F || !s || OSC.busy) return;
+  const v = s.t, fec = v ? (s.f || fechaLocalISO()) : '';
+  if (fec && fec > fechaLocalISO()){ toast('La fecha en que se pidió el token no puede ser futura.', true); return; }
   OSC.busy = true; osCobRepintar(turnoId);
   try{
-    await sb('rpc/os_prestacion_autorizacion_guardar', { method: 'POST', body: JSON.stringify({ p_prestacion: e.info.prestacion.id, p_aut: v || null }) });
+    await osAutRpc(e.info.prestacion.id, v, fec);
     toast(v ? 'N° de autorización guardado ✓' : 'N° de autorización borrado');
-    F.aut = undefined; const asis = e.asis; delete OSC.c[turnoId]; OSC.busy = false;
+    F.aut = undefined; F.autF = undefined; const asis = e.asis; delete OSC.c[turnoId]; OSC.busy = false;
     await osCobCargar(turnoId, asis);
   }catch(x){ OSC.busy = false; toast(osSinSql(x) ? 'Falta instalar la v280 en la base de datos.' : extraerMensajeError(x), true); osCobRepintar(turnoId); }
 }
