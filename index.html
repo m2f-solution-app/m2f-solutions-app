@@ -1138,6 +1138,11 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .dvx-row .field{ margin:0; flex:1 1 150px; min-width:120px; } .dvx-row .dvx-monto{ flex:0 1 120px; min-width:100px; }
   .dvx-acc{ display:flex; gap:4px; } .dvx-acc button{ padding:6px 10px; }
   .dvx-tag{ font-size:12px; color:var(--muted); margin-left:6px; }
+  /* (v302) nueva clase con varias franjas */
+  .cl-fr{ border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:8px; }
+  .cl-fr-t{ display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .cl-fr-g{ display:grid; grid-template-columns:repeat(auto-fit,minmax(98px,1fr)); gap:8px; align-items:end; } .cl-fr-g .field{ margin:0; }
+  .cl-hr{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid var(--border); } .cl-hr input{ width:84px; }
   .caj2-os td{ padding:0 0 8px 18px; border-top:0; } .caj2-os summary{ cursor:pointer; font-size:12.5px; padding:2px 0; } .caj2-os details[open] summary{ margin-bottom:6px; } .caj2-os .caj2-tab{ font-size:12.5px; } .caj2-os .caj2-tab th, .caj2-os .caj2-tab td{ text-align:left; } .caj2-os .caj2-tab th:last-child, .caj2-os .caj2-tab td:last-child{ text-align:right; }
   .modal-box{
     background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
@@ -6441,7 +6446,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 301;
+const APP_VERSION = 302;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -28969,6 +28974,89 @@ function clDivPrev(){
   pv.innerHTML = !tr.length ? '<span style="color:var(--danger-text);">El rango es más corto que la duración elegida.</span>'
     : `Se crean <b>${tr.length}</b> ${tr.length === 1 ? 'clase' : 'clases'}: ${tr.map(t => '<b>' + t[0] + '</b>–' + t[1]).join(' · ')}` + (sobra > 0 ? `<br><span class="muted">Sobran ${sobra} min al final que no se usan.</span>` : '') + (tr.length > 24 ? '<br><span style="color:var(--danger-text);">Máximo 24 clases por vez.</span>' : '');
 }
+// ===== (v302) Nueva clase con varias franjas (mañana, tarde…), cada una con su cupo, y el cupo editable hora por hora =====
+// Cada hora sigue siendo una clase propia (con su cupo). Esto solo agiliza la carga: se arman todas juntas antes de guardar.
+function clFrNueva(c){ CL.FR = [{ ini: c.ini || '18:00', fin: c.fin || '19:00', dur: 60, cupo: c.cupo ? String(c.cupo) : '' }]; CL.HR = {}; }
+function clFrDurTxt(m){ return m === 60 ? '1 hora' : m === 120 ? '2 horas' : m === 90 ? '1 hora y media' : m + ' minutos'; }
+function clFrTramosDe(f){
+  const dur = +f.dur;
+  if (!f.ini || !f.fin || f.fin <= f.ini) return [];
+  return dur ? clDivTramos(f.ini, f.fin, dur) : [[f.ini, f.fin]];
+}
+function clFrHtml(){
+  const res = CL.res === true;
+  const cards = CL.FR.map((f, i) => `<div class="cl-fr">
+      <div class="cl-fr-t"><b>Franja ${i + 1}</b>${CL.FR.length > 1 ? `<button type="button" class="ghost sm" title="Quitar esta franja" onclick="clFrQuitar(${i})">✕ Quitar</button>` : ''}</div>
+      <div class="cl-fr-g">
+        <div class="field"><label>Desde</label><input type="time" value="${ejEsc(f.ini)}" oninput="clFrSet(${i}, 'ini', this.value)"></div>
+        <div class="field"><label>Hasta</label><input type="time" value="${ejEsc(f.fin)}" oninput="clFrSet(${i}, 'fin', this.value)"></div>
+        <div class="field"><label>Duración de cada clase</label><select onchange="clFrSet(${i}, 'dur', this.value)">${CL_DIV_MIN.map(m => `<option value="${m}" ${m === +f.dur ? 'selected' : ''}>${clFrDurTxt(m)}</option>`).join('')}<option value="0" ${+f.dur === 0 ? 'selected' : ''}>Una sola clase (todo el rango)</option></select></div>
+        ${res ? `<div class="field"><label>Cupo de esta franja</label><input type="number" min="1" max="500" inputmode="numeric" value="${ejEsc(f.cupo)}" placeholder="ej: 12" oninput="clFrSet(${i}, 'cupo', this.value)"></div>` : ''}
+      </div></div>`).join('');
+  return cards + `<button type="button" class="ghost" onclick="clFrAgregar()">＋ Agregar otra franja (ej: la tarde)</button>`;
+}
+function clFrPrevHtml(){
+  const res = CL.res === true;
+  const bloques = CL.FR.map((f, i) => {
+    const tr = clFrTramosDe(f);
+    if (!f.ini || !f.fin || f.fin <= f.ini) return `<div class="cl-hr-b"><div class="muted" style="color:var(--danger-text);">Franja ${i + 1}: completá Desde y Hasta (el fin tiene que ser después del inicio).</div></div>`;
+    if (!tr.length) return `<div class="cl-hr-b"><div class="muted" style="color:var(--danger-text);">Franja ${i + 1}: el rango es más corto que la duración elegida.</div></div>`;
+    const sobra = (clTm(f.fin) - clTm(f.ini)) - tr.reduce((s, t) => s + (clTm(t[1]) - clTm(t[0])), 0);
+    return `<div class="cl-hr-b">${CL.FR.length > 1 ? `<div class="muted" style="font-size:12px;margin:4px 0;">Franja ${i + 1}</div>` : ''}${tr.map(t => {
+      const v = (CL.HR[i + '|' + t[0]] !== undefined) ? CL.HR[i + '|' + t[0]] : f.cupo;
+      return `<div class="cl-hr"><span><b>${t[0]}</b>–${t[1]}</span>${res ? `<label class="muted" style="display:flex;align-items:center;gap:6px;">Cupo <input type="number" min="1" max="500" inputmode="numeric" value="${ejEsc(v)}" placeholder="—" oninput="clHrSet(${i}, '${t[0]}', this.value)"></label>` : ''}</div>`;
+    }).join('')}${sobra > 0 ? `<div class="muted" style="font-size:12px;">Sobran ${sobra} min al final que no se usan.</div>` : ''}</div>`;
+  }).join('');
+  const total = CL.FR.reduce((s, f) => s + clFrTramosDe(f).length, 0);
+  return `<div class="muted" style="font-size:13px;margin:6px 0 4px;">Se ${total === 1 ? 'crea <b>1</b> clase' : 'crean <b>' + total + '</b> clases'}${res ? '. Podés cambiar el cupo de cada hora:' : ':'}</div>${bloques}${total > 48 ? '<div style="color:var(--danger-text);font-size:13px;">Máximo 48 clases por vez.</div>' : ''}`;
+}
+function clFrPintar(){ const b = document.getElementById('clFrBox'); if (b) b.innerHTML = clFrHtml(); clFrPrevPintar(); }
+function clFrPrevPintar(){ const p = document.getElementById('clHrBox'); if (p) p.innerHTML = clFrPrevHtml(); }
+function clFrSet(i, k, v){
+  const f = CL.FR[i]; if (!f) return;
+  f[k] = (k === 'dur') ? +v : v;
+  if (k === 'cupo'){ Object.keys(CL.HR).forEach(key => { if (key.startsWith(i + '|')) delete CL.HR[key]; }); }   // el cupo de la franja vuelve a valer para todas sus horas
+  clFrPrevPintar();
+}
+function clHrSet(i, t0, v){ CL.HR[i + '|' + t0] = v; }
+function clFrAgregar(){
+  const p = CL.FR[CL.FR.length - 1] || { ini: '08:00', fin: '12:00', dur: 60, cupo: '' };
+  const fin = clTm(p.fin || '12:00');
+  const ini = fin < 15 * 60 ? 16 * 60 : Math.min(fin, 22 * 60);
+  const fn = Math.min(ini + 4 * 60, 24 * 60 - 1);
+  CL.FR.push({ ini: clMinATxt(ini), fin: clMinATxt(fn), dur: +p.dur, cupo: p.cupo || '' });
+  clFrPintar();
+}
+function clFrQuitar(i){
+  if (CL.FR.length <= 1) return;
+  CL.FR.splice(i, 1);
+  const nuevo = {};
+  Object.keys(CL.HR).forEach(k => { const [a, t] = k.split('|'), n = +a; if (n < i) nuevo[k] = CL.HR[k]; else if (n > i) nuevo[(n - 1) + '|' + t] = CL.HR[k]; });
+  CL.HR = nuevo;
+  clFrPintar();
+}
+// Devuelve { err } o { tramos: [[inicio, fin, cupo|null], ...] } listos para crear
+function clFrTramos(){
+  const res = CL.res === true, out = [];
+  for (let i = 0; i < CL.FR.length; i++){
+    const f = CL.FR[i];
+    if (!f.ini || !f.fin || f.fin <= f.ini) return { err: `Franja ${i + 1}: la hora de fin tiene que ser después de la de inicio.` };
+    const tr = clFrTramosDe(f);
+    if (!tr.length) return { err: `Franja ${i + 1}: el rango es más corto que la duración de cada clase.` };
+    for (const t of tr){
+      if (!res){ out.push([t[0], t[1], null]); continue; }
+      const raw = (CL.HR[i + '|' + t[0]] !== undefined) ? CL.HR[i + '|' + t[0]] : f.cupo, v = String(raw == null ? '' : raw).trim();
+      if (!/^\d+$/.test(v) || +v < 1 || +v > 500) return { err: `Poné el cupo de ${t[0]}–${t[1]}: cuántos alumnos entran (de 1 a 500).` };
+      out.push([t[0], t[1], +v]);
+    }
+  }
+  const ord = CL.FR.map((f, i) => ({ f, i })).sort((a, b) => clTm(a.f.ini) - clTm(b.f.ini));
+  for (let k = 1; k < ord.length; k++){
+    if (clTm(ord[k - 1].f.fin) > clTm(ord[k].f.ini)) return { err: `Las franjas ${ord[k - 1].i + 1} y ${ord[k].i + 1} se pisan de horario.` };
+  }
+  if (out.length > 48) return { err: 'Son demasiadas clases juntas (máximo 48). Achicá los rangos.' };
+  return { tramos: out };
+}
 function clEditar(id, pre){
   if (PERFIL_ACTUAL?.rol !== 'admin') return;
   const c = id ? clTodas().find(x => String(x.id) === String(id)) : Object.assign({ id: null, nombre: '', dias: [], ini: '18:00', fin: '19:00', profId: '', nota: '', cupo: null, suc: (sucMulti() && CL.sucCol === true) ? sucDefault() : null }, pre || {});
@@ -28977,6 +29065,7 @@ function clEditar(id, pre){
   const conSede = sucMulti() && CL.sucCol === true;
   const selSede = conSede ? `<div class="field"><label>📍 Sede</label><select id="clSede">${sucAdminSede() ? '' : `<option value="" ${!c.suc ? 'selected' : ''}>Todas las sedes</option>`}${sucOptsExacto(c.suc || '')}</select></div>` : '';
   CL.EC = JSON.parse(JSON.stringify(c));
+  if (!id) clFrNueva(c);   // (v302)
   const profs = (PROFESORES_CACHE || []).filter(p => p.activo !== false);
   const m = document.getElementById('clMdl'), movil = esMovilB3();
   const selProf = `<select id="clProf"><option value="">Sin profesor asignado</option>${profs.map(p => `<option value="${p.id}" ${String(c.profId) === String(p.id) ? 'selected' : ''}>${ejEsc(p.nombre)}</option>`).join('')}</select>`;
@@ -28985,18 +29074,17 @@ function clEditar(id, pre){
     ${tcOn() ? `<div class="field"><label>Tipo de clase <span class="muted">(opcional)</span></label><input id="clTipo" maxlength="40" list="tcLista" value="${ejEsc(TC.map[c.id] || '')}" placeholder="ej: Pilates, Funcional" autocomplete="off"><datalist id="tcLista">${TC.tipos.map(t => `<option value="${ejEsc(t)}"></option>`).join('')}</datalist><div class="muted" style="font-size:12px; margin:4px 0 12px;">Define qué planes pueden recuperar o tener turno fijo en esta clase.</div></div>` : ''}
     ${selSede}
     <div class="field"><label>Días en que se repite</label><div class="cl-dchips" id="clDias">${CL_DL.map((l, d) => `<span class="${CL.EC.dias.includes(d) ? 'on' : ''}" onclick="clTogDia(${d})">${l}</span>`).join('')}</div></div>
-    ${id ? '' : `<div class="field"><label>Duración de cada clase</label><select id="clDivMin" onchange="clDivPrev()" style="max-width:260px;">${CL_DIV_MIN.map(m => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${m === 60 ? '1 hora' : m === 120 ? '2 horas' : m === 90 ? '1 hora y media' : m + ' minutos'}</option>`).join('')}<option value="0">Una sola clase (todo el rango)</option></select></div>`}
-    <div class="cl-row2"><div class="field"><label>Franja horaria · Desde</label><input type="time" id="clIni" value="${c.ini}" oninput="clDivPrev()"></div><div class="field"><label>Hasta</label><input type="time" id="clFin" value="${c.fin}" oninput="clDivPrev()"></div></div>
-    ${id ? '' : '<div id="clDivPrev" class="muted" style="font-size:13px;margin:-4px 0 10px;"></div>'}
-    ${CL.res === true
+    ${id ? `<div class="cl-row2"><div class="field"><label>Franja horaria · Desde</label><input type="time" id="clIni" value="${c.ini}"></div><div class="field"><label>Hasta</label><input type="time" id="clFin" value="${c.fin}"></div></div>`
+         : `<div class="field"><label>Franjas horarias</label><div id="clFrBox"></div><div id="clHrBox" style="margin-bottom:10px;"></div></div>`}
+    ${(CL.res === true && id)
       ? `<div class="cl-row2 cl-row21"><div class="field"><label>Profesor (opcional)</label>${selProf}</div><div class="field"><label>Cupo</label><input type="number" id="clCupo" min="1" max="500" inputmode="numeric" value="${c.cupo || ''}" placeholder="ej: 12"></div></div>
          <div class="muted" style="font-size:12px; margin:6px 0 10px;">Cupo: cuántos alumnos entran. Se anotan desde su app y, con el cupo lleno, pasan a lista de espera.</div>`
-      : `<div class="field"><label>Profesor (opcional)</label>${selProf}</div>`}
+      : `<div class="field"><label>Profesor (opcional)</label>${selProf}</div>${(!id && CL.res === true) ? '<div class="muted" style="font-size:12px; margin:-4px 0 10px;">El cupo es cuántos alumnos entran en cada hora. Se anotan desde su app y, con el cupo lleno, pasan a lista de espera. Después podés cambiar el profesor o el cupo de una hora tocándola en la grilla.</div>' : ''}`}
     <div class="field"><label>Nota (opcional)</label><input id="clNota" value="${ejEsc(c.nota)}" placeholder="ej: traer colchoneta"></div>
     ${rpxEditorHtml(c)}
     <div class="row" style="justify-content:flex-end; gap:8px; margin-top:14px;">${id ? `<button type="button" class="ghost" style="margin-right:auto; color:var(--danger-text);" onclick="clEliminar('${id}')">🗑️ Eliminar</button>` : ''}<button type="button" class="ghost" onclick="clCerrar()">Cancelar</button><button type="button" id="clBtnGuardar" onclick="clGuardar(${id ? `'${id}'` : 'null'})">Guardar</button></div>`;
   const ov = document.getElementById('clOv'); m.style.transform = ''; m.dataset.dx = 0; m.dataset.dy = 0;
-  ov.classList.add('show'); ov.classList.toggle('desk', !movil); clDivPrev();
+  ov.classList.add('show'); ov.classList.toggle('desk', !movil); if (!id) clFrPintar();
   document.getElementById(CL.contId).classList.add('cl-lock');
   clArrastrable(document.getElementById('clMh'), m);
 }
@@ -29009,16 +29097,17 @@ function clCerrar(){
   const c = document.getElementById(CL.contId); if (c) c.classList.remove('cl-lock');
 }
 async function clGuardar(id){
-  const nombre = document.getElementById('clNom').value.trim(), ini = document.getElementById('clIni').value, fin = document.getElementById('clFin').value;
+  const nombre = document.getElementById('clNom').value.trim();
   if (!nombre){ toast('Poné el nombre de la clase.', true); return; }
   if (!CL.EC.dias.length){ toast('Elegí al menos un día.', true); return; }
-  if (!ini || !fin || fin <= ini){ toast('La hora de fin tiene que ser después de la de inicio.', true); return; }
-  const dvMin = !id ? (+(document.getElementById('clDivMin') || {}).value || 0) : 0;   // (v196/v197) duración de cada clase dentro de la franja (0 = una sola clase)
-  let tramos = [[ini, fin]];
-  if (dvMin > 0){
-    tramos = clDivTramos(ini, fin, dvMin);
-    if (!tramos.length){ toast('El rango es más corto que la duración de cada clase.', true); return; }
-    if (tramos.length > 24){ toast('Son demasiadas clases juntas (máximo 24). Achicá el rango.', true); return; }
+  let ini = '', fin = '', tramos = [];   // tramos = [inicio, fin, cupo] de cada clase nueva
+  if (id){
+    ini = document.getElementById('clIni').value; fin = document.getElementById('clFin').value;
+    if (!ini || !fin || fin <= ini){ toast('La hora de fin tiene que ser después de la de inicio.', true); return; }
+  }else{
+    const r = clFrTramos();   // (v302) varias franjas, cada hora con su cupo
+    if (r.err){ toast(r.err, true); return; }
+    tramos = r.tramos;
   }
   const body = { nombre, dias: CL.EC.dias.slice().sort((a, b) => a - b), hora_inicio: ini, hora_fin: fin, profesor_id: document.getElementById('clProf').value || null, nota: document.getElementById('clNota').value.trim() || null };
   const lg = rpxEditorLeer(); if (lg === false) return; if (lg) Object.assign(body, lg);   // (v111) punto de encuentro
@@ -29033,7 +29122,7 @@ async function clGuardar(id){
   const btn = document.getElementById('clBtnGuardar'); if (btn) btn.disabled = true;
   try{
     if (id) await sb(`clases?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) });
-    else await sb('clases', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(tramos.map(t => ({ ...body, hora_inicio: t[0], hora_fin: t[1], gimnasio_id: PERFIL_ACTUAL.gimnasio_id }))) });
+    else await sb('clases', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(tramos.map(t => ({ ...body, hora_inicio: t[0], hora_fin: t[1], ...(t[2] != null ? { cupo: t[2] } : {}), gimnasio_id: PERFIL_ACTUAL.gimnasio_id }))) });
     try{ await tcCargar(true); }catch(e){}   // (v264)
     clCerrar(); toast(id ? 'Clase actualizada ✓' : (tramos.length > 1 ? tramos.length + ' clases creadas ✓' : 'Clase creada ✓'));
     await clCargar(CL.contId, CL.ro, CL.rolAlumno);
