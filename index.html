@@ -564,6 +564,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   button.tf-h small{ font-size:11.5px; font-weight:500; opacity:.75; }
   button.tf-h.on{ border-color:var(--accent); background:rgba(255,122,48,.16); box-shadow:0 0 0 1px var(--accent) inset; }
   button.tf-h:disabled{ opacity:.4; cursor:not-allowed; }
+  .tf-aviso{ margin:6px 0 8px; padding:8px 12px; border-radius:10px; border:1px solid var(--accent2); background:var(--panel2); color:var(--accent2-text); font-size:13px; font-weight:600; }
   /* (v248) Calendario del mes del alumno */
   .cmm-nav{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 0; }
   .cmm-nav b{ font-size:15px; text-transform:capitalize; }
@@ -6447,7 +6448,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 305;
+const APP_VERSION = 306;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19552,8 +19553,8 @@ function cmTurnosEditorPintar(){
     const grupos = []; cs.forEach(c => { let g = grupos.find(x => x.n === c.nombre); if (!g){ g = { n: c.nombre, l: [] }; grupos.push(g); } g.l.push(c); });
     const cab = elegidas.length ? elegidas.map(c => `<span class="tf-badge">${xe(cmHora(c.hora_inicio))}–${xe(cmHora(c.hora_fin))}${grupos.length > 1 ? ' · ' + xe(c.nombre) : ''}</span>`).join('') : '<span class="muted">Sin turno</span>';
     const cuerpo = grupos.map(g => `${grupos.length > 1 || g.n ? `<div class="tf-act">${xe(g.n || 'Clase')}</div>` : ''}<div class="tf-horas">${g.l.map(c => {
-      const sinCupo = c.cupo == null, on = E.sel.has(c.id + '|' + d);
-      return `<button type="button" class="tf-h ${on ? 'on' : ''}" ${sinCupo ? 'disabled' : ''} aria-pressed="${on}" onclick="cmTurnoTilde('${c.id}', ${d}, ${!on})"><span>${on ? '✓ ' : ''}${xe(hh(c))}</span><small>${sinCupo ? 'Sin cupo cargado' : 'Cupo ' + xe(c.cupo)}</small></button>`;
+      const sinCupo = c.cupo == null, on = E.sel.has(c.id + '|' + d), tope = !on && !!(E.max && E.sel.size >= E.max);   // (v306) tope del plan: no deja elegir más
+      return `<button type="button" class="tf-h ${on ? 'on' : ''}${tope ? ' lim' : ''}" ${sinCupo || tope ? 'disabled' : ''} ${tope ? `title="Ya elegiste los ${E.max} turnos por semana del plan"` : ''} aria-pressed="${on}" onclick="cmTurnoTilde('${c.id}', ${d}, ${!on})"><span>${on ? '✓ ' : ''}${xe(hh(c))}</span><small>${sinCupo ? 'Sin cupo cargado' : (tope ? 'Plan completo' : 'Cupo ' + xe(c.cupo))}</small></button>`;
     }).join('')}</div>`).join('');
     return `<div class="tf-dia ${E.ab.has(d) ? 'open' : ''} ${elegidas.length ? 'tiene' : ''}" id="tfDia${d}"><div class="tf-dh" onclick="cmTfDia(${d})"><b>${CM_DIAS[d]}</b><span class="tf-sel">${cab}</span><span class="tf-fl">▾</span></div><div class="tf-db">${cuerpo}</div></div>`;
   }).join('') || '<div class="muted">No hay clases cargadas. Creá las clases primero (menú Clases).</div>';
@@ -19565,7 +19566,7 @@ function cmTurnosEditorPintar(){
     ${E.conf.map(c => `<div class="x-sub">• ${xe(c.clase)} · ${xe(cmDiaTxt(c.fecha))} · ${c.anotados}/${c.cupo} lugares</div>`).join('')}
     <div class="x-btns" style="margin-top:8px;"><button onclick="cmTurnosGuardar(true)">Forzar sobrecupo y guardar</button><button class="ghost" onclick="CM.edit.conf=null;cmTurnosEditorPintar()">Cambiar turnos</button></div></div>` : '';
   box.innerHTML = `<div class="x-sub">Abrí cada día y tocá el horario. Al guardar se reservan solas todas las fechas que quedan del mes (sin feriados).</div>
-    <div class="tf-top"><span class="tf-cont ${pasa ? 'mal' : (completo ? 'ok' : '')}">${completo && !pasa ? '✓ ' : ''}${n}${E.max ? ' de ' + E.max + ' por semana' : ' elegidos'}</span>${pasa ? `<span class="x-sub" style="color:var(--danger-text);font-weight:700;margin:0;">Tu plan permite ${E.max}: sacá ${n - E.max}</span>` : (E.max && !completo ? `<span class="x-sub" style="margin:0;">Faltan ${E.max - n}</span>` : '')}</div>${chips}${dias}${conf}
+    <div class="tf-top"><span class="tf-cont ${pasa ? 'mal' : (completo ? 'ok' : '')}">${completo && !pasa ? '✓ ' : ''}${n}${E.max ? ' de ' + E.max + ' por semana' : ' elegidos'}</span>${pasa ? `<span class="x-sub" style="color:var(--danger-text);font-weight:700;margin:0;">Tu plan permite ${E.max}: sacá ${n - E.max}</span>` : (E.max && !completo ? `<span class="x-sub" style="margin:0;">Faltan ${E.max - n}</span>` : '')}</div>${completo && !pasa ? `<div class="tf-aviso">✓ Ya elegiste los ${E.max} turno${E.max === 1 ? '' : 's'} por semana del plan. Para cambiar uno, sacalo con la ✕ de arriba y elegí otro horario.</div>` : ''}${chips}${dias}${conf}
     <div class="x-btns" style="margin-top:12px;"><button onclick="cmTurnosGuardar(false)" ${pasa ? 'disabled title="Elegiste más turnos de los que permite el plan"' : ''}>Guardar turnos</button><button class="ghost" onclick="cmTurnosCargar('${E.id}', '${E.planId || ''}')">Cancelar</button></div>`;
 }
 function cmTfDia(d){
@@ -19576,6 +19577,7 @@ function cmTfDia(d){
 }
 function cmTurnoTilde(cid, d, on){
   const E = CM.edit; if (!E) return; const k = cid + '|' + d;
+  if (on && E.max && !E.sel.has(k) && E.sel.size >= E.max){ toast('El plan permite ' + E.max + ' turno' + (E.max === 1 ? '' : 's') + ' por semana. Sacá uno para elegir otro.', true); return; }   // (v306)
   if (on) E.sel.add(k); else E.sel.delete(k);
   E.conf = null; cmTurnosEditorPintar();
 }
