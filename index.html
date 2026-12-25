@@ -6456,7 +6456,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 309;
+const APP_VERSION = 310;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -25164,7 +25164,7 @@ async function anuRcToggle(id){
     ANU.rc[id] = l;
     const nombre = (RC.ficha && RC.ficha.nombre) || '';
     const filas = l.map((p, i) => { const bl = anuBloqueo(p);
-      return `<tr><td><b>${xe(formatearFechaCorta(String(p.fecha || '').slice(0, 10)))}</b> <span class="x-sub">${xe(p.hora || '')}</span></td><td>${xe(anuM(p.monto))}</td><td>${xe(ANU_MET[p.metodo] || p.metodo || '')}${p.caja ? '<div class="x-sub">' + xe(p.caja) + '</div>' : ''}</td><td>${p.vigencia_hasta ? xe(formatearFechaCorta(String(p.vigencia_hasta).slice(0, 10))) : ''}</td><td>${bl ? `<span class="x-sub" title="${xe(bl)}">🔒</span>` : `<button class="ghost rc-mini" title="Anular este cobro" onclick="anuRcAbrir('${id}', ${i})">🗑️ Anular</button>${(!p.mp && !p.cerrado) ? '<div style="margin-top:4px;">' + dvxBtn({ origen: 'pago', id: p.id, total: p.monto, metodo: p.metodo, alumnoId: id, titulo: nombre + ' · ' + anuM(p.monto), mini: true, onOk: () => { try{ delete ANU.rc[id]; }catch(e){} anuRcToggle(id); anuRcToggle(id); } }) + '</div>' : ''}`}</td></tr>`; }).join('');
+      return `<tr><td><b>${xe(formatearFechaCorta(String(p.fecha || '').slice(0, 10)))}</b> <span class="x-sub">${xe(p.hora || '')}</span>${('por' in p) ? '<div class="x-sub">Cobró: ' + xe(p.por || 'sin dato') + '</div>' : ''}</td><td>${xe(anuM(p.monto))}</td><td>${xe(ANU_MET[p.metodo] || p.metodo || '')}${p.caja ? '<div class="x-sub">' + xe(p.caja) + '</div>' : ''}</td><td>${p.vigencia_hasta ? xe(formatearFechaCorta(String(p.vigencia_hasta).slice(0, 10))) : ''}</td><td>${bl ? `<span class="x-sub" title="${xe(bl)}">🔒</span>` : `<button class="ghost rc-mini" title="Anular este cobro" onclick="anuRcAbrir('${id}', ${i})">🗑️ Anular</button>${(!p.mp && !p.cerrado) ? '<div style="margin-top:4px;">' + dvxBtn({ origen: 'pago', id: p.id, total: p.monto, metodo: p.metodo, alumnoId: id, titulo: nombre + ' · ' + anuM(p.monto), mini: true, onOk: () => { try{ delete ANU.rc[id]; }catch(e){} anuRcToggle(id); anuRcToggle(id); } }) + '</div>' : ''}`}</td></tr>`; }).join('');
     const ya = await anuAnuladosAlumnoHtml(id);
     host.innerHTML = `<div class="cuo-vig" style="margin-top:8px;">${l.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubría hasta</th><th></th></tr></thead><tbody>${filas}</tbody></table></div><div class="x-sub" style="margin-top:6px;">Los cobros con 🔒 no se anulan desde acá (Mercado Pago online, cuota variable o día con el cierre de caja hecho).</div>` : '<div class="muted">Todavía no tiene cobros.</div>'}${ya}</div>`;
   }catch(e){ host.dataset.open = ''; host.innerHTML = `<div class="rc-msg bad">${xe(anuErr(e))}</div>`; }
@@ -25790,7 +25790,7 @@ function pintarFichaAlumno(){
   const body = document.getElementById('fichaTabBody');
   const tok = ++FICHA_TOK;
   if (F.tab === 'res'){ body.innerHTML = xFichaRes(a); xFichaResCarga(a, tok); xFichaResCarga2(a, tok); rotFichaResumen(a.id, tok); }
-  else if (F.tab === 'dat') body.innerHTML = xFichaDat(a);
+  else if (F.tab === 'dat'){ body.innerHTML = xFichaDat(a) + '<div id="fichaCargado" class="x-sub" style="margin-top:12px;"></div>'; fichaCargadoPor(a.id, tok); }   // (v310)
   else if (F.tab === 'tfi') body.innerHTML = cmTurnosTab(a);   // (v247)
   else if (F.tab === 'rut'){ body.innerHTML = xFichaRut(a); cargarRutinaAsignadaAlumno(a.id, 'fichaRutAsignada'); }
   else if (F.tab === 'pag'){ body.innerHTML = '<div class="muted">Cargando…</div>'; xFichaPagos(a, tok); }
@@ -25908,14 +25908,28 @@ function xFichaRut(a){
   return `${items}<div class="x-btns" style="margin-top:0;"><button onclick="fichaAsignarRutina()">＋ Asignar rutina</button></div>
     <div class="x-sec">Detalle de lo que tiene asignado</div><div id="fichaRutAsignada" class="card" style="margin:0;"></div>`;
 }
+// (v310) quién y cuándo cargó al paciente (si todavía no está la v310 en la base, no se muestra nada)
+async function fichaCargadoPor(id, tok){
+  try{
+    if (!PERFIL_ACTUAL || (PERFIL_ACTUAL.rol !== 'admin' && PERFIL_ACTUAL.rol !== 'recepcion')) return;
+    const r = await sb('rpc/alumno_cargado_por', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) });
+    const el = document.getElementById('fichaCargado'); if (!el || tok !== FICHA_TOK || !r) return;
+    const cuando = r.fecha ? formatearFechaCorta(String(r.fecha).slice(0, 10)) + (r.hora ? ' · ' + r.hora : '') : '';
+    el.textContent = r.nombre ? `Cargado por ${r.nombre}${cuando ? ' el ' + cuando : ''}` : `Cargado${cuando ? ' el ' + cuando : ''} · sin dato de quién lo cargó`;
+  }catch(e){}
+}
 async function xFichaPagos(a, tok){
   const body = () => (tok === FICHA_TOK) ? document.getElementById('fichaTabBody') : null;
   try{
     const pagos = await sb(`pagos?alumno_id=eq.${a.id}&order=creado_en.desc&limit=12`);
     const b = body(); if (!b) return;
     FICHA_PAGOS = pagos;
+    // (v310) quién cobró cada uno (solo administración y Recepción; si todavía no está la v310 en la base, la columna no aparece)
+    const por = {};
+    try{ if (PERFIL_ACTUAL && (PERFIL_ACTUAL.rol === 'admin' || PERFIL_ACTUAL.rol === 'recepcion')){ ((await sb('rpc/alumno_pagos_recientes', { method: 'POST', body: JSON.stringify({ p_alumno_id: a.id }) })) || []).forEach(x => { if ('por' in x) por[x.id] = x.por || ''; }); } }catch(e){}
+    const conPor = Object.keys(por).length > 0;
     const met = { mercado_pago:'💳 Mercado Pago', transferencia:'🏦 Transferencia', efectivo:'💵 Efectivo', tarjeta_credito:'💳 Tarjeta de crédito', tarjeta_debito:'💳 Tarjeta de débito' };
-    b.innerHTML = (pagos.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Cubre</th><th></th></tr></thead><tbody>${pagos.map((p, i) => `<tr><td><b>${xe(formatearFechaCorta((p.creado_en || '').slice(0, 10)))}</b></td><td>${xe(formatearMonto(p.monto))}</td><td>${xe(met[p.metodo_pago] || p.metodo_pago)}</td><td>${xe(formatearFechaCorta(p.vigencia_desde))} → ${xe(formatearFechaCorta(p.vigencia_hasta))}</td><td><button class="ghost" title="Descargar comprobante" onclick="fichaRecibo(${i})">🧾</button> <button class="ghost" title="Mandar por WhatsApp" onclick="fichaReciboWa(${i})">💬</button>${(anuPuede() && !p.mp_payment_id) ? ` <button class="ghost" title="Anular este cobro" onclick="anuAbrirFicha(${i})">🗑️</button>` : ''}${(anuPuede() && !p.mp_payment_id) ? ' ' + dvxBtn({ origen: 'pago', id: p.id, total: p.monto, metodo: p.metodo_pago, cajaId: p.caja_id, alumnoId: a.id, titulo: a.nombre + ' · ' + formatearMonto(p.monto), mini: true, onOk: () => { try{ if (FICHA_ALU && FICHA_ALU.a) xFichaPagos(FICHA_ALU.a, FICHA_TOK); }catch(e){} } }) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Todavía no hay pagos registrados.</div>')
+    b.innerHTML = (pagos.length ? `<div style="overflow-x:auto;"><table class="x-mini"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th>${conPor ? '<th>Cobró</th>' : ''}<th>Cubre</th><th></th></tr></thead><tbody>${pagos.map((p, i) => `<tr><td><b>${xe(formatearFechaCorta((p.creado_en || '').slice(0, 10)))}</b></td><td>${xe(formatearMonto(p.monto))}</td><td>${xe(met[p.metodo_pago] || p.metodo_pago)}</td>${conPor ? '<td>' + (p.id in por ? xe(por[p.id] || 'Sin dato') : '') + '</td>' : ''}<td>${xe(formatearFechaCorta(p.vigencia_desde))} → ${xe(formatearFechaCorta(p.vigencia_hasta))}</td><td><button class="ghost" title="Descargar comprobante" onclick="fichaRecibo(${i})">🧾</button> <button class="ghost" title="Mandar por WhatsApp" onclick="fichaReciboWa(${i})">💬</button>${(anuPuede() && !p.mp_payment_id) ? ` <button class="ghost" title="Anular este cobro" onclick="anuAbrirFicha(${i})">🗑️</button>` : ''}${(anuPuede() && !p.mp_payment_id) ? ' ' + dvxBtn({ origen: 'pago', id: p.id, total: p.monto, metodo: p.metodo_pago, cajaId: p.caja_id, alumnoId: a.id, titulo: a.nombre + ' · ' + formatearMonto(p.monto), mini: true, onOk: () => { try{ if (FICHA_ALU && FICHA_ALU.a) xFichaPagos(FICHA_ALU.a, FICHA_TOK); }catch(e){} } }) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Todavía no hay pagos registrados.</div>')
       + `<div class="x-btns">${(VIGENTES_POR_ALUMNO[a.id] && VIGENTES_POR_ALUMNO[a.id].plan_id) ? '<button onclick="fichaCobrar()">💰 Cobrar</button>' : ''}${(pagos.length && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' && CUO.ok !== false) ? '<button class="ghost" onclick="cuoAjusteAbrir()">✏️ Corregir vencimiento</button>' : ''}</div><div id="cuoAjuste"></div>`
       + (pagos.length && PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin' ? await cuoAjustesHtml(a.id) : '')
       + (anuPuede() ? await anuAnuladosAlumnoHtml(a.id) : '');   // (v289)
@@ -30577,10 +30591,12 @@ function cjDetalleHtml(c){
   const d = c.detalle || {}, cob = d.cobros || [], egr = d.egresos || [], mov = d.movimientos || [];
   if (!cob.length && !egr.length && !mov.length) return '<div class="muted" style="font-size:12.5px; margin-top:6px;">Sin movimientos ese día.</div>';
   const fil = (a, b, m) => `<tr><td>${a}</td><td>${b}</td><td>${m}</td></tr>`;
-  const filas = cob.map(x => fil(xe(x.hora), '+ ' + xe(x.alumno || '—') + ' <span class="muted">· ' + xe(x.metodo || '') + (x.recibo ? ' · #' + xe(x.recibo) : '') + '</span>', cjM(x.monto)))
+  const filas = cob.map(x => fil(xe(x.hora), '+ ' + xe(x.alumno || '—') + ' <span class="muted">· ' + xe(x.metodo || '') + (x.recibo ? ' · #' + xe(x.recibo) : '') + (('por' in x) ? ' · ' + xe(x.por || 'sin dato') : '') + '</span>', cjM(x.monto)))
     .concat(egr.map(x => fil('', '− ' + xe(x.concepto || ''), '−' + cjM(x.monto))))
     .concat(mov.map(x => fil('', '⇄ ' + (x.sentido === 'entra' ? 'Entra desde ' : 'Sale hacia ') + xe(x.otra || '—') + (x.nota ? ' · ' + xe(x.nota) : ''), (x.sentido === 'entra' ? '+' : '−') + cjM(x.monto))));
-  return `<details class="cj-det"><summary>Ver detalle (${cob.length} cobro${cob.length === 1 ? '' : 's'}, ${egr.length} egreso${egr.length === 1 ? '' : 's'}${mov.length ? ', ' + mov.length + ' mov.' : ''})</summary><table>${filas.join('')}</table></details>`;
+  const pc = d.por_cobrador || [];   // (v310) cuánto cobró cada persona en esta caja ese día
+  const porHtml = pc.length ? `<div style="margin:6px 0 8px;font-size:13px;"><b>Cobrado por</b>${pc.map(x => `<div>${xe(x.nombre)}: <b>${cjM(x.total)}</b> <span class="muted">· ${cjM(x.efectivo)} en efectivo · ${x.cantidad} cobro${Number(x.cantidad) === 1 ? '' : 's'}</span></div>`).join('')}</div>` : '';
+  return `<details class="cj-det"><summary>Ver detalle (${cob.length} cobro${cob.length === 1 ? '' : 's'}, ${egr.length} egreso${egr.length === 1 ? '' : 's'}${mov.length ? ', ' + mov.length + ' mov.' : ''})</summary>${porHtml}<table>${filas.join('')}</table></details>`;
 }
 function cjCajaHtml(c){
   const tipo = CAJ2_TIPOS[c.tipo] || CAJ2_TIPOS.otra, ef = c.tipo === 'efectivo', ci = c.cierre;
