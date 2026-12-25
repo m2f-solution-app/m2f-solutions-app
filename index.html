@@ -4868,6 +4868,12 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalCajaElegir" style="z-index:230;" onclick="if(event.target===this)cajxPregCerrar(false)">
+  <div class="modal-box" style="max-width:420px;width:min(420px,100%);text-align:left;">
+    <div id="cajxPregBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalAltaRapida" onclick="if(event.target===this)altaCerrar()">
   <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
     <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="altaCerrar()">✕</button></div>
@@ -6456,7 +6462,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 310;
+const APP_VERSION = 311;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -14220,8 +14226,7 @@ function osCobHtml(turnoId){
           ${!cos.cobrado ? `<div class="field"><label>Coseguro ($)</label><input inputmode="decimal" value="${xe(F.cos)}" oninput="osCobSet('${turnoId}','cos',this.value)"></div>` : ''}
           ${!est.cobrado ? `<div class="field"><label>Estampillado ($)</label><input inputmode="decimal" value="${xe(F.est)}" oninput="osCobSet('${turnoId}','est',this.value)"></div>` : ''}
           <div class="field"><label>Pagó con</label><select onchange="osCobSet('${turnoId}','metodo',this.value)">${OSC_METODOS.map(m => `<option value="${m[0]}" ${F.metodo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></div>
-          ${cajxHtml('osc_' + turnoId, turnoId, F.metodo)}
-        </div>
+            </div>
         <div style="margin-top:6px;">Total a cobrar: <b id="osCobTot_${turnoId}">${Number.isFinite(osCobTotal(turnoId)) ? osArPeso(osCobTotal(turnoId)) : '—'}</b></div>
         <button type="button" id="osCobBtn_${turnoId}" style="margin-top:8px;" ${osCobTotal(turnoId) > 0 && !OSC.busy ? '' : 'disabled'} onclick="osCobRegistrar('${turnoId}')">💵 Cobrar</button>`;
     }
@@ -14233,7 +14238,8 @@ async function osCobRegistrar(turnoId){
   const i = e.info, cos = i.coseguro.cobrado ? 0 : osArNum(F.cos || '0'), est = i.estampillado.cobrado ? 0 : osArNum(F.est || '0');
   if (!Number.isFinite(cos) || !Number.isFinite(est) || cos < 0 || est < 0){ toast('Revisá los montos.', true); return; }
   if (cos + est <= 0){ toast('Poné el coseguro o el estampillado.', true); return; }
-  const cajaX = cajxElegida('osc_' + turnoId, turnoId, F.metodo);   // (v294)
+  const cajaX = await cajxPreguntar(turnoId, F.metodo, `Coseguro <b>${xe(osArPeso(cos))}</b> + estampillado <b>${xe(osArPeso(est))}</b> = <b>${xe(osArPeso(cos + est))}</b> · ${xe(cajxMetEtq(F.metodo))}`);   // (v294)(v311)
+  if (cajaX === false) return;
   OSC.busy = true; osCobRepintar(turnoId);
   try{
     const r = await sb('rpc/os_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_coseguro: cos, p_estampillado: est, p_metodo: F.metodo || 'efectivo' }) });
@@ -14321,6 +14327,32 @@ function cajxOpciones(turnoId, metodo){
   const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
   return op.length >= 2 ? { op, tipo } : null;
 }
+// (v311) Al tocar Cobrar: ventana que pregunta a qué caja entra la plata (solo si la sede tiene 2 o más cajas posibles).
+// Devuelve el id de la caja elegida · false si cancelaron · null si no hay nada que preguntar (sigue como siempre).
+let CAJX_PREG = null, CAJX_PREG_OPS = null;
+function cajxPreguntar(turnoId, metodo, resumen){
+  return new Promise(resolve => {
+    let o = null; try{ o = cajxOpciones(turnoId, metodo); }catch(e){ o = null; }
+    const m = document.getElementById('modalCajaElegir'), b = document.getElementById('cajxPregBody');
+    if (!o || !m || !b){ resolve(null); return; }
+    if (CAJX_PREG){ resolve(false); return; }
+    CAJX_PREG = resolve; CAJX_PREG_OPS = o.op;
+    const sede = (typeof sucMulti === 'function' && sucMulti() && o.op[0] && o.op[0].sucursal_id) ? sucNombre(o.op[0].sucursal_id) : '';
+    b.innerHTML = `<h3 style="margin:0 0 4px;">¿A qué caja entra la plata?</h3>
+      ${sede ? `<div class="muted" style="font-size:12.5px;margin-bottom:6px;">📍 ${xe(sede)}</div>` : ''}
+      <div style="font-size:14px;margin:6px 0 12px;">${resumen || ''}</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">${o.op.map((c, i) => `<button type="button" class="${(i === 0 && c.tipo === o.tipo) ? '' : 'secondary'}" style="width:100%;text-align:left;" onclick="cajxPregElegir(${i})">${caj2Ico(c.tipo)} ${xe(c.nombre)}${(i === 0 && c.tipo === o.tipo) ? ' <span style="font-size:12px;opacity:.85;">· sugerida</span>' : ''}</button>`).join('')}</div>
+      <div style="margin-top:12px;"><button type="button" class="ghost" onclick="cajxPregCerrar(false)">Cancelar</button></div>`;
+    m.classList.add('show');
+  });
+}
+function cajxPregElegir(i){ const c = CAJX_PREG_OPS && CAJX_PREG_OPS[i]; cajxPregCerrar(c ? c.id : false); }
+function cajxPregCerrar(v){
+  const r = CAJX_PREG; CAJX_PREG = null; CAJX_PREG_OPS = null;
+  const m = document.getElementById('modalCajaElegir'); if (m) m.classList.remove('show');
+  if (r) r(v === undefined ? false : v);
+}
+function cajxMetEtq(metodo){ const m = (typeof OSC_METODOS !== 'undefined' ? OSC_METODOS : []).find(x => x[0] === (metodo || 'efectivo')); return m ? m[1] : 'Efectivo'; }
 function cajxElegida(clave, turnoId, metodo){
   const o = cajxOpciones(turnoId, metodo); if (!o) return null;
   const S = CAJX.sel[clave] || {};
@@ -14470,7 +14502,6 @@ function svcHtml(turnoId){
     <div class="os-grid">
       <div class="field"><label>Monto ($)</label><input inputmode="decimal" value="${xe(F.monto)}" oninput="svcSet('${turnoId}','monto',this.value)"></div>
       <div class="field"><label>Pagó con</label><select onchange="svcSet('${turnoId}','metodo',this.value)">${OSC_METODOS.map(m => `<option value="${m[0]}" ${F.metodo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></div>
-      ${cajxHtml('svc_' + turnoId, turnoId, F.metodo)}
     </div>
     <div class="muted" style="font-size:12px;margin-top:4px;">Entra a la caja de la sede según cómo pagó y suma en el cierre de caja del día.</div>
     <button type="button" id="svcBtn_${turnoId}" style="margin-top:8px;" ${n > 0 && !SVC.busy ? '' : 'disabled'} onclick="svcRegistrar('${turnoId}')">💵 Cobrar sesión</button></div>`;
@@ -14479,7 +14510,8 @@ async function svcRegistrar(turnoId){
   const F = SVC.f[turnoId]; if (!F || SVC.busy) return;
   const n = osArNum(F.monto);
   if (!(n > 0)){ toast('Poné el monto que pagó.', true); return; }
-  const cajaX = cajxElegida('svc_' + turnoId, turnoId, F.metodo);   // (v294)
+  const cajaX = await cajxPreguntar(turnoId, F.metodo, `Sesión <b>${xe(osArPeso(n))}</b> · ${xe(cajxMetEtq(F.metodo))}`);   // (v294)(v311)
+  if (cajaX === false) return;
   SVC.busy = true; svcRepintar(turnoId);
   try{
     const r = await sb('rpc/servicio_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_monto: n, p_metodo: F.metodo || 'efectivo' }) });
