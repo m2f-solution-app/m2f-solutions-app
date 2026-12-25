@@ -183,6 +183,12 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   .rc-full{grid-column:1/-1;}
   .rc-grid > *{min-width:0;}
   #rcQ{width:100%; margin-top:10px;}
+  /* (v309) el visor del DNI muestra el cursor titilante cuando es donde se escribe */
+  .rc-disp{cursor:text;}
+  .rc-disp::after{content:''; display:inline-block; width:2px; height:1.05em; margin-left:3px; background:var(--accent-text, currentColor); animation:rcCursor 1s steps(1) infinite;}
+  .rc-disp.rc-off::after{display:none;}
+  .rc-disp:focus{outline:2px solid var(--accent-text, currentColor); outline-offset:2px;}
+  @keyframes rcCursor{0%,49%{opacity:1;}50%,100%{opacity:0;}}
   .rc-disp{background:var(--panel2); border:1px solid var(--border); border-radius:12px; text-align:center; font-size:32px; font-weight:800; letter-spacing:.16em; padding:10px; min-height:60px; font-variant-numeric:tabular-nums; display:flex; align-items:center; justify-content:center;}
   .rc-pad{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px;}
   button.rc-k{background:var(--panel2); border:1px solid var(--border); color:var(--text); font-size:24px; font-weight:700; border-radius:12px; padding:12px 0;}
@@ -3235,7 +3241,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
         <div class="rc-grid">
           <div class="card">
             <h2 style="margin-top:0">Buscar socio</h2>
-            <div class="rc-disp" id="rcDisp">&nbsp;</div>
+            <div class="rc-disp" id="rcDisp" tabindex="0" role="textbox" aria-label="DNI del socio" onclick="rcFocoDni()">&nbsp;</div>
             <div class="rc-pad" id="rcPad"></div>
             <input id="rcQ" placeholder="…o escribí el nombre y/o el apellido" autocomplete="off" oninput="rcBuscarNombreDebounce()" />
             <div class="rc-hint" id="rcHintIng">Con el teclado de la pantalla o un teclado numérico USB: escribí el DNI y Enter.</div>
@@ -6450,7 +6456,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 308;
+const APP_VERSION = 309;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9298,9 +9304,17 @@ function iniciarRecepcion(){
       pad.appendChild(b);
     });
   }
+  const q = rcEl('rcQ'), disp = rcEl('rcDisp');
+  if (q && !q.dataset.foco){
+    q.dataset.foco = '1';
+    q.addEventListener('focus', () => { if (disp) disp.classList.add('rc-off'); });
+    q.addEventListener('blur', () => { if (disp) disp.classList.remove('rc-off'); });
+  }
   if (!RC.ficha) rcVacio();
   rcCargarLlegadas();
 }
+// (v309) tocar el visor del DNI: se escribe ahí (teclado de la pantalla o teclado numérico) y el cursor queda a la vista
+function rcFocoDni(){ const q = rcEl('rcQ'); if (q && document.activeElement === q) q.blur(); const d = rcEl('rcDisp'); if (d) d.focus(); }
 function rcVacio(msg){
   rcEl('rcRes').innerHTML = `<div class="rc-vacio"><div class="big">🛎️</div><p>${msg || 'Ingresá el DNI del socio o buscá por nombre.'}</p></div>${rcCmPendHtml()}`;
 }
@@ -9324,10 +9338,11 @@ document.addEventListener('keydown', e => {
 function rcBuscarNombreDebounce(){
   clearTimeout(RC.tmr);
   const t = rcEl('rcQ').value.trim();
-  if (t.length < 2) return;
-  RC.tmr = setTimeout(() => rcBuscar(t), 350);
+  if (t.length < 2){ if (!t && !RC.ficha){ RC.busq++; rcVacio(); } return; }
+  // (v309) mientras se escribe solo se arma la lista para elegir: nunca se abre una ficha sola ni se borra lo escrito
+  RC.tmr = setTimeout(() => rcBuscar(t, false, true), 350);
 }
-async function rcBuscar(texto, ingreso){
+async function rcBuscar(texto, ingreso, soloLista){
   const mio = ++RC.busq;
   rcEl('rcRes').innerHTML = '<div class="rc-vacio">Buscando…</div>';
   try{
@@ -9337,7 +9352,7 @@ async function rcBuscar(texto, ingreso){
     // si mientras tanto entró otro DNI, la asistencia de este se toma igual (queda a la vista la ficha del último)
     if (mio !== RC.busq){ if (exacto) rcIngreso(rows[0].alumno_id).then(() => rcCargarLlegadas()); return; }
     if (!rows.length){ RC.ficha = null; rcEl('rcRes').innerHTML = '<div class="rc-vacio"><div class="big">❓</div><p>No encontramos ' + (/^\d+$/.test(String(texto).trim()) ? 'el DNI <b>' + escaparHtml(String(texto).trim()) + '</b>' : 'ese socio') + '. Revisá el DNI o probá por nombre.</p></div>'; return; }
-    if (rows.length === 1) return rcAbrir(rows[0].alumno_id, ingreso ? exacto : undefined);
+    if (rows.length === 1 && !soloLista) return rcAbrir(rows[0].alumno_id, ingreso ? exacto : undefined);
     RC.ficha = null;
     rcEl('rcRes').innerHTML = rcCoincidenciasHtml(rows);   // (v279)
   }catch(e){ rcEl('rcRes').innerHTML = `<div class="rc-vacio">Error: ${escaparHtml(extraerMensajeError(e))}</div>`; }
