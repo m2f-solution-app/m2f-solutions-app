@@ -4519,6 +4519,8 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
               <select id="gimClMax"><option value="1">1 por día (turno o clase)</option><option value="2">Hasta 2 por día</option><option value="3">Hasta 3 por día</option><option value="4">Hasta 4 por día</option><option value="">Sin límite</option></select></div>
             <div class="field"><label>Reservas por día · plan libre</label>
               <select id="gimClMaxLibre"><option value="">Sin límite</option><option value="1">1 por día (turno o clase)</option><option value="2">Hasta 2 por día</option><option value="3">Hasta 3 por día</option><option value="4">Hasta 4 por día</option></select></div>
+            <div class="field" id="gimClEsperaF" style="display:none;"><label>Lista de espera de clases llenas</label>
+              <select id="gimClEspera"><option value="0">Sin lista de espera</option><option value="1">Hasta 1 persona por clase</option><option value="2">Hasta 2 por clase</option><option value="3">Hasta 3 por clase</option><option value="4">Hasta 4 por clase</option><option value="5">Hasta 5 por clase</option><option value="8">Hasta 8 por clase</option><option value="10">Hasta 10 por clase</option></select></div>
           </div>
           <label class="cl-chk"><input type="checkbox" id="gimClCuota"><span>Con la cuota vencida no puede anotarse</span></label>
           <label class="cl-chk"><input type="checkbox" id="gimClPlan"><span>Las clases cuentan para los días por semana del plan (junto con los turnos)</span></label>
@@ -6448,11 +6450,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 306;
+const APP_VERSION = 308;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-20';
+const APP_FECHA = '2026-12-25';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -11117,7 +11119,8 @@ function pubCardClase(c, iso){
   const sfer = susp !== null && ((PUB.cl && PUB.cl.suspensiones) || []).some(x => x.clase_id === c.id && x.fecha === iso && x.feriado);   // (v227)
   if (susp !== null){ chip = `<span class="pb-chip x">${sfer ? '🎌 Cerrado · feriado' : '⛔ Suspendida'}${susp ? ' · ' + ejEsc(susp) : ''}</span>`; off = true; }
   else if (mia){ chip = `<span class="pb-chip ok">${mia.estado === 'espera' ? '⏳ Estás en lista de espera' : mia.pendiente ? '🕒 Reservada · por confirmar' : '✓ Ya estás anotado/a'}</span>`; off = true; }
-  else if (lleno){ chip = `<span class="pb-chip w">Completa · podés sumarte a la lista de espera${o.e ? ' (' + o.e + ')' : ''}</span>`; }
+  else if (pubCm() && pubEspMia(c.id, iso)){ chip = `<span class="pb-chip ok">⏳ Estás en lista de espera · lugar ${Number(pubEspMia(c.id, iso).posicion)}</span>`; off = true; }
+  else if (lleno){ chip = pubCm() ? `<span class="pb-chip w">${!pubEsp() ? 'Completa' : pubEspN(c.id, iso) >= pubEsp().max ? 'Completa · la lista de espera también' : 'Completa · podés sumarte a la lista de espera (' + pubEspN(c.id, iso) + ' de ' + pubEsp().max + ')'}</span>` : `<span class="pb-chip w">Completa · podés sumarte a la lista de espera${o.e ? ' (' + o.e + ')' : ''}</span>`; }
   else { const q = c.cupo - o.a; chip = `<span class="pb-chip ${q <= 3 ? 'w' : ''}">${q === 1 ? 'Queda 1 lugar' : 'Quedan ' + q + ' lugares'}</span>`; }
   if (susp === null) bar = `<div class="pb-bar"><i class="${lleno ? 'full' : ''}" style="width:${Math.min(100, o.a / c.cupo * 100)}%"></i></div>`;
   const extra = [c.profesor ? '👤 ' + ejEsc(c.profesor) : '', pubLugarHtml(c)].filter(Boolean).join(' · ');
@@ -11132,10 +11135,10 @@ function pubHoja(){
     <h3>${ejEsc(c.nombre)}</h3>
     <div class="pb-det"><div>📅 <b>${ejEsc(pubFechaTxt(s.iso))}</b> · ${ejEsc(c.inicio)} a ${ejEsc(c.fin)}</div>${c.profesor ? `<div>👤 ${ejEsc(c.profesor)}</div>` : ''}${pubLugarHtml(c) ? `<div>${pubLugarHtml(c)}</div>` : ''}${c.nota ? `<div>📝 ${ejEsc(c.nota)}</div>` : ''}</div>
     ${PUB.prueba && g.prueba ? `<div class="pb-info">🎁 <b>Es tu clase de prueba.</b>${g.aprobacion ? ' El gimnasio la confirma y te escribe por WhatsApp.' : ' Después te escribimos por WhatsApp para armar tu plan.'}</div>` : ''}
-    ${pubCm() ? (lleno ? `<div class="pb-info">La clase está completa. Elegí otra.</div>` : pubCmCredFecha(s.iso) ? `<div class="pb-info">🔁 Vas a usar <b>1 clase para recuperar</b>: ${ejEsc(pubCmCreditoTxt(pubCmCredFecha(s.iso)))}.</div>` : `<div class="pb-info">${(pubCm().creditos || []).length ? 'Tus clases para recuperar vencen antes de ese día. Elegí una fecha anterior.' : 'No tenés clases para recuperar. Si querés sumar esta clase, escribile al gimnasio.'}</div>`)
+    ${pubCm() ? (lleno ? pubEspInfo(c, s.iso) : pubCmCredFecha(s.iso) ? `<div class="pb-info">🔁 Vas a usar <b>1 clase para recuperar</b>: ${ejEsc(pubCmCreditoTxt(pubCmCredFecha(s.iso)))}.</div>` : `<div class="pb-info">${(pubCm().creditos || []).length ? 'Tus clases para recuperar vencen antes de ese día. Elegí una fecha anterior.' : 'No tenés clases para recuperar. Si querés sumar esta clase, escribile al gimnasio.'}</div>`)
       : lleno ? `<div class="pb-info">La clase está completa. Si te sumás a la lista de espera, entrás automáticamente si alguien cancela.</div>` : ''}
     ${PUB.err ? `<div class="pb-err" role="alert">${ejEsc(PUB.err)}</div>` : ''}
-    <div class="pb-btns"><button type="button" onclick="pubConfirmar()" ${PUB.busy || (pubCm() && (lleno || !pubCmCredFecha(s.iso))) ? 'disabled' : ''}>${PUB.busy ? 'Reservando…' : pubCm() ? 'Usar una clase para recuperar' : lleno ? 'Sumarme a la lista de espera' : 'Confirmar reserva'}</button><button type="button" class="ghost" onclick="pubCerrarHoja()">Volver</button></div></div></div>`;
+    <div class="pb-btns"><button type="button" onclick="${pubCm() && lleno ? 'pubEsperaAnotar()' : 'pubConfirmar()'}" ${PUB.busy || (pubCm() && (lleno ? !pubEspPuede(c.id, s.iso) : !pubCmCredFecha(s.iso))) ? 'disabled' : ''}>${PUB.busy ? (pubCm() && lleno ? 'Anotando…' : 'Reservando…') : pubCm() ? (lleno ? 'Sumarme a la lista de espera' : 'Usar una clase para recuperar') : lleno ? 'Sumarme a la lista de espera' : 'Confirmar reserva'}</button><button type="button" class="ghost" onclick="pubCerrarHoja()">Volver</button></div></div></div>`;
 }
 function pubPantInicio(){
   const g = PUB.g || {};
@@ -11485,6 +11488,51 @@ function pubCmCredFecha(iso){ const cm = pubCm(); return cm ? ((cm.creditos || [
 function pubChipCm(r){ return r.fija ? ' <span class="pb-chip">📌 Turno fijo</span>' : (r.recuperada ? ' <span class="pb-chip">🔁 Recuperada</span>' : ''); }
 function pubCmNoCancel(r){ return pubCm() && r.fija ? 'Ya pasó el plazo para avisar, así que no se puede cancelar desde acá. Si no venís, la clase se cuenta como dada. Si necesitás algo, escribile al gimnasio.' : 'Ya no se puede cancelar desde acá: avisale al gimnasio por WhatsApp.'; }
 function pubCmCancelTxt(r){ return pubCm() ? (r.fija ? '¿Cancelar esta clase? Si cancelás con aviso, te queda una clase para recuperar hasta fin de mes.' : r.recuperada ? '¿Cancelar esta clase? Te devolvemos la clase para recuperar.' : '¿Cancelar esta reserva?') : '¿Cancelar esta reserva?'; }
+// ----- (v307) Lista de espera de clases en el link del alumno (Cuota mensual) -----
+// SQL: v307-lista-espera-clases.sql. Sin ese SQL, o con el tope en 0: una clase llena dice "Completa" como antes.
+function pubEsp(){ const cm = pubCm(); return (cm && cm.espera && cm.espera.activo) ? cm.espera : null; }
+function pubEspN(id, iso){ const e = pubEsp(); if (!e) return 0; const f = (e.filas || []).find(x => x.clase_id === id && x.fecha === iso); return f ? Number(f.n) : 0; }
+function pubEspMia(id, iso){ const e = pubEsp(); return e ? ((e.mias || []).find(x => x.clase_id === id && x.fecha === iso) || null) : null; }
+function pubEspPuede(id, iso){ const e = pubEsp(); return !!(e && !pubEspMia(id, iso) && pubEspN(id, iso) < e.max && pubCmCredFecha(iso)); }
+function pubEspInfo(c, iso){
+  const e = pubEsp(); if (!e) return `<div class="pb-info">La clase está completa. Elegí otra.</div>`;
+  const mia = pubEspMia(c.id, iso);
+  if (mia) return `<div class="pb-info">⏳ Ya estás en la lista de espera (lugar ${Number(mia.posicion)}). Si se libera un lugar, el gimnasio te avisa.</div>`;
+  if (pubEspN(c.id, iso) >= e.max) return `<div class="pb-info">La clase está completa y la lista de espera también. Elegí otra.</div>`;
+  if (!pubCmCredFecha(iso)) return `<div class="pb-info">La clase está completa. Para anotarte en la lista de espera necesitás una clase para recuperar que alcance a ese día.</div>`;
+  return `<div class="pb-info">La clase está completa. Podés sumarte a la lista de espera (hasta ${Number(e.max)} personas). <b>No usamos tu clase para recuperar</b> hasta que el gimnasio te acepte; si se libera un lugar, te avisan.</div>`;
+}
+function pubEspLista(){
+  const e = pubEsp(), mias = e ? (e.mias || []) : []; if (!mias.length) return '';
+  return `<div class="pb-info"><b>⏳ En lista de espera</b><br>${mias.map(m => '· ' + ejEsc(pubFechaTxt(m.fecha) + ' ' + m.inicio + ' · ' + m.nombre) + ' — lugar ' + Number(m.posicion) + (PUB.esc === m.id
+    ? ` <button type="button" class="pb-lnk" onclick="pubEsperaSalir('${m.id}')">Sí, salir</button> <button type="button" class="pb-lnk" onclick="pubEsperaPedirSalir(null)">No</button>`
+    : ` <button type="button" class="pb-lnk" onclick="pubEsperaPedirSalir('${m.id}')">Salir de la lista</button>`)).join('<br>')}<div class="pb-cl-m" style="margin-top:6px;">Tu clase para recuperar no se usa hasta que el gimnasio te acepte.</div></div>`;
+}
+function pubEsperaPedirSalir(id){ PUB.esc = id; pubRender(true); }
+async function pubEsperaAnotar(){
+  const s = PUB.sel; if (!s || PUB.busy) return;
+  PUB.busy = true; PUB.err = ''; pubRender(true);
+  try{
+    const r = await pubRpc('publico_cm_espera_anotar', { p_slug: PUB.slug, p_dni: PUB.dni, p_clase_id: s.id, p_fecha: s.iso });
+    PUB.busy = false; PUB.sel = null;
+    PUB.msg = 'Listo, quedaste en la lista de espera (lugar ' + ((r && r.posicion) || 1) + '). No usamos tu clase para recuperar hasta que el gimnasio te acepte. Si se libera un lugar, te avisan.';
+    try{ PUB.mi = await pubCargarMi(); }catch(x){}
+    pubRender(true); pubCargarClases().catch(() => {});
+  }catch(e){
+    PUB.busy = false; PUB.err = e.message;
+    try{ PUB.mi = await pubCargarMi(); }catch(x){}
+    pubRender(true); pubCargarClases().catch(() => {});
+  }
+}
+async function pubEsperaSalir(id){
+  if (PUB.busy) return; PUB.busy = true; PUB.err = ''; pubRender(true);
+  try{
+    await pubRpc('publico_cm_espera_cancelar', { p_slug: PUB.slug, p_dni: PUB.dni, p_id: id });
+    PUB.busy = false; PUB.esc = null; PUB.msg = 'Listo, saliste de la lista de espera.';
+    PUB.mi = await pubCargarMi(); pubCargarClases().catch(() => {});
+  }catch(e){ PUB.busy = false; PUB.err = e.message; try{ PUB.mi = await pubCargarMi(); }catch(x){} }
+  pubRender(true);
+}
 function pubCmBloque(){
   const cm = pubCm(); if (!cm) return '';
   const s = cm.saldo || {}, cr = cm.creditos || [], ce = cm.cerradas || [], tu = cm.turnos || [];
@@ -11492,7 +11540,7 @@ function pubCmBloque(){
   const fijos = tu.length ? `<div class="pb-cl-m" style="margin-top:10px;">📌 <b>Tus turnos fijos:</b> ${tu.map(t => ejEsc(PUB_DIAS[t.dia] + ' ' + t.inicio + ' · ' + t.nombre)).join(' · ')}</div>` : '';
   const creds = cr.length ? `<div class="pb-info"><b>🔁 Tenés ${cr.length} clase${cr.length === 1 ? '' : 's'} para recuperar</b><br>${cr.map(c => '· ' + ejEsc(pubCmCreditoTxt(c))).join('<br>')}<div class="pb-acc" style="margin-top:10px;"><button type="button" onclick="pubVerClases()">Elegir una clase para recuperar</button></div></div>` : '';
   const cerr = ce.length ? `<div class="pb-cl-m" style="margin-top:10px;">${ce.map(x => (x.tipo === 'feriado' ? '🎌 ' : '⛔ ') + ejEsc(pubFechaTxt(x.fecha) + ' · ' + x.nombre) + ' — ' + (x.tipo === 'feriado' ? 'cerrado por feriado' : 'clase suspendida') + '. No la perdés: la podés recuperar.').join('<br>')}</div>` : '';
-  return `<div class="pb-res"><div class="pb-cl-t">📌 Tu mes</div>${chips}${fijos}${creds}${cerr}</div>`;
+  return `<div class="pb-res"><div class="pb-cl-t">📌 Tu mes</div>${chips}${fijos}${creds}${pubEspLista()}${cerr}</div>`;
 }
 function pubCmBanner(){
   const cm = pubCm(); if (!cm) return '';
@@ -11503,13 +11551,14 @@ function pubCmBanner(){
 }
 async function pubCargarMi(){
   const conClases = !PUB.g || PUB.g.tiene_clases !== false;
-  const [a, b, c] = await Promise.all([
+  const [a, b, c, d] = await Promise.all([
     conClases ? pubRpc('publico_mi_semana', { p_slug: PUB.slug, p_dni: PUB.dni }) : Promise.resolve({ reservas: [] }),
     PUB.srv ? pubRpc('publico_mis_turnos', { p_slug: PUB.slug, p_dni: PUB.dni }) : Promise.resolve(null),
-    conClases ? pubRpc('publico_cm_resumen', { p_slug: PUB.slug, p_dni: PUB.dni }).catch(() => null) : Promise.resolve(null)]);   // (v227) sin el SQL o sin turnos fijos: null / activo:false
+    conClases ? pubRpc('publico_cm_resumen', { p_slug: PUB.slug, p_dni: PUB.dni }).catch(() => null) : Promise.resolve(null),   // (v227) sin el SQL o sin turnos fijos: null / activo:false
+    conClases ? pubRpc('publico_cm_espera_estado', { p_slug: PUB.slug, p_dni: PUB.dni }).catch(() => null) : Promise.resolve(null)]);   // (v307) lista de espera: sin el SQL, null
   const mi = Object.assign({ reservas: [], nombre: PUB.nombre }, a || {});
   if (b) mi.turnos = b.turnos || [];
-  if (c && c.activo){ mi.cm = c; mi.reservas = c.reservas || []; }   // (v227) el mes completo, con turnos fijos y recuperadas
+  if (c && c.activo){ mi.cm = c; mi.reservas = c.reservas || []; if (d && d.activo) mi.cm.espera = d; }   // (v227) el mes completo, con turnos fijos y recuperadas · (v307) y su lista de espera
   return mi;
 }
 // ----- (v195) El paciente cambia o cancela su turno desde el link (dentro del plazo del servicio) -----
@@ -13841,9 +13890,10 @@ async function osArGuardarImporte(){
 // --- importador mensual ---
 function osArImpHtml(){
   const I = OSAR.imp;
-  const sel = `<div class="field" style="margin:0;"><label>Listado del mes (CSV)</label><input type="file" accept=".csv,text/csv,text/plain" onchange="osArArchivo(this.files && this.files[0])"></div>
-    <div class="muted" style="font-size:12px;margin-top:4px;">Columnas: entidad; obra_social; presentacion; practica; descripcion; importe; vigente_desde. Se toman solo las filas cuya descripción dice <b>Unidad FKT</b>.</div>`;
+  const sel = `<div class="field" style="margin:0;"><label>Listado del mes (PDF del Colegio o CSV)</label><input type="file" accept=".pdf,application/pdf,.csv,text/csv,text/plain" onchange="osArArchivo(this.files && this.files[0]); this.value = ''"></div>
+    <div class="muted" style="font-size:12px;margin-top:4px;">Subí el PDF tal como lo manda el Colegio: se lee en este dispositivo, no se sube a ningún servidor. Se toman solo las filas cuya descripción dice <b>Unidad FKT</b>. Si preferís, también sirve un CSV con las columnas entidad; obra_social; presentacion; practica; descripcion; importe; vigente_desde.</div>`;
   if (!I) return `<div class="card" style="margin:0;"><h3 style="margin:0 0 6px;">Importar el listado del mes</h3>${sel}</div>`;
+  if (I.leyendo) return `<div class="card" style="margin:0;"><h3 style="margin:0 0 6px;">Importar el listado del mes</h3><div class="muted">Leyendo el PDF…</div></div>`;
   if (I.err) return `<div class="card" style="margin:0;"><h3 style="margin:0 0 6px;">Importar el listado del mes</h3><div class="rpx-ban">${xe(I.err)}</div>${sel}</div>`;
   const A = I.arm, nuevas = I.nuevas || [], S = I.sim;
   const motivos = {}; A.descartadas.forEach(d => { motivos[d.motivo] = (motivos[d.motivo] || 0) + 1; });
@@ -13879,13 +13929,113 @@ function osArImpHtml(){
 }
 function osArImpPintar(){ const el = document.getElementById('osArImp'); if (el) el.innerHTML = osArImpHtml(); }
 function osArCancelar(){ OSAR.imp = null; osArImpPintar(); }
+// ===== (v308) Aranceles: leer el listado del Colegio directamente del PDF =====
+// Tabla con bordes: cada obra social es un bloque (nombre, código, presentación y vigencia a la izquierda; una fila por práctica a la derecha).
+// Las columnas y los renglones se detectan por los bordes dibujados en el PDF, así que no depende de cómo se ordene el texto.
+function osArPdfRects(ops, OPS){
+  const mul = (a, b) => [a[0]*b[0]+a[2]*b[1], a[1]*b[0]+a[3]*b[1], a[0]*b[2]+a[2]*b[3], a[1]*b[2]+a[3]*b[3], a[0]*b[4]+a[2]*b[5]+a[4], a[1]*b[4]+a[3]*b[5]+a[5]];
+  let m = [1, 0, 0, 1, 0, 0]; const pila = [], out = [];
+  ops.fnArray.forEach((f, i) => {
+    const a = ops.argsArray[i];
+    if (f === OPS.save) pila.push(m.slice());
+    else if (f === OPS.restore) m = pila.pop() || m;
+    else if (f === OPS.transform) m = mul(m, a);
+    else if (f === OPS.constructPath){
+      let k = 0;
+      a[0].forEach(op => {
+        if (op === OPS.rectangle){
+          const x = a[1][k], y = a[1][k + 1], w = a[1][k + 2], h = a[1][k + 3]; k += 4;
+          const p = [m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5]], q = [m[0]*(x+w)+m[2]*(y+h)+m[4], m[1]*(x+w)+m[3]*(y+h)+m[5]];
+          out.push({ x0: Math.min(p[0], q[0]), x1: Math.max(p[0], q[0]), y0: Math.min(p[1], q[1]), y1: Math.max(p[1], q[1]) });
+        } else if (op === OPS.moveTo || op === OPS.lineTo) k += 2;
+        else if (op === OPS.curveTo) k += 6;
+        else if (op === OPS.curveTo2 || op === OPS.curveTo3) k += 4;
+      });
+    }
+  });
+  return out;
+}
+function osArPdfAgrupar(its){
+  const o = its.slice().sort((a, b) => b.y - a.y || a.x - b.x), ls = [];
+  o.forEach(t => { const l = ls[ls.length - 1]; if (l && Math.abs(l.y - t.y) <= 2.5) l.t.push(t); else ls.push({ y: t.y, t: [t] }); });
+  return ls.map(l => l.t.sort((a, b) => a.x - b.x).map(t => t.s).join(' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+// una página → filas con la forma del CSV; `ult` = datos de la obra social de la página anterior (por si el bloque sigue)
+function osArPdfPagina(items, rects, ult){
+  const its = items.filter(t => t && typeof t.str === 'string' && t.str.trim() !== '' && t.transform)
+    .map(t => ({ s: t.str.trim(), x: t.transform[4] + (t.width || 0) / 2, y: t.transform[5] }));
+  const V = rects.filter(r => r.x1 - r.x0 < 1.8 && r.y1 - r.y0 > 20), xs = [];
+  V.map(r => (r.x0 + r.x1) / 2).sort((a, b) => a - b).forEach(x => { if (!xs.length || x - xs[xs.length - 1] > 3) xs.push(x); });
+  if (xs.length !== 7) return { filas: [], ult, tabla: false };
+  const H = rects.filter(r => r.y1 - r.y0 < 1.8 && r.x1 - r.x0 > 20).map(r => ({ x0: r.x0, x1: r.x1, y: (r.y0 + r.y1) / 2 }));
+  const dedup = ys => { const o = []; ys.sort((a, b) => b - a).forEach(y => { if (!o.length || o[o.length - 1] - y > 2.5) o.push(y); }); return o; };
+  const ancho = xs[6] - xs[0];
+  const bloques = dedup(H.filter(h => h.x0 < xs[1] && h.x1 - h.x0 > ancho * 0.8).map(h => h.y));
+  const renglones = dedup(H.filter(h => h.x0 <= xs[3] + 5 && h.x1 >= xs[4] - 5).map(h => h.y));
+  const col = t => { for (let c = 0; c < 6; c++) if (t.x >= xs[c] && t.x < xs[c + 1]) return c; return -1; };
+  const enBanda = (arr, ar, ab) => arr.filter(t => t.y < ar && t.y > ab);
+  const filas = [], meta = new Map();
+  let ultimo = ult || null;
+  const datosBloque = (ar, ab) => {
+    const L = its.filter(t => t.y < ar && t.y > ab), por = c => L.filter(t => col(t) === c);
+    // el Colegio agrega aclaraciones al nombre ("presentación alfabética…", "COSEGURO ver autorización"): se cortan
+    const nombre = osArPdfAgrupar(por(0)).filter(l => !/^convenio\s*amr/i.test(l)).join(' ').replace(/\s+/g, ' ').replace(/\s+(presentaci[oó]n|para\s+inscriptos|inscriptos)\b.*$/i, '').replace(/\s*\(?\s*coseguro\b.*$/i, '').trim();
+    const ent = osArPdfAgrupar(por(1)).join(' ').replace(/\s*-\s*/g, '-').replace(/\s+/g, ' ').trim();
+    const pr = osArPdfAgrupar(por(2)).join(' ').toLowerCase();
+    const vg = (osArPdfAgrupar(por(5)).join(' ').match(/\d{1,2}\/\d{1,2}\/\d{4}/) || [''])[0];
+    return { nombre, ent, pres: /quinc/.test(pr) ? 'quincenal' : /mensual/.test(pr) ? 'mensual' : '', vig: osArFechaIso(vg) };
+  };
+  for (let i = 0; i + 1 < renglones.length; i++){
+    const ar = renglones[i], ab = renglones[i + 1], c = (ar + ab) / 2;
+    const celda = k => osArPdfAgrupar(its.filter(t => t.y < ar && t.y > ab && col(t) === k));
+    const txt = celda(3).join(' ').replace(/\s+/g, ' ').trim(), m = txt.match(/^(\d{1,3}(?:\.\d+){1,3})\s+(.+)$/);
+    if (!m) continue;
+    const imp = osArNum(celda(4).join(' ').replace(/\$/g, ''));
+    let j = 0; while (j + 1 < bloques.length && !(bloques[j] > c && c > bloques[j + 1])) j++;
+    if (!(bloques[j] > c) || (j + 1 < bloques.length && !(c > bloques[j + 1]))) continue;
+    const key = bloques[j];
+    if (!meta.has(key)){
+      const d = datosBloque(bloques[j], j + 1 < bloques.length ? bloques[j + 1] : -1e9);
+      if (!d.nombre && ultimo && !meta.size) meta.set(key, ultimo); else { meta.set(key, d); if (d.nombre) ultimo = d; }
+    }
+    const d = meta.get(key);
+    filas.push({ entidad: d.ent, obra_social: d.nombre, presentacion: d.pres, practica: m[1], descripcion: m[2].trim(), importe: imp, vigente_desde: d.vig });
+  }
+  return { filas, ult: ultimo, tabla: true };
+}
+async function osArPdfLeer(file){
+  if (file.size > 5 * 1024 * 1024) throw liqErr('El PDF es demasiado grande (máximo 5 MB).');
+  await liqCargarPdfJs();
+  const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  if (pdf.numPages > 40) throw liqErr('El PDF tiene demasiadas páginas para un listado de obras sociales.');
+  let filas = [], ult = null, tablas = 0;
+  for (let n = 1; n <= pdf.numPages; n++){
+    const pg = await pdf.getPage(n), ops = await pg.getOperatorList(), tc = await pg.getTextContent();
+    const r = osArPdfPagina(tc.items, osArPdfRects(ops, window.pdfjsLib.OPS), ult);
+    if (r.tabla) tablas++; ult = r.ult; filas = filas.concat(r.filas);
+  }
+  if (!tablas) throw liqErr('No reconocí la tabla del listado en este PDF. Si el formato cambió, usá el CSV.');
+  return filas;
+}
 async function osArArchivo(file){
   if (!file) return;
-  if (file.size > 2 * 1024 * 1024){ OSAR.imp = { err: 'El archivo es muy grande (máximo 2 MB).' }; osArImpPintar(); return; }
-  let txt = '';
-  try{ txt = await file.text(); }catch(e){ OSAR.imp = { err: 'No se pudo leer el archivo.' }; osArImpPintar(); return; }
+  const esPdf = /\.pdf$/i.test(file.name || '') || file.type === 'application/pdf';
+  if (!esPdf && file.size > 2 * 1024 * 1024){ OSAR.imp = { err: 'El archivo es muy grande (máximo 2 MB).' }; osArImpPintar(); return; }
+  let txt = '', filasPdf = null;
+  if (esPdf){
+    OSAR.imp = { leyendo: true }; osArImpPintar();
+    try{ filasPdf = await osArPdfLeer(file); }
+    catch(e){
+      OSAR.imp = { err: e && e.liq ? e.message : e && e.name === 'PasswordException' ? 'El PDF tiene contraseña: abrilo y guardalo sin contraseña.'
+        : e && e.name === 'InvalidPDFException' ? 'El archivo no es un PDF válido.' : e && e.message === 'pdfjs' ? 'No pude cargar el lector de PDF (revisá la conexión). Podés usar el CSV.'
+        : 'No pude leer el PDF. Podés usar el CSV.' };
+      osArImpPintar(); return;
+    }
+  } else {
+    try{ txt = await file.text(); }catch(e){ OSAR.imp = { err: 'No se pudo leer el archivo.' }; osArImpPintar(); return; }
+  }
   try{
-    const filas = osArParseCsv(txt), arm = osArArmar(filas);
+    const filas = filasPdf || osArParseCsv(txt), arm = osArArmar(filas);
     if (!arm.tomadas.length) throw new Error('No encontré ninguna fila con "Unidad FKT" e importe en ese archivo.');
     OSAR.imp = { nombre: file.name, periodo: file.name.replace(/\.[^.]+$/, '').slice(0, 40), arm, mapa: {}, nuevas: [], sim: null };
     OSAR.imp.nuevas = osArNuevas(OSAR.imp.arm.tomadas);
@@ -19465,16 +19615,18 @@ async function cmPendCargar(boxId, rc){
   try{
     const p = (await sb('rpc/cm_pendientes', { method: 'POST', body: JSON.stringify({}) })) || [];
     const lib = await cmLibAbiertos();   // (v290) lugares liberados por falta de pago
+    const esp = await cmEsperaLeer();   // (v307) lista de espera de clases
+    const espHtml = cmEsperaHtml(esp, rc);
     const libDia = p.some(x => x.tipo === 'sin_pago') ? await cmLibDiaLeer() : 0;
     const libHtml = lib.length ? `<div class="x-sec" style="margin-top:14px;">🔓 Lugares liberados por falta de pago (${lib.length})</div><div class="x-sub" style="margin-bottom:6px;">Se les soltaron los turnos fijos para que entre otra gente. Si pagan la cuota, se les vuelven a anotar solos si hay lugar.</div>` + lib.map(x => `<div class="x-item" style="align-items:center;gap:10px;flex-wrap:wrap;">
       <div style="flex:1;min-width:200px;"><b>${xe(x.alumno)}</b><div class="x-sub">Liberado el ${xe(x.cuando)} · ${xe(x.turnos || '')}${Number(x.reservas) ? ' · ' + Number(x.reservas) + ' reserva' + (Number(x.reservas) === 1 ? '' : 's') : ''}</div></div>
       <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button>${cmPuedeCobrar() ? `<button class="ghost" onclick="${rc ? `rcCmPendCobrar('${x.alumno_id}')` : `abrirCobroAlumno('${x.alumno_id}', true)`}">💰 Cobrar</button>` : ''}</div></div>`).join('') : '';
-    if (!p.length && !lib.length){ box.innerHTML = '<div class="muted">Nada pendiente ✓</div>'; return; }
-    if (!p.length){ box.className = ''; box.innerHTML = '<div class="muted">Nada pendiente ✓</div>' + libHtml; return; }
+    if (!p.length && !lib.length && !esp.length){ box.innerHTML = '<div class="muted">Nada pendiente ✓</div>'; return; }
+    if (!p.length){ box.className = ''; box.innerHTML = (esp.length ? '' : '<div class="muted">Nada pendiente ✓</div>') + espHtml + libHtml; return; }
     box.className = '';
     box.innerHTML = p.map(x => `<div class="x-item" style="align-items:center;gap:10px;flex-wrap:wrap;">
       <div style="flex:1;min-width:200px;"><b>${xe(x.alumno)}</b><div class="x-sub">${cmPendIcono(x)}${xe(x.detalle)}${cmPendExtra(x)}${x.tipo === 'sin_pago' && libDia ? ' · <i>sus lugares se liberan después del día ' + libDia + '</i>' : ''}</div></div>
-      <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button>${cmPendBotones(x)}${x.tipo === 'sin_pago' && cmPuedeCobrar() ? `<button class="ghost" onclick="${rc ? `rcCmPendCobrar('${x.alumno_id}')` : `abrirCobroAlumno('${x.alumno_id}', true)`}">💰 Cobrar</button>` : ''}${x.tipo === 'sin_pago' && cmPuedeOperar() ? `<button class="ghost" onclick="cmLiberar('${x.alumno_id}', '${String(x.alumno || '').replace(/['"\\<>]/g, '')}')">🗑️ Liberar lugares</button>` : ''}</div></div>${x.credito_id ? `<div id="cmRepP${x.credito_id}"></div>` : ''}`).join('') + libHtml;
+      <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button>${cmPendBotones(x)}${x.tipo === 'sin_pago' && cmPuedeCobrar() ? `<button class="ghost" onclick="${rc ? `rcCmPendCobrar('${x.alumno_id}')` : `abrirCobroAlumno('${x.alumno_id}', true)`}">💰 Cobrar</button>` : ''}${x.tipo === 'sin_pago' && cmPuedeOperar() ? `<button class="ghost" onclick="cmLiberar('${x.alumno_id}', '${String(x.alumno || '').replace(/['"\\<>]/g, '')}')">🗑️ Liberar lugares</button>` : ''}</div></div>${x.credito_id ? `<div id="cmRepP${x.credito_id}"></div>` : ''}`).join('') + espHtml + libHtml;
   }catch(e){ box.textContent = 'No se pudo cargar los pendientes.'; }
 }
 // ----- (v290) Lugares liberados: lecturas -----
@@ -19762,16 +19914,101 @@ async function cmCreditoAnular(id){
   catch(e){ toast('No se pudo anular: ' + extraerMensajeError(e), true); }
 }
 function cmSaldoRefrescar(){ try{ document.querySelectorAll('[id^="cmSaldoBox"]').forEach(b => cmSaldoCargar(b.id.replace('cmSaldoBox', ''))); }catch(e){} }
+// ---------- (v307) Lista de espera de clases (Cuota mensual) ----------
+// SQL: v307-lista-espera-clases.sql (cm_espera_*, publico_cm_espera_*, gimnasios.clases_espera_max). Sin ese SQL todo queda como antes:
+// una clase llena solo se puede completar con sobrecupo (con confirmación). Con el SQL, la clase llena ofrece anotar al alumno en una lista de espera
+// (tope por clase y fecha en Mi gimnasio → Clases y reservas). Nada pasa solo: Recepción la acepta (con sobrecupo si sigue llena) o la rechaza.
+// Anotarse no gasta la clase para recuperar: se descuenta recién al aceptar.
+async function cmEsperaMax(){   // tope por clase (0 = sin lista de espera); null = todavía no está el SQL
+  if (CM.espMax !== undefined) return CM.espMax;
+  try{ const r = await sb('gimnasios?select=clases_espera_max&id=eq.' + PERFIL_ACTUAL.gimnasio_id); CM.espMax = (r && r[0] && r[0].clases_espera_max != null) ? +r[0].clases_espera_max : null; }
+  catch(e){ CM.espMax = null; }
+  return CM.espMax;
+}
+async function cmEsperaLeer(alumnoId){   // [] si todavía no está el SQL o no hay nadie en espera
+  if (CM.espSql === false) return [];
+  try{
+    const r = await sb('rpc/cm_espera_listar', { method: 'POST', body: JSON.stringify(alumnoId ? { p_alumno_id: alumnoId } : {}) });
+    CM.espSql = true; const l = Array.isArray(r) ? r : [];
+    if (!alumnoId) CM.espera = l;
+    return l;
+  }catch(e){ if (rcFaltaSql(e)) CM.espSql = false; if (!alumnoId) CM.espera = []; return []; }
+}
+function cmEsperaHtml(esp, rc){
+  if (!esp || !esp.length) return '';
+  return `<div class="x-sec" style="margin-top:14px;">⏳ Lista de espera (${esp.length})</div><div class="x-sub" style="margin-bottom:6px;">Nadie pasa solo: decidís vos. Podés aceptar aunque la clase siga llena (entra con sobrecupo) o esperar a que se libere un lugar. Al aceptar se usa 1 clase para recuperar del alumno.</div>` + esp.map(x => {
+    const lleno = Number(x.anotados) >= Number(x.cupo), sinCred = !x.credito_vence;
+    return `<div class="x-item" style="align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:200px;"><b>${xe(x.alumno)}</b><div class="x-sub">${xe(x.clase)} · ${xe(cmDiaTxt(x.fecha))} ${xe(x.hora)} · lugar ${Number(x.posicion)} · ${lleno ? 'clase ' + Number(x.anotados) + '/' + Number(x.cupo) + ' (llena)' : '<b>🟢 hay lugar</b> (' + Number(x.anotados) + '/' + Number(x.cupo) + ')'} · ${x.origen === 'alumno' ? 'lo pidió el alumno' : 'lo anotó Recepción'}${sinCred ? ' · <b>⚠️ ya no tiene una clase para recuperar en esa fecha</b>' : ' · usa la que vence el ' + xe(formatearFechaCorta(x.credito_vence))}</div></div>
+      <div class="row" style="gap:6px;"><button class="ghost" onclick="${rc ? `rcAbrir('${x.alumno_id}')` : `abrirFichaAlumno('${x.alumno_id}')`}">Ver ficha</button><button onclick="cmEsperaAceptar('${x.id}', ${lleno ? 'true' : 'false'})" ${sinCred ? 'disabled title="No tiene una clase para recuperar que alcance a esa fecha"' : ''}>✅ ${lleno ? 'Aceptar (sobrecupo)' : 'Aceptar'}</button><button class="ghost" onclick="cmEsperaRechazar('${x.id}')">Rechazar</button></div></div>`;
+  }).join('');
+}
+async function cmEsperaAceptar(id, lleno){
+  if (CM.busy) return;
+  if (lleno && !confirm('La clase está llena: el alumno entra con sobrecupo (un lugar más que el cupo) y se usa 1 clase para recuperar. ¿Aceptarlo?')) return;
+  CM.busy = true;
+  try{
+    const r = await sb('rpc/cm_espera_aceptar', { method: 'POST', body: JSON.stringify({ p_id: id }) });
+    CM.busy = false; toast('Aceptado ✓' + (r && r.forzado ? ' (con sobrecupo)' : '') + ' · el alumno recibe un aviso');
+    cmPendCargar(); cmSaldoRefrescar();
+  }catch(e){ CM.busy = false; toast('No se pudo aceptar: ' + extraerMensajeError(e), true); cmPendCargar(); }
+}
+async function cmEsperaRechazar(id){
+  if (CM.busy) return;
+  if (!confirm('¿Sacarlo de la lista de espera? Conserva su clase para recuperar y recibe un aviso.')) return;
+  CM.busy = true;
+  try{
+    await sb('rpc/cm_espera_rechazar', { method: 'POST', body: JSON.stringify({ p_id: id }) });
+    CM.busy = false; toast('Listo, lo sacamos de la lista ✓'); cmPendCargar();
+  }catch(e){ CM.busy = false; toast('No se pudo rechazar: ' + extraerMensajeError(e), true); cmPendCargar(); }
+}
+async function cmEsperaAnotar(alumnoId, claseId, fecha, hostId){
+  if (CM.busy) return; CM.busy = true;
+  try{
+    const r = await sb('rpc/cm_espera_anotar', { method: 'POST', body: JSON.stringify({ p_alumno_id: alumnoId, p_clase_id: claseId, p_fecha: fecha }) });
+    CM.busy = false; toast('Anotado en la lista de espera ✓ · lugar ' + ((r && r.posicion) || 1) + ' de ' + ((r && r.max) || '?'));
+    const h = document.getElementById(hostId); if (h){ h.dataset.open = ''; h.innerHTML = ''; }
+    cmPendCargar(); cmSaldoRefrescar();
+  }catch(e){ CM.busy = false; toast('No se pudo anotar en la lista: ' + extraerMensajeError(e), true); }
+}
+async function cmRepSinCupo(alumnoId, claseId, fecha, hostId, r){   // la clase está llena: lista de espera o sobrecupo
+  const mx = await cmEsperaMax();
+  if (!(mx > 0)){   // sin lista de espera (o sin el SQL): como siempre, sobrecupo con confirmación
+    if (confirm(`Esa clase está llena (${r.anotados}/${r.cupo}). ¿Anotarlo igual como sobrecupo?`)) return cmRepElegir(alumnoId, claseId, fecha, hostId, true);
+    return;
+  }
+  const l = await cmEsperaLeer(), n = l.filter(e => e.clase_id === claseId && e.fecha === fecha).length;
+  const h = document.getElementById(hostId); if (!h) return;
+  const cl = (CM.clasesCache || []).find(c => c.id === claseId);
+  h.dataset.open = '1';
+  h.innerHTML = `<div class="cuo-vig" style="margin-top:8px;"><b>La clase está llena (${Number(r.anotados)}/${Number(r.cupo)})</b>
+    <div class="x-sub">${xe(cl ? cl.nombre : 'Clase')} · ${xe(cmDiaTxt(fecha))}${cl ? ' ' + xe(cmHora(cl.hora_inicio)) : ''} · lista de espera ${n}/${mx}</div>
+    <div class="x-btns" style="margin-top:8px;">${n < mx ? `<button onclick="cmEsperaAnotar('${alumnoId}','${claseId}','${fecha}','${hostId}')">⏳ Anotar en lista de espera</button>` : '<span class="muted">La lista de espera está completa.</span>'}
+      <button class="ghost" onclick="cmRepElegir('${alumnoId}','${claseId}','${fecha}','${hostId}',true)">Anotar igual (sobrecupo)</button>
+      <button class="ghost" onclick="cmRepOtra('${alumnoId}','${hostId}')">Elegir otra</button></div>
+    <div class="x-sub" style="margin-top:6px;">En la lista de espera no se gasta la clase para recuperar: recién se descuenta cuando la aceptás desde Pendientes.</div></div>`;
+}
+function cmRepOtra(alumnoId, hostId){ const h = document.getElementById(hostId); if (!h) return; const v = h.dataset.vence || ''; h.dataset.open = ''; h.innerHTML = ''; cmRepAbrir(alumnoId, hostId, v); }
+async function clEsperaPintar(){   // campo del tope en Mi gimnasio → Clases y reservas (solo con Cuota mensual y el SQL v307)
+  const f = document.getElementById('gimClEsperaF'), sel = document.getElementById('gimClEspera'); if (!f || !sel) return;
+  const mx = cmOn() ? await cmEsperaMax() : null;
+  if (mx === null){ f.style.display = 'none'; return; }
+  f.style.display = '';
+  if (document.activeElement === sel) return;
+  if (![...sel.options].some(o => o.value === String(mx))){ const o = document.createElement('option'); o.value = String(mx); o.textContent = 'Hasta ' + mx + ' por clase'; sel.appendChild(o); }
+  sel.value = String(mx);
+}
 // ----- Elegir otra clase con un crédito -----
 async function cmRepAbrir(alumnoId, hostId, vence){
   const h = document.getElementById(hostId); if (!h) return;
   if (h.dataset.open === '1'){ h.dataset.open = ''; h.innerHTML = ''; return; }
-  h.dataset.open = '1'; h.innerHTML = '<div class="muted" style="padding:8px 0;">Buscando clases con lugar…</div>';
+  h.dataset.open = '1'; h.dataset.vence = vence || ''; h.innerHTML = '<div class="muted" style="padding:8px 0;">Buscando clases con lugar…</div>';
   try{
     const desde = cmHoy(), tope = cmSumaDias(desde, 30), hasta = (vence && vence < tope) ? vence : tope;
     const D = await cmRepDatos(alumnoId, desde, hasta);
     CM.clasesCache = D.cl;
     const ocu = D.ocu, nofer = D.nofer;
+    const espMx = await cmEsperaMax(), espL = espMx > 0 ? await cmEsperaLeer() : [];   // (v307) lista de espera
     let html = '';
     for (let d = desde; d <= hasta; d = cmSumaDias(d, 1)){
       if (nofer.has(d)) continue;
@@ -19780,7 +20017,7 @@ async function cmRepAbrir(alumnoId, hostId, vence){
       if (!ops.length) continue;
       html += `<div style="margin-top:8px;"><b>${xe(cmDiaTxt(d))}</b><div class="srv-chips" style="margin-top:4px;">${ops.map(c => {
         const o = ocu[c.id + '|' + d] || {}, n = Number(o.anotados || 0), yaEsta = o.mi_estado && o.mi_estado !== 'cancelado', llena = n >= c.cupo;
-        return `<button class="ghost" ${yaEsta ? 'disabled' : ''} style="${llena ? 'opacity:.75;' : ''}" onclick="cmRepElegir('${alumnoId}','${c.id}','${d}','${hostId}')">${xe(cmHora(c.hora_inicio))} · ${xe(c.nombre)} <small>${yaEsta ? 'ya anotado' : llena ? 'llena ' + n + '/' + c.cupo : n + '/' + c.cupo}</small></button>`;
+        return `<button class="ghost" ${yaEsta ? 'disabled' : ''} style="${llena ? 'opacity:.75;' : ''}" onclick="cmRepElegir('${alumnoId}','${c.id}','${d}','${hostId}')">${xe(cmHora(c.hora_inicio))} · ${xe(c.nombre)} <small>${yaEsta ? 'ya anotado' : llena ? 'llena ' + n + '/' + c.cupo + (espMx > 0 ? ' · espera ' + espL.filter(e => e.clase_id === c.id && e.fecha === d).length + '/' + espMx : '') : n + '/' + c.cupo}</small></button>`;
       }).join('')}</div></div>`;
     }
     h.innerHTML = `<div class="cuo-vig" style="margin-top:8px;"><b>Elegí la clase</b>${vence ? ' <span class="muted">(hasta el ' + xe(formatearFechaCorta(vence)) + ')</span>' : ''}${html || '<div class="muted">No hay clases en ese plazo.</div>'}
@@ -19793,8 +20030,7 @@ async function cmRepElegir(alumnoId, claseId, fecha, hostId, forzar){
     const r = await sb('rpc/cm_recuperar', { method: 'POST', body: JSON.stringify({ p_alumno_id: alumnoId, p_clase_id: claseId, p_fecha: fecha, p_forzar: !!forzar }) });
     CM.busy = false;
     if (r && r.ok === false && r.sin_cupo){
-      if (confirm(`Esa clase está llena (${r.anotados}/${r.cupo}). ¿Anotarlo igual como sobrecupo?`)) return cmRepElegir(alumnoId, claseId, fecha, hostId, true);
-      return;
+      return cmRepSinCupo(alumnoId, claseId, fecha, hostId, r);   // (v307) lista de espera o sobrecupo
     }
     toast('Clase reprogramada ✓' + (r && r.forzado ? ' (con sobrecupo)' : ''));
     const h = document.getElementById(hostId); if (h){ h.dataset.open = ''; h.innerHTML = ''; }
@@ -29256,6 +29492,7 @@ function clCfgPintar(){
   set('gimClMaxLibre', c.maxDiaLibre == null ? '' : c.maxDiaLibre);
   document.getElementById('gimClCuota').checked = !!c.exigirCuota;
   document.getElementById('gimClPlan').checked = !!c.cuentaPlan;
+  clEsperaPintar();   // (v307)
 }
 async function clCfgGuardar(){
   if (!PERFIL_ACTUAL || PERFIL_ACTUAL.rol !== 'admin') return;
@@ -29266,6 +29503,14 @@ async function clCfgGuardar(){
   try{
     await sb(`gimnasios?id=eq.${PERFIL_ACTUAL.gimnasio_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) });
     CL.cfg = { cancelMin: body.clases_cancelar_min, maxDia: body.clases_max_dia, maxDiaLibre: body.clases_max_dia_libre, exigirCuota: body.clases_exigir_cuota, cuentaPlan: body.clases_cuenta_plan };
+    const fe = document.getElementById('gimClEsperaF');
+    if (fe && fe.style.display !== 'none'){   // (v307) tope de la lista de espera de clases llenas
+      const v = parseInt(document.getElementById('gimClEspera').value, 10);
+      if (!isNaN(v) && v !== CM.espMax){
+        try{ await sb(`gimnasios?id=eq.${PERFIL_ACTUAL.gimnasio_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ clases_espera_max: v }) }); CM.espMax = v; }
+        catch(e){ toast('Se guardaron las reglas, pero no la lista de espera: ' + extraerMensajeError(e), true); if (btn) btn.disabled = false; return; }
+      }
+    }
     toast('Reglas de reservas guardadas ✓');
   }catch(e){ toast('No se pudieron guardar las reglas: ' + extraerMensajeError(e), true); }
   if (btn) btn.disabled = false;
