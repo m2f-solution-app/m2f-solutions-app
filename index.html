@@ -6470,7 +6470,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 316;
+const APP_VERSION = 317;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19829,6 +19829,12 @@ async function cmTurnosEditar(id, planId){
     const [cl, L] = await Promise.all([cmClasesLista(), cmTurnosLeer(id, planId)]);
     const pl = L.pl;
     CM.edit = { id, planId: L.planId || planId, clases: cl || [], sel: new Set((L.t || []).map(x => x.clase_id + '|' + x.dia)), max: pl && pl.dias_por_semana ? pl.dias_por_semana : null, conf: null };
+    CM.edit.noInc = new Map(); CM.edit.planNom = (pl && pl.nombre) || '';   // (v317) clases que el plan no incluye: se bloquean en vez de rechazarse recién al guardar
+    try{
+      const R = await sb('rpc/cm_clases_no_incluidas', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) });
+      ((R && R.clases) || []).forEach(x => CM.edit.noInc.set(x.clase_id, x.tipo || ''));
+      if (R && R.plan) CM.edit.planNom = R.plan;
+    }catch(e){}   // sin v317 sigue como antes: la base lo rechaza al guardar
     CM.edit.ab = new Set(Array.from(CM.edit.sel).map(k => parseInt(k.split('|')[1], 10)));   // (v247) abre los días que ya tienen turno
     if (!CM.edit.ab.size){ const p = [0, 1, 2, 3, 4, 5, 6].find(d => CM.edit.clases.some(c => (c.dias || []).includes(d))); if (p != null) CM.edit.ab.add(p); }
     cmTurnosEditorPintar();
@@ -19847,8 +19853,9 @@ function cmTurnosEditorPintar(){
     const grupos = []; cs.forEach(c => { let g = grupos.find(x => x.n === c.nombre); if (!g){ g = { n: c.nombre, l: [] }; grupos.push(g); } g.l.push(c); });
     const cab = elegidas.length ? elegidas.map(c => `<span class="tf-badge">${xe(cmHora(c.hora_inicio))}–${xe(cmHora(c.hora_fin))}${grupos.length > 1 ? ' · ' + xe(c.nombre) : ''}</span>`).join('') : '<span class="muted">Sin turno</span>';
     const cuerpo = grupos.map(g => `${grupos.length > 1 || g.n ? `<div class="tf-act">${xe(g.n || 'Clase')}</div>` : ''}<div class="tf-horas">${g.l.map(c => {
-      const sinCupo = c.cupo == null, on = E.sel.has(c.id + '|' + d), tope = !on && !!(E.max && E.sel.size >= E.max);   // (v306) tope del plan: no deja elegir más
-      return `<button type="button" class="tf-h ${on ? 'on' : ''}${tope ? ' lim' : ''}" ${sinCupo || tope ? 'disabled' : ''} ${tope ? `title="Ya elegiste los ${E.max} turnos por semana del plan"` : ''} aria-pressed="${on}" onclick="cmTurnoTilde('${c.id}', ${d}, ${!on})"><span>${on ? '✓ ' : ''}${xe(hh(c))}</span><small>${sinCupo ? 'Sin cupo cargado' : (tope ? 'Plan completo' : 'Cupo ' + xe(c.cupo))}</small></button>`;
+      const sinCupo = c.cupo == null, on = E.sel.has(c.id + '|' + d), unoXdia = !!(E.max && elegidas.length && !on), noInc = !!(E.noInc && E.noInc.has(c.id)), tope = !on && !unoXdia && !!(E.max && E.sel.size >= E.max);   // (v306) tope del plan · (v317) un turno por día y clases que el plan no incluye
+      const tit = noInc ? `title="El plan ${xe(E.planNom || '')} no incluye esta clase${E.noInc.get(c.id) ? ' (' + xe(E.noInc.get(c.id)) + ')' : ''}"` : (tope ? `title="Ya elegiste los ${E.max} turnos por semana del plan"` : '');
+      return `<button type="button" class="tf-h ${on ? 'on' : ''}${tope || noInc ? ' lim' : ''}" ${sinCupo || tope || noInc ? 'disabled' : ''} ${tit} aria-pressed="${on}" onclick="cmTurnoTilde('${c.id}', ${d}, ${!on})"><span>${on ? '✓ ' : ''}${xe(hh(c))}</span><small>${sinCupo ? 'Sin cupo cargado' : (noInc ? 'No incluida en el plan' : (tope ? 'Plan completo' : (unoXdia ? 'Cambiar a este horario' : 'Cupo ' + xe(c.cupo))))}</small></button>`;
     }).join('')}</div>`).join('');
     return `<div class="tf-dia ${E.ab.has(d) ? 'open' : ''} ${elegidas.length ? 'tiene' : ''}" id="tfDia${d}"><div class="tf-dh" onclick="cmTfDia(${d})"><b>${CM_DIAS[d]}</b><span class="tf-sel">${cab}</span><span class="tf-fl">▾</span></div><div class="tf-db">${cuerpo}</div></div>`;
   }).join('') || '<div class="muted">No hay clases cargadas. Creá las clases primero (menú Clases).</div>';
@@ -19871,7 +19878,10 @@ function cmTfDia(d){
 }
 function cmTurnoTilde(cid, d, on){
   const E = CM.edit; if (!E) return; const k = cid + '|' + d;
-  if (on && E.max && !E.sel.has(k) && E.sel.size >= E.max){ toast('El plan permite ' + E.max + ' turno' + (E.max === 1 ? '' : 's') + ' por semana. Sacá uno para elegir otro.', true); return; }   // (v306)
+  if (on && E.noInc && E.noInc.has(cid)){ toast('El plan ' + (E.planNom || '') + ' no incluye esa clase' + (E.noInc.get(cid) ? ' (' + E.noInc.get(cid) + ')' : '') + '.', true); return; }   // (v317)
+  const mismoDia = (on && E.max) ? Array.from(E.sel).filter(x => x !== k && parseInt(x.split('|')[1], 10) === d) : [];   // (v317) un solo turno por día: elegir otro horario cambia el anterior
+  if (on && E.max && !E.sel.has(k) && E.sel.size - mismoDia.length >= E.max){ toast('El plan permite ' + E.max + ' turno' + (E.max === 1 ? '' : 's') + ' por semana. Sacá uno para elegir otro.', true); return; }   // (v306)
+  mismoDia.forEach(x => E.sel.delete(x));
   if (on) E.sel.add(k); else E.sel.delete(k);
   E.conf = null; cmTurnosEditorPintar();
 }
@@ -20324,7 +20334,11 @@ async function cmTurnosLeer(id, planId){
     sb(`cm_reservas_fijas?select=estado&alumno_id=eq.${id}&fecha=gte.${cmHoy()}`)
   ]);
   const cnt = {}; (rf || []).forEach(x => { cnt[x.estado] = (cnt[x.estado] || 0) + 1; });
-  return { t: tf || [], cnt, pl: (typeof PLANES_CACHE !== 'undefined' ? PLANES_CACHE : []).find(p => p.id === planId) || null, planId, puede: cmPuedeOperar() };
+  let pl = (typeof PLANES_CACHE !== 'undefined' ? PLANES_CACHE : []).find(p => p.id === planId) || null;
+  if (!pl){   // (v317) sin el plan a mano no se podía limitar los turnos por semana: se lo pide a la base
+    try{ const [a] = await sb(`alumnos?id=eq.${id}&select=plan_id,planes(id,nombre,dias_por_semana)`); if (a && a.planes){ pl = a.planes; planId = a.plan_id; } }catch(e){}
+  }
+  return { t: tf || [], cnt, pl, planId, puede: cmPuedeOperar() };
 }
 async function cmClasesLista(){
   if (cmViaRpc()){
