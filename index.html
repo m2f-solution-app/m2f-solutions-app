@@ -3754,6 +3754,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <div class="x-chips">
               <button class="x-chip filtro-estado-alu activo" id="filtroAluActivos" onclick="cambiarFiltroEstadoAlumnos('activos')">🟢 Activos</button>
               <button class="x-chip filtro-estado-alu" id="filtroAluInactivos" onclick="cambiarFiltroEstadoAlumnos('inactivos')">⚪ Inactivos</button>
+              <button class="x-chip filtro-estado-alu" id="filtroAluSinActivar" onclick="cambiarFiltroEstadoAlumnos('sinactivar')" style="display:none;">🆕 Sin activar</button>
               <button class="x-chip filtro-estado-alu" id="filtroAluTodos" onclick="cambiarFiltroEstadoAlumnos('todos')">Todos</button>
               <button class="x-chip" id="filtroAluVenc" onclick="setFiltroAluExtra('vencida')">🔴 Cuota vencida</button>
               <button class="x-chip" id="filtroAluSinRut" onclick="setFiltroAluExtra('sinrut')">📋 Sin rutina asignada</button>
@@ -4878,6 +4879,13 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
     <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="altaCerrar()">✕</button></div>
     <div id="altaBody"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modalCompletar" onclick="if(event.target===this)compCerrar()">
+  <div class="modal-box" style="max-width:560px;width:min(560px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="compCerrar()">✕</button></div>
+    <div id="compBody"></div>
   </div>
 </div>
 
@@ -6462,11 +6470,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 311;
+const APP_VERSION = 316;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-25';
+const APP_FECHA = '2026-12-29';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -9367,7 +9375,7 @@ async function rcAbrir(alumnoId, ingreso){
   const mio = RC.abre = (RC.abre || 0) + 1;   // (v106) si entra otro socio mientras carga, queda a la vista el último
   if (ingreso === undefined){ RC.buf = ''; rcPintar(); }   // viniendo del DNI el visor ya se limpió al dar Enter
   rcEl('rcQ').value = '';
-  RC.dia = 0; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.verMas = false; RC.verProx = false; RC.verClases = false; RC.ords = null; RC.ordsId = null; RC.tab = null; RC.disp = null; RC.dispKey = ''; try{ srvRcReset(); }catch(e){}
+  RC.datos = null; RC.dia = 0; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.verMas = false; RC.verProx = false; RC.verClases = false; RC.ords = null; RC.ordsId = null; RC.tab = null; RC.disp = null; RC.dispKey = ''; try{ srvRcReset(); }catch(e){}
   const ing = ingreso ? await rcIngreso(alumnoId) : null;   // (v106)
   if (mio !== RC.abre){ if (ing) rcCargarLlegadas(); return; }
   RC.ing = ing;
@@ -9378,19 +9386,20 @@ async function rcRefrescar(msg, alumnoId){
   const mio = RC.abre;
   try{
     if (msg !== undefined) RC.ing = null;   // (v106) después de una acción manual, el cartel del ingreso ya no vale
-    const [ficha, clases, prox, ords] = await Promise.all([
+    const [ficha, clases, prox, ords, datos] = await Promise.all([
       sb('rpc/recepcion_ficha_socio', { method:'POST', body: JSON.stringify({ p_alumno_id: id }) }),
       rcClasesHoy(id),   // (v106) clases de hoy
       srvUsa() ? sb('rpc/recepcion_proximo_turno_sugerido', { method:'POST', body: JSON.stringify({ p_alumno_id: id }) }).catch(() => null) : null,   // (v148) último turno y servicios de los turnos
       osCobPuede() ? sb('rpc/os_ordenes', { method:'POST', body: JSON.stringify({ p_alumno: id }) }).catch(() => null) : null,   // (v278) orden de obra social vigente
+      altaPuede() ? sb('rpc/recepcion_alumno_datos', { method:'POST', body: JSON.stringify({ p_alumno_id: id }) }).catch(() => null) : null,   // (v313) qué datos faltan
     ]);
     if (mio !== RC.abre) return;   // mientras cargaba se abrió otro socio
-    RC.ficha = ficha; RC.clases = clases; RC.prox = prox; RC.ords = Array.isArray(ords) ? ords : null; RC.ordsId = id;
+    RC.ficha = ficha; RC.clases = clases; RC.prox = prox; RC.ords = Array.isArray(ords) ? ords : null; RC.ordsId = id; RC.datos = (datos && typeof datos === 'object' && !Array.isArray(datos)) ? datos : null;
     rcRender(msg);
     rcCargarLlegadas();
   }catch(e){ toast(extraerMensajeError(e), true); }
 }
-function rcVolver(){ RC.ords = null; RC.ordsId = null; RC.verProx = false; RC.verClases = false; RC.ficha = null; RC.tab = null; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.ing = null; RC.clases = []; rcVacio(); }
+function rcVolver(){ RC.datos = null; RC.ords = null; RC.ordsId = null; RC.verProx = false; RC.verClases = false; RC.ficha = null; RC.tab = null; RC.slot = null; RC.confirmar = null; RC.ultimo = null; RC.ing = null; RC.clases = []; rcVacio(); }
 
 function rcPill(f){
   const e = f.estado_pago;
@@ -9409,7 +9418,8 @@ function rcRender(msg){
   const ini = (f.nombre || '?').split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
   const btnMini = 'secondary rc-mini';
   let h = `<button class="secondary rc-mini" style="margin-bottom:12px;" onclick="rcVolver()">← Volver a buscar</button>
-    <div class="rc-who"><div class="rc-av">${escaparHtml(ini)}</div><div><h3>${escaparHtml(f.nombre)}</h3><small>DNI ${escaparHtml(f.dni || '-')}${f.plan_nombre ? ' · ' + escaparHtml(f.plan_nombre) : ''}</small></div></div>${rcPill(f)}`;
+    <div class="rc-who"><div class="rc-av">${escaparHtml(ini)}</div><div><h3>${escaparHtml(f.nombre)}</h3><small>${f.dni ? 'DNI ' + escaparHtml(f.dni) : 'Sin DNI cargado'}${f.plan_nombre ? ' · ' + escaparHtml(f.plan_nombre) : ''}</small></div></div>${rcPill(f)}`;
+  try{ h += compFaltaHtml(); }catch(e){}   // (v313) paciente sin activar / datos que faltan
   h += rcOrdenLinea(f);   // (v278) orden de obra social vigente, si tiene
   h += rcIngresoHtml();   // (v106) qué se marcó al ingresar el DNI
 
@@ -14603,11 +14613,96 @@ function altaPintar(){
     return;
   }
   el.innerHTML = `<h3 style="margin-top:0;">➕ Nuevo paciente</h3><div class="muted" style="font-size:13px;margin-bottom:8px;">Cargá los datos básicos. El resto lo completa el administrador desde la ficha.</div>
-    ${ALTA.err ? `<div class="rpx-ban" style="margin-bottom:10px;">${xe(ALTA.err)}</div>` : ''}${altaDupHtml()}${altaFormHtml()}`;
+    ${ALTA.err ? `<div class="rpx-ban" style="margin-bottom:10px;">${xe(ALTA.err)}</div>` : ''}${altaDupHtml()}<div id="alta_coinc"></div>${altaFormHtml()}`;
+  altaCoincEnganchar();   // (v313)
 }
 function altaOtro(){ ALTA.modo = 'form'; ALTA.f = altaFormVacio(); ALTA.err = ''; ALTA.dup = null; ALTA.res = null; altaPintar(); setTimeout(() => { const i = document.getElementById('alta_nombre'); if (i) i.focus(); }, 60); }
 function altaAbrirFicha(id){ altaCerrar(); try{ rcAbrir(id); }catch(e){} }
 function altaCargarOrden(){ const r = ALTA.res; if (!r) return; altaCerrar(); osqAbrir(r.alumno_id, null, r.nombre); }
+// (v313) ¿Es alguno de estos? Al escribir el nombre en el alta se buscan pacientes parecidos, para no cargar dos veces a quien ya está (por ejemplo, un paciente importado todavía sin DNI).
+let ALTA_CT = null, ALTA_CN = 0;
+function altaCoincEnganchar(){
+  const i = document.getElementById('alta_nombre'); if (!i || i._coinc) return;
+  i._coinc = true; i.addEventListener('input', altaCoincDebounce);
+  if (String(i.value || '').trim().length >= 4) altaCoincDebounce({ target: i });
+}
+function altaCoincDebounce(ev){
+  clearTimeout(ALTA_CT);
+  const v = String((ev && ev.target ? ev.target.value : '') || '').replace(/\s+/g, ' ').trim();
+  const box = document.getElementById('alta_coinc'); if (!box) return;
+  if (v.length < 4 || /^\d+$/.test(v)){ ++ALTA_CN; box.innerHTML = ''; return; }
+  const mio = ++ALTA_CN;
+  ALTA_CT = setTimeout(async () => {
+    try{
+      const rows = ((await rcBuscarRpc(v)) || []).slice(0, 5);
+      if (mio !== ALTA_CN || !ALTA.abierto || ALTA.modo !== 'form') return;
+      const b = document.getElementById('alta_coinc'); if (!b) return;
+      b.innerHTML = rows.length ? `<div class="rpx-ban" style="margin-bottom:10px;"><b>¿Es alguno de estos?</b> Ya hay pacientes con un nombre parecido:${rows.map(r => `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:6px;"><span>${xe(r.nombre)} <span class="muted" style="font-size:12.5px;">· ${r.dni ? 'DNI ' + xe(r.dni) : 'sin DNI'}</span></span><button type="button" class="secondary rc-mini" onclick="altaAbrirFicha('${r.alumno_id}')">Abrir su ficha</button></div>`).join('')}</div>` : '';
+    }catch(e){}
+  }, 450);
+}
+
+// (v313) Datos que faltan del paciente: cartel en Recepción + ventana para completarlos. Solo rellena lo vacío (nunca pisa un dato ya cargado).
+// SQL: v313-importados-y-datos-faltantes.sql (recepcion_alumno_datos y recepcion_alumno_completar). Sin ese SQL el cartel no aparece y no pasa nada más.
+const COMP = { busy: false, err: '', dup: null, f: {} };
+const COMP_ETQ = { dni: 'DNI', nacimiento: 'Fecha de nacimiento', sexo: 'Sexo', sede: 'Sede', telefono: 'Teléfono (WhatsApp)' };
+function compFaltaHtml(){
+  const d = RC.datos, f = RC.ficha; if (!d || !f || !altaPuede() || String(d.alumno_id) !== String(f.alumno_id)) return '';
+  let h = '';
+  if (d.sin_activar) h += `<div class="rc-hint" style="margin-top:10px;">🆕 Paciente del sistema anterior, todavía sin activar. Se activa solo cuando se le cobra, se le carga una orden o se le da un turno.</div>`;
+  if ((d.faltan || []).length) h += `<div class="rc-msg warn" style="margin-top:10px;">📝 <b>Faltan datos:</b> ${d.faltan.map(k => xe(COMP_ETQ[k] || k)).join(' · ')}<button type="button" class="secondary rc-mini" style="display:block;margin-top:8px;" onclick="compAbrir()">Completar datos</button></div>`;
+  return h;
+}
+function compAbrir(){
+  if (!RC.datos || !(RC.datos.faltan || []).length) return;
+  COMP.f = {}; COMP.err = ''; COMP.dup = null; COMP.busy = false;
+  xAbrirModal('modalCompletar'); compPintar();
+  setTimeout(() => { const i = document.querySelector('#compBody input, #compBody select'); if (i) i.focus(); }, 80);
+}
+function compCerrar(){ xCerrarModal('modalCompletar'); }
+function compPintar(){
+  const el = document.getElementById('compBody'); if (!el) return;
+  const d = RC.datos || { faltan: [] }, F = d.faltan || [], fija = sucAdminSede(), f = COMP.f;
+  const campo = (k, lbl, ctl) => F.includes(k) ? `<div class="field"><label>${lbl}</label>${ctl}</div>` : '';
+  const inp = (k, tipo, extra) => `<input type="${tipo}" id="comp_${k}" value="${xe(f[k] || '')}" ${extra || ''} oninput="COMP.f.${k} = this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();compGuardar();}">`;
+  const sedeCtl = fija ? `<div style="padding:9px 0;font-weight:600;">📍 ${xe(sucNombre(fija))}</div>`
+    : `<select id="comp_sede" onchange="COMP.f.sede = this.value"><option value="">— elegir —</option>${sucActivas().map(s => `<option value="${s.id}" ${s.id === f.sede ? 'selected' : ''}>${xe(s.nombre)}</option>`).join('')}</select>`;
+  const dup = COMP.dup ? (COMP.dup.motivo === 'dni_repetido' && COMP.dup.alumno_id
+    ? `<div class="rpx-ban" style="margin-bottom:10px;">Ese DNI ya está cargado: <b>${xe(COMP.dup.nombre || '')}</b>. Si es la misma persona, no hace falta cargarla dos veces.<div class="x-btns"><button type="button" onclick="compAbrirDup('${COMP.dup.alumno_id}')">Abrir su ficha</button></div></div>`
+    : '<div class="rpx-ban" style="margin-bottom:10px;">Ese DNI ya está cargado a otro paciente. Pedile al administrador que lo revise.</div>') : '';
+  el.innerHTML = `<h3 style="margin-top:0;">📝 Completar datos</h3><div class="muted" style="font-size:13px;margin-bottom:8px;"><b>${xe((RC.ficha || {}).nombre || d.nombre || '')}</b> · completá lo que tengas a mano, el resto queda para después.</div>
+    ${COMP.err ? `<div class="rpx-ban" style="margin-bottom:10px;">${xe(COMP.err)}</div>` : ''}${dup}
+    <div class="card" style="margin:0 0 12px;"><div class="os-grid">
+      ${campo('dni', 'DNI', inp('dni', 'text', 'maxlength="14" inputmode="numeric" autocomplete="off" placeholder="Ej: 30123456"'))}
+      ${campo('nacimiento', 'Fecha de nacimiento', inp('nacimiento', 'date'))}
+      ${campo('sexo', 'Sexo', `<select id="comp_sexo" onchange="COMP.f.sexo = this.value"><option value="">— elegir —</option><option value="H" ${f.sexo === 'H' ? 'selected' : ''}>Hombre</option><option value="M" ${f.sexo === 'M' ? 'selected' : ''}>Mujer</option><option value="Otro" ${f.sexo === 'Otro' ? 'selected' : ''}>Otro</option></select>`)}
+      ${campo('telefono', 'Teléfono (WhatsApp)', inp('telefono', 'text', 'maxlength="30" inputmode="tel" autocomplete="off" placeholder="Ej: 341 555 1234"'))}
+      ${campo('sede', 'Sede', sedeCtl)}
+    </div>
+    <div class="x-btns" style="margin-top:10px;"><button type="button" onclick="compGuardar()" ${COMP.busy ? 'disabled' : ''}>${COMP.busy ? 'Guardando…' : 'Guardar'}</button><button type="button" class="ghost" onclick="compCerrar()">Cancelar</button></div></div>`;
+}
+function compAbrirDup(id){ compCerrar(); try{ rcAbrir(id); }catch(e){} }
+async function compGuardar(){
+  if (COMP.busy || !RC.datos) return;
+  const F = RC.datos.faltan || [], f = COMP.f, id = RC.datos.alumno_id;
+  const falla = (m, el) => { COMP.err = m; COMP.dup = null; compPintar(); const e = document.getElementById(el); if (e) e.focus(); };
+  const dni = String(f.dni || '').replace(/\D/g, '');
+  if (F.includes('dni') && f.dni && (dni.length < 6 || dni.length > 12)) return falla('El DNI tiene que tener solo números, entre 6 y 12 dígitos.', 'comp_dni');
+  if (F.includes('nacimiento') && f.nacimiento && f.nacimiento > fechaLocalISO()) return falla('La fecha de nacimiento no puede ser futura.', 'comp_nacimiento');
+  const body = { p_alumno_id: id, p_dni: (F.includes('dni') && dni) ? dni : null, p_nacimiento: (F.includes('nacimiento') && f.nacimiento) || null, p_sexo: (F.includes('sexo') && f.sexo) || null,
+    p_sucursal_id: (F.includes('sede') && !sucAdminSede() && f.sede) || null, p_telefono: (F.includes('telefono') && String(f.telefono || '').trim()) || null, p_email: null };
+  if (!Object.entries(body).some(([k, v]) => k !== 'p_alumno_id' && v)) return falla('Completá al menos un dato (o cancelá y queda para después).', 'compBody');
+  COMP.busy = true; COMP.err = ''; COMP.dup = null; compPintar();
+  try{
+    const r = await sb('rpc/recepcion_alumno_completar', { method: 'POST', body: JSON.stringify(body) });
+    COMP.busy = false;
+    if (r && r.ok){ compCerrar(); toast('Datos completados ✓'); await rcRefrescar('Datos completados ✓', id); return; }
+    COMP.dup = r && r.motivo ? r : { motivo: 'dni_repetido', nombre: '' }; compPintar();
+  }catch(e){
+    COMP.busy = false; COMP.err = osSinSql(e) ? 'Falta instalar una actualización de la base (v313). Avisale al administrador.' : extraerMensajeError(e); compPintar();
+  }
+}
+
 async function altaGuardar(){
   const f = ALTA.f; if (!f || ALTA.busy) return;
   const nombre = String(f.nombre || '').replace(/\s+/g, ' ').trim(), dni = String(f.dni || '').replace(/\D/g, '');
@@ -16402,7 +16497,7 @@ function rcCoincidenciasHtml(rows){
     if (r.estado_pago === 'vencido') tags.push('<span class="rc-pill rc-p-bad">⛔ Cuota vencida</span>');
     else if (r.estado_pago === 'por_vencer') tags.push('<span class="rc-pill rc-p-warn">⏰ Cuota por vencer</span>');
     const ult = r.ultima_visita ? `<span class="muted" style="font-size:12.5px;"> · vino el ${escaparHtml(ff(r.ultima_visita))}</span>` : '';
-    return `<div class="rc-row rc-res" onclick="rcAbrir('${r.alumno_id}')" style="cursor:pointer;"><span><b>${escaparHtml(r.nombre)}</b> <span class="muted">· DNI ${escaparHtml(r.dni || '-')}${r.plan_nombre ? ' · ' + escaparHtml(r.plan_nombre) : ''}</span>${ult}${tags.length ? '<br>' + tags.join('') : ''}</span>
+    return `<div class="rc-row rc-res" onclick="rcAbrir('${r.alumno_id}')" style="cursor:pointer;"><span><b>${escaparHtml(r.nombre)}</b> <span class="muted">· ${r.dni ? 'DNI ' + escaparHtml(r.dni) : 'sin DNI'}${r.plan_nombre ? ' · ' + escaparHtml(r.plan_nombre) : ''}</span>${ult}${tags.length ? '<br>' + tags.join('') : ''}</span>
       <button class="secondary rc-mini" onclick="event.stopPropagation(); rcAbrir('${r.alumno_id}')">Elegir</button></div>`;
   }).join('');
   if (rows.length >= 15) h += `<div class="rc-hint">Se muestran los primeros 15. Seguí escribiendo (nombre y apellido) para afinar.</div>`;
@@ -19849,10 +19944,20 @@ function cmCobroPreview(id){
   try{ cobrarCajaPintar(id); }catch(e){}
 }
 // (v284) "Ya entrenaba": quien viene de otro sistema no cuenta como primera cuota (se cobra el mes completo, con recargo si pasó el día límite)
+function cmYaImportado(id){
+  const d = (typeof RC !== 'undefined') ? RC.datos : null;
+  return !!(d && String(d.alumno_id) === String(id) && d.importado);
+}
 function cmYaHtml(id, modo){
+  const c = CM.cob[id];
+  if (modo === 'poner' && cmYaImportado(id)){   // (v316) paciente del sistema anterior: se decide acá, caso por caso
+    if (c && c.yaResp) return `<div class="x-sub" style="margin-top:4px;">↩️ Se cobra como quien empieza o vuelve hoy (proporcional). <a href="#" onclick="cmYaResp('${id}', false); return false;">Cambiar</a></div>`;
+    return `<div class="rpx-ban" style="margin-top:8px;border:2px solid var(--warn-text, #b45309);"><b>🆕 Paciente del sistema anterior: ¿venía entrenando de forma continua?</b><div class="x-sub">Si venía entrenando y pagando todos los meses, se cobra el mes completo (con recargo si pasó el día límite). Si dejó por un tiempo y vuelve, o empieza ahora, se cobra el proporcional desde su primera clase.</div><div class="x-btns" style="margin-top:6px;"><button type="button" onclick="cmYaEntrenaba('${id}', true)">🏁 Sí, venía entrenando (mes completo)</button><button type="button" class="secondary" onclick="cmYaResp('${id}', true)">↩️ No, vuelve o empieza ahora (proporcional)</button></div></div>`;
+  }
   if (modo === 'poner') return `<div class="rpx-ban" style="margin-top:8px;"><b>¿Ya venía entrenando antes de usar esta app?</b><div class="x-sub">Si es así, cobrale el mes completo (con recargo si pasó el día límite) y no el proporcional de una primera vez.</div><div class="x-btns" style="margin-top:6px;"><button type="button" onclick="cmYaEntrenaba('${id}', true)">🏁 Sí, ya entrenaba</button></div></div>`;
   return `<div class="x-sub" style="margin-top:4px;">🏁 Marcado como "ya entrenaba": se cobra el mes completo. <a href="#" onclick="cmYaEntrenaba('${id}', false); return false;">Quitar marca</a></div>`;
 }
+function cmYaResp(id, v){ const c = CM.cob[id] || (CM.cob[id] = { r: null, per: '', prueba: '', seq: 0 }); c.yaResp = !!v; cmCobroPintar(id); }
 async function cmYaEntrenaba(id, val){
   try{
     await sb('rpc/alumno_ya_entrenaba', { method:'POST', body: JSON.stringify({ p_alumno_id: id, p_valor: !!val }) });
@@ -25583,7 +25688,10 @@ function buscarAlumnoCache(alumnoId){
 }
 
 // ===================== (v93) Bloque 1 — helpers compartidos =====================
-const XSEL_ALU = 'id,nombre,tipo,tipo_alumno_id,gimnasio_id,plan_id,altura_cm,peso_kg,objetivo,telefono,email,direccion,dni,perfil_id,equipo_id,posicion,foto_url,fecha_nacimiento,activo,creado_en,equipos(nombre),alumno_categorias(categoria_id,categorias(nombre))';
+const XSEL_ALU = 'id,nombre,tipo,tipo_alumno_id,gimnasio_id,plan_id,altura_cm,peso_kg,objetivo,telefono,email,direccion,dni,perfil_id,equipo_id,posicion,foto_url,fecha_nacimiento,activo,creado_en,origen,baja_en,equipos(nombre),alumno_categorias(categoria_id,categorias(nombre))';
+// (v313) un paciente importado del sistema anterior que todavía no se activó (inactivo, sin baja) se muestra como "Sin activar"
+function alSinActivar(a){ return !!a && a.activo === false && !a.baja_en && a.origen === 'import_viofit'; }
+function alEstadoEtq(a){ return a && a.activo === false ? (alSinActivar(a) ? 'Sin activar' : 'Inactivo') : 'Activo'; }
 let FICHA_PROF = null;
 function xe(s){ return escaparHtml(s == null ? '' : String(s)); }
 function xNorm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
@@ -25673,7 +25781,7 @@ function setFiltroAluExtra(k){ FILTRO_ALU_EXTRA = (FILTRO_ALU_EXTRA === k) ? '' 
 function cambiarFiltroEstadoAlumnos(filtro){
   FILTRO_ESTADO_ALUMNOS = filtro;
   document.querySelectorAll('.filtro-estado-alu').forEach(b => b.classList.remove('activo'));
-  const map = { activos:'filtroAluActivos', inactivos:'filtroAluInactivos', todos:'filtroAluTodos' };
+  const map = { activos:'filtroAluActivos', inactivos:'filtroAluInactivos', sinactivar:'filtroAluSinActivar', todos:'filtroAluTodos' };
   document.getElementById(map[filtro])?.classList.add('activo');
   cargarListaAlumnos();
 }
@@ -25682,9 +25790,16 @@ async function cargarListaAlumnos(){
   cont.innerHTML = 'Cargando...';
   const filtroGym = PERFIL_ACTUAL ? `&gimnasio_id=eq.${PERFIL_ACTUAL.gimnasio_id}` : '';
   const filtroEstado = FILTRO_ESTADO_ALUMNOS === 'activos' ? '&activo=eq.true'
-    : FILTRO_ESTADO_ALUMNOS === 'inactivos' ? '&activo=eq.false' : '';
+    : (FILTRO_ESTADO_ALUMNOS === 'inactivos' || FILTRO_ESTADO_ALUMNOS === 'sinactivar') ? '&activo=eq.false' : '';
   try{
     ALUMNOS_LISTA_CACHE = await sb(`alumnos?select=${xselAlu()}${filtroEstado}${filtroGym}&order=nombre.asc`);
+    // (v313) los importados que todavía no se activaron no se mezclan con los dados de baja
+    try{
+      const bSA = document.getElementById('filtroAluSinActivar');
+      if (FILTRO_ESTADO_ALUMNOS === 'inactivos') ALUMNOS_LISTA_CACHE = ALUMNOS_LISTA_CACHE.filter(a => !alSinActivar(a));
+      else if (FILTRO_ESTADO_ALUMNOS === 'sinactivar') ALUMNOS_LISTA_CACHE = ALUMNOS_LISTA_CACHE.filter(a => alSinActivar(a));
+      if (bSA) bSA.style.display = (FILTRO_ESTADO_ALUMNOS === 'sinactivar' || ALUMNOS_LISTA_CACHE.some(a => alSinActivar(a))) ? '' : 'none';
+    }catch(e){}
   }catch(e){
     cont.innerHTML = `<div class="empty">Error cargando alumnos: ${xe(e.message)}</div>`;
     return;
@@ -25718,7 +25833,7 @@ function renderListaAlumnos(){
     (FILTRO_ALU_EXTRA !== 'sinrut' || xSinRutina(a)));
   const cnt = document.getElementById('aluContador'); if (cnt) cnt.textContent = `${L.length} de ${base.length} alumnos`;
   if (!L.length){ cont.innerHTML = '<div class="x-vacio">No hay alumnos con ese filtro.</div>'; return; }
-  const estPill = a => a.activo === false ? '<span class="pill">Inactivo</span>' : '<span class="pill ok">Activo</span>';
+  const estPill = a => a.activo === false ? `<span class="pill">${alEstadoEtq(a)}</span>` : '<span class="pill ok">Activo</span>';
   const rows = L.map(a => {
     const cu = xCuota(a), tipo = xTipoNombre(a), plan = xPlanNombre(a);
     return `<tr onclick="abrirFichaAlumno('${a.id}')">
@@ -25733,7 +25848,7 @@ function renderListaAlumnos(){
     const cu = xCuota(a), tipo = xTipoNombre(a), plan = xPlanNombre(a);
     return `<div class="x-li" onclick="abrirFichaAlumno('${a.id}')">${xAv(a.nombre, a.foto_url)}
       <div class="mid"><div class="x-nm">${xe(a.nombre)}</div><div class="x-sub">${xe([tipo, plan ? 'Plan ' + plan : 'Sin plan', (sucMulti() && a.sucursal_id && sucNombre(a.sucursal_id)) ? '📍 ' + sucNombre(a.sucursal_id) : ''].filter(Boolean).join(' · '))}</div>${xSinRutina(a) ? '<div style="margin-top:5px"><span class="pill warn">Sin rutina</span></div>' : ''}</div>
-      <div class="end"><div class="x-sub t-${cu.cl}" style="font-weight:600;">${xe(cu.t)}</div>${a.activo === false ? '<div class="x-sub">Inactivo</div>' : ''}</div><span class="go">›</span></div>`;
+      <div class="end"><div class="x-sub t-${cu.cl}" style="font-weight:600;">${xe(cu.t)}</div>${a.activo === false ? `<div class="x-sub">${alEstadoEtq(a)}</div>` : ''}</div><span class="go">›</span></div>`;
   }).join('');
   cont.innerHTML = `<div class="x-tbl-wrap" style="overflow-x:auto;"><table class="x-tbl"><thead><tr><th>Alumno</th><th>Tipo · Plan</th><th>Estado</th><th>Cuota</th><th>Rutina</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="x-lst">${lista}</div>`;
 }
@@ -25812,7 +25927,7 @@ function pintarFichaAlumno(){
   if ((F.tab === 'dep' || F.tab === 'ofd') && !ppFichaTabOk(F.a)) F.tab = 'res';   // (v205, v211)
   if (F.tab === 'tfi' && !cmOn()) F.tab = 'res';   // (v247)
   const a = F.a, tipo = xTipoNombre(a), plan = xPlanNombre(a);
-  const pills = `<span class="pill ${a.activo === false ? '' : 'ok'}">${a.activo === false ? 'Inactivo' : 'Activo'}</span> ${tipo ? `<span class="pill">${xe(tipo)}</span>` : ''} <span class="pill" id="fichaPlanPill">${plan ? 'Plan ' + xe(plan) : 'Sin plan'}</span> ${a.equipos?.nombre ? `<span class="pill">⚽ ${xe(a.equipos.nombre)}</span>` : ''}`;
+  const pills = `<span class="pill ${a.activo === false ? '' : 'ok'}">${alEstadoEtq(a)}</span> ${tipo ? `<span class="pill">${xe(tipo)}</span>` : ''} <span class="pill" id="fichaPlanPill">${plan ? 'Plan ' + xe(plan) : 'Sin plan'}</span> ${a.equipos?.nombre ? `<span class="pill">⚽ ${xe(a.equipos.nombre)}</span>` : ''}`;
   const box = document.getElementById('fichaBox');
   box.className = 'modal-box x-box x-ficha';
   box.innerHTML = `<div class="x-fi-head">${xAv(a.nombre, a.foto_url)}<div class="tt"><div class="x-nm">${xe(a.nombre)}</div><div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap;">${pills}</div></div>
