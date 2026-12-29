@@ -6471,7 +6471,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 321;
+const APP_VERSION = 322;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19945,7 +19945,7 @@ function cmCobroCampos(id){
   if (!cmCobroAplica()) return '';
   CM.cob[id] = { r: null, per: '', prueba: '', seq: 0 };
   setTimeout(() => { try{ cmCobLibCargar(id); }catch(e){} }, 30);   // (v290)
-  return `<div id="cmCobLib${id}" style="flex-basis:100%;"></div><div class="field"><label>Período a cobrar</label><select id="cmCobPer${id}" onchange="cmCobroCambio('${id}')"><option value="">Automático</option><option value="${cmMesIni(0)}">Este mes (${xe(cmMesNombre(cmMesIni(0)))})</option><option value="${cmMesIni(1)}">El mes que viene (${xe(cmMesNombre(cmMesIni(1)))})</option></select></div>
+  return `<div id="cmCobLib${id}" style="flex-basis:100%;"></div><div class="field"><label>Período a cobrar</label><select id="cmCobPer${id}" onchange="cmCobroCambio('${id}')"><option value="">Automático (según sus pagos)</option><option value="${cmMesIni(0)}">Este mes (${xe(cmMesNombre(cmMesIni(0)))})</option><option value="${cmMesIni(1)}">El mes que viene (${xe(cmMesNombre(cmMesIni(1)))})</option></select></div>
     <div class="field" id="cmCobPruebaW${id}" style="display:none;"><label>Clase de prueba (gratis)</label><input type="date" id="cmCobPrueba${id}" onchange="cmCobroCambio('${id}')"></div>
     <div id="cmCobDesg${id}" class="cuo-vig" style="display:none;flex-basis:100%;"></div>`;
 }
@@ -20016,6 +20016,15 @@ function cmAdelantado(id){
   const c = CM.cob[id], r = c && c.r;
   return !!(r && !r.error && !c.per && String(r.periodo || '').slice(0, 7) > cmMesIni(0).slice(0, 7));
 }
+// (v322) Botón visible "Cobrar [mes que viene]": antes solo se podía elegir en el desplegable Período a cobrar y Recepción no lo veía
+function cmSigBtn(id){
+  const c = CM.cob[id]; if (!c || c.per === cmMesIni(1)) return '';
+  return `<div class="x-btns" style="margin-top:8px;"><button type="button" class="ghost" onclick="cmCobroSiguiente('${id}')">📅 Cobrar ${xe(cmMesNombre(cmMesIni(1)))} (el mes que viene)</button></div>`;
+}
+function cmCobroSiguiente(id){
+  const sel = document.getElementById('cmCobPer' + id); if (!sel) return;
+  sel.value = cmMesIni(1); cmCobroCambio(id);
+}
 function cmCobroPintar(id){
   const c = CM.cob[id], r = c && c.r, mon = document.getElementById('cobrarMonto' + id), box = document.getElementById('cmCobDesg' + id), pw = document.getElementById('cmCobPruebaW' + id);
   if (!mon || !box) return;
@@ -20024,8 +20033,8 @@ function cmCobroPintar(id){
   if (r.error){
     mon.value = '—'; box.style.display = '';
     if (r.error === 'sin_turnos'){
-      box.innerHTML = `<b>Primero cargá los turnos fijos del alumno.</b><div class="x-sub">Sin turnos no se puede calcular la cuota. Se reservan solos sus lugares del mes.</div><div class="x-btns" style="margin-top:8px;"><button onclick="${document.getElementById('rcCmCobro' + id) ? `rcCmIrTurnos('${id}')` : `cerrarFicha();abrirFichaAlumno('${id}')`}">📌 Ir a turnos fijos</button></div>${cmYaHtml(id, 'poner')}`;
-    } else box.innerHTML = `<b style="color:var(--danger-text);">${xe(r.mensaje || r.error)}</b>`;
+      box.innerHTML = `<b>Primero cargá los turnos fijos del alumno.</b><div class="x-sub">Sin turnos no se puede calcular la cuota. Se reservan solos sus lugares del mes.</div><div class="x-btns" style="margin-top:8px;"><button onclick="${document.getElementById('rcCmCobro' + id) ? `rcCmIrTurnos('${id}')` : `cerrarFicha();abrirFichaAlumno('${id}')`}">📌 Ir a turnos fijos</button></div>${cmSigBtn(id)}${cmYaHtml(id, 'poner')}`;   // (v322)
+    } else box.innerHTML = `<b style="color:var(--danger-text);">${xe(r.mensaje || r.error)}</b>` + cmSigBtn(id);   // (v322)
     return;
   }
   if (pw) pw.style.display = (r.tipo === 'proporcional' || c.prueba) ? '' : 'none';
@@ -20042,6 +20051,7 @@ function cmCobroPintar(id){
   (r.lineas || []).forEach(l => f.push(`<div class="x-sub">− ${xe(l.nombre)}: ${m(l.descuento)}</div>`));
   if (r.tope_aplicado) f.push(`<div class="x-sub">Se aplicó el tope de descuento (${r.tope}%).</div>`);
   f.push(`<div style="margin-top:4px;"><b>Total: ${m(r.total)}</b></div>`);
+  if (!(r.periodo && String(r.periodo).slice(0, 7) > cmMesIni(0).slice(0, 7))) f.push(cmSigBtn(id));   // (v322) si ya es el mes que viene, no hace falta
   box.innerHTML = f.join(''); box.style.display = '';
 }
 // recibo: el detalle sale de cm_cobros (se carga junto con las promos)
