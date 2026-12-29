@@ -6470,7 +6470,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 318;
+const APP_VERSION = 319;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19554,6 +19554,7 @@ async function cmGimEntrar(){
     sb('cm_creditos?select=id&limit=1').then(() => { CM.cred = true; cmGimPintar(); }).catch(() => { CM.cred = false; });   // (v226) ¿ya está el SQL de saldo?
     sb('cm_config?select=aviso_venc_activo&limit=1').then(() => { CM.aviso = true; cmGimPintar(); }).catch(() => { CM.aviso = false; });   // (v262) ¿ya está el SQL del aviso de vencimiento?
     sb('cm_config?select=liberar_dia&limit=1').then(() => { CM.lib = true; cmGimPintar(); }).catch(() => { CM.lib = false; });   // (v290) ¿ya está el SQL de liberar lugares?
+    sb('cm_config?select=meses_adelante&limit=1').then(() => { CM.meses = true; cmGimPintar(); }).catch(() => { CM.meses = false; });   // (v319) ¿ya está el SQL de reservar meses por adelantado?
     sb('cm_config?select=descuento_pct&limit=1').then(() => { CM.dto = true; cmGimPintar(); }).catch(() => { CM.dto = false; });   // (v318) ¿ya está el SQL del descuento por pagar hasta el día límite?
     const [c, f] = await Promise.all([
       sb(`cm_config?select=*&gimnasio_id=eq.${gid}`),
@@ -19622,6 +19623,7 @@ function cmGimPintar(){
       <div class="field" style="width:150px;"><label>Día límite del mes</label><input id="cmDiaLimite" inputmode="numeric" type="number" min="1" max="28" oninput="if (CM.aviso === true) cmAvisoPrev(); cmLibPrev()" value="${xe(c.dia_limite)}" ${adm ? '' : 'disabled'}></div>
       <div class="field" style="width:170px;"><label>Recargo por pago tardío (%)</label><input id="cmRecargo" inputmode="decimal" type="number" min="0" max="100" step="0.1" oninput="if (CM.aviso === true) cmAvisoPrev(); cmLibPrev()" value="${xe(c.recargo_pct)}" ${adm ? '' : 'disabled'}></div>
       ${CM.dto === true ? `<div class="field" style="width:250px;"><label>Descuento por pagar hasta el día límite (%)</label><input id="cmDescuento" inputmode="decimal" type="number" min="0" max="100" step="0.1" placeholder="0 = sin descuento" value="${xe(c.descuento_pct || 0)}" ${adm ? '' : 'disabled'}></div>` : ''}
+      ${CM.meses === true ? `<div class="field" style="width:230px;"><label>Meses reservados por adelantado</label><input id="cmMeses" inputmode="numeric" type="number" min="0" max="6" title="0 = solo el mes actual" value="${xe(c.meses_adelante == null ? 2 : c.meses_adelante)}" ${adm ? '' : 'disabled'}></div>` : ''}
       <div class="field" style="width:150px;"><label>Semanas base</label><input id="cmSemanas" inputmode="numeric" type="number" min="1" max="6" value="${xe(c.semanas_base)}" ${adm ? '' : 'disabled'}></div>
     </div>
     ${CM.cred ? `<div class="field"><label>Clase que cae en feriado o con clase suspendida</label><select id="cmRecup" ${adm ? '' : 'disabled'}><option value="semana" ${(c.recupera_feriado || 'semana') === 'semana' ? 'selected' : ''}>El alumno la recupera esa misma semana (hasta el domingo)</option><option value="mes" ${c.recupera_feriado === 'mes' ? 'selected' : ''}>La recupera hasta fin de mes</option><option value="no" ${c.recupera_feriado === 'no' ? 'selected' : ''}>No se recupera</option></select></div>` : ''}
@@ -19631,16 +19633,17 @@ function cmGimPintar(){
     ${adm ? '<div class="x-btns" style="margin-top:0;"><button onclick="cmCfgGuardar()">Guardar reglas</button></div>' : ''}
     <div class="x-sub" style="margin:6px 0 14px;">El día límite también dispara la alerta de Recepción. Hasta ese día (inclusive) el cobro aplica el descuento por pago en término, si lo cargaste. Después de ese día, el cobro suma el recargo; y si es la primera cuota, cobra proporcional (según las semanas base y los turnos fijos del alumno).</div>
     <div class="x-sec">📅 Feriados <span class="muted" style="font-weight:400;">(de hoy en adelante)</span></div>
-    <div class="x-sub" style="margin-bottom:8px;">"No abre": no se reservan clases fijas ese día. Si cambiás uno, las reservas de este mes y del que viene se ajustan solas.</div>
+    <div class="x-sub" style="margin-bottom:8px;">"No abre": no se reservan clases fijas ese día. Si cambiás uno, las reservas ${CM.meses === true ? 'de los meses reservados por adelantado' : 'de este mes y del que viene'} se ajustan solas.</div>
     ${fer}
     ${adm ? `<div class="row" style="margin-top:10px;align-items:flex-end;">
       <div class="field"><label>Fecha</label><input type="date" id="cmFerFecha"></div>
       <div class="field" style="flex:1;min-width:160px;"><label>Nombre</label><input id="cmFerNombre" maxlength="80" placeholder="Ej: Puente, cierre por refacción"></div>
       <button onclick="cmFerAgregar()">+ Agregar</button>
       <button class="ghost" onclick="cmFerSembrar()">🇦🇷 Cargar feriados nacionales sugeridos</button></div>` : ''}
-    <div class="x-sec">📌 Reservas del mes</div>
+    ${CM.meses === true ? `<div class="x-sec">📌 Reservas de los turnos fijos</div>
+    <div class="x-sub" style="margin-bottom:8px;">Se reservan solas, no hace falta ningún botón: al cargar los turnos de un socio que ya pagó alguna vez se reservan este mes y los ${xe(c.meses_adelante == null ? 2 : c.meses_adelante)} siguientes, y todos los días se completan los meses que faltan. Un socio que todavía no pagó su primera cuota queda solo con este mes. Si alguien no paga antes del día de "Liberar lugares", se le sueltan los lugares de ese mes y de los siguientes, y se los devolvemos cuando pague.</div>` : (CM.meses === false ? `<div class="x-sec">📌 Reservas del mes</div>
     <div class="x-sub" style="margin-bottom:8px;">Cada día 1 se reservan solas las clases fijas de los socios activos. Estos botones lo hacen ahora (no duplican nada).</div>
-    <div class="x-btns" style="margin-top:0;"><button class="ghost" onclick="cmReservarMes(0)">Reservar el mes actual</button><button class="ghost" onclick="cmReservarMes(1)">Reservar el mes que viene</button></div>
+    <div class="x-btns" style="margin-top:0;"><button class="ghost" onclick="cmReservarMes(0)">Reservar el mes actual</button><button class="ghost" onclick="cmReservarMes(1)">Reservar el mes que viene</button></div>` : '')}
     <div class="x-sec">⚠️ Pendientes para Recepción</div>
     <div id="cmPendBox" class="muted">Cargando…</div>`;
   if (CM.lib === true) cmLibPrev();   // (v290)
@@ -19700,6 +19703,12 @@ async function cmCfgGuardar(){
     if (isNaN(dp) || dp < 0 || dp > 100){ toast('El descuento tiene que estar entre 0 y 100 %.', true); return; }
     dtoV = { descuento_pct: dp };
   }
+  let mesV = {};   // (v319) meses que se reservan por adelantado
+  if (CM.meses === true && document.getElementById('cmMeses')){
+    const mn = parseInt(document.getElementById('cmMeses').value, 10);
+    if (!(mn >= 0 && mn <= 6)){ toast('Los meses por adelantado van de 0 a 6.', true); return; }
+    mesV = { meses_adelante: mn };
+  }
   let libV = {};   // (v290)
   if (CM.lib === true && document.getElementById('cmLibOn')){
     const lo = document.getElementById('cmLibOn').checked, ld = parseInt(document.getElementById('cmLibDia').value, 10);
@@ -19712,8 +19721,8 @@ async function cmCfgGuardar(){
   const av = (CM.aviso === true && avOn) ? { aviso_venc_activo: avOn.checked, aviso_venc_msg: (avMsg && avMsg.value.trim()) || null } : {};   // (v262)
   try{
     const recup = (CM.cred && document.getElementById('cmRecup')) ? document.getElementById('cmRecup').value : null;   // (v226)
-    await cvUpsert('cm_config', 'gimnasio_id', Object.assign({ gimnasio_id: PERFIL_ACTUAL.gimnasio_id, dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av, libV, dtoV));
-    CM.cfg = Object.assign({}, CM.cfg, { dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av, libV, dtoV);
+    await cvUpsert('cm_config', 'gimnasio_id', Object.assign({ gimnasio_id: PERFIL_ACTUAL.gimnasio_id, dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av, libV, dtoV, mesV));
+    CM.cfg = Object.assign({}, CM.cfg, { dia_limite: dia, recargo_pct: rec, proporcional: document.getElementById('cmProp').checked, semanas_base: sem }, recup ? { recupera_feriado: recup } : {}, av, libV, dtoV, mesV);
     CM.libDia = undefined;   // (v290) que Pendientes vuelva a leer el día
     toast('Reglas guardadas ✓'); cmPendCargar();
   }catch(e){ toast('Error guardando: ' + extraerMensajeError(e), true); }
@@ -19724,7 +19733,8 @@ async function cmRecargarFer(){
 }
 async function cmReconciliar(){   // después de tocar feriados: ajusta las reservas de este mes y del que viene
   const tot = { anotadas: 0, canceladas: 0, feriados: 0, suspendidas: 0, sin_cupo: 0 };
-  for (const m of [cmMes(0), cmMes(1)]){
+  const nMes = CM.meses === true ? Math.max(0, Math.min(6, parseInt((CM.cfg || {}).meses_adelante == null ? 2 : CM.cfg.meses_adelante, 10) || 0)) : 1;   // (v319) todos los meses reservados por adelantado
+  for (const m of Array.from({ length: nMes + 1 }, (_, i) => cmMes(i))){
     try{ const r = await sb('rpc/cm_generar_mes', { method: 'POST', body: JSON.stringify({ p_mes: m }) }); Object.keys(tot).forEach(k => { tot[k] += Number((r || {})[k] || 0); }); }
     catch(e){ toast('Se guardó el feriado, pero no se pudieron ajustar las reservas: ' + extraerMensajeError(e), true); return null; }
   }
@@ -19874,7 +19884,7 @@ function cmTurnosEditorPintar(){
   const conf = E.conf ? `<div class="cuo-vig" style="border-color:var(--danger-text);"><b>Hay fechas sin cupo</b> y no se cambió nada:
     ${E.conf.map(c => `<div class="x-sub">• ${xe(c.clase)} · ${xe(cmDiaTxt(c.fecha))} · ${c.anotados}/${c.cupo} lugares</div>`).join('')}
     <div class="x-btns" style="margin-top:8px;"><button onclick="cmTurnosGuardar(true)">Forzar sobrecupo y guardar</button><button class="ghost" onclick="CM.edit.conf=null;cmTurnosEditorPintar()">Cambiar turnos</button></div></div>` : '';
-  box.innerHTML = `<div class="x-sub">Abrí cada día y tocá el horario. Al guardar se reservan solas todas las fechas que quedan del mes (sin feriados).</div>
+  box.innerHTML = `<div class="x-sub">Abrí cada día y tocá el horario. Al guardar se reservan solas las fechas ${CM.meses === true ? 'de este mes y de los próximos meses (sin feriados); si el socio todavía no pagó ninguna cuota, solo las de este mes hasta que pague' : 'que quedan del mes (sin feriados)'}.</div>
     <div class="tf-top"><span class="tf-cont ${pasa ? 'mal' : (completo ? 'ok' : '')}">${completo && !pasa ? '✓ ' : ''}${n}${E.max ? ' de ' + E.max + ' por semana' : ' elegidos'}</span>${pasa ? `<span class="x-sub" style="color:var(--danger-text);font-weight:700;margin:0;">Tu plan permite ${E.max}: sacá ${n - E.max}</span>` : (E.max && !completo ? `<span class="x-sub" style="margin:0;">Faltan ${E.max - n}</span>` : '')}</div>${completo && !pasa ? `<div class="tf-aviso">✓ Ya elegiste los ${E.max} turno${E.max === 1 ? '' : 's'} por semana del plan. Para cambiar uno, sacalo con la ✕ de arriba y elegí otro horario.</div>` : ''}${chips}${dias}${conf}
     <div class="x-btns" style="margin-top:12px;"><button onclick="cmTurnosGuardar(false)" ${pasa ? 'disabled title="Elegiste más turnos de los que permite el plan"' : ''}>Guardar turnos</button><button class="ghost" onclick="cmTurnosCargar('${E.id}', '${E.planId || ''}')">Cancelar</button></div>`;
 }
