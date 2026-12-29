@@ -4883,6 +4883,12 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
   </div>
 </div>
 
+<div class="modal-overlay" id="modalFichaRc" onclick="if(event.target===this)frcCerrar()">
+  <div class="modal-box" style="max-width:600px;width:min(600px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
+    <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="frcCerrar()">✕</button></div>
+    <div id="frcBody"></div>
+  </div>
+</div>
 <div class="modal-overlay" id="modalCompletar" onclick="if(event.target===this)compCerrar()">
   <div class="modal-box" style="max-width:560px;width:min(560px,100%);text-align:left;max-height:90vh;overflow-y:auto;">
     <div class="x-wrap"><button type="button" class="x-cerrar" aria-label="Cerrar" title="Cerrar" onclick="compCerrar()">✕</button></div>
@@ -6471,7 +6477,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 323;
+const APP_VERSION = 324;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9419,7 +9425,7 @@ function rcRender(msg){
   const ini = (f.nombre || '?').split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
   const btnMini = 'secondary rc-mini';
   let h = `<button class="secondary rc-mini" style="margin-bottom:12px;" onclick="rcVolver()">← Volver a buscar</button>
-    <div class="rc-who"><div class="rc-av">${escaparHtml(ini)}</div><div><h3>${escaparHtml(f.nombre)}</h3><small>${f.dni ? 'DNI ' + escaparHtml(f.dni) : 'Sin DNI cargado'}${f.plan_nombre ? ' · ' + escaparHtml(f.plan_nombre) : ''}</small></div></div>${rcPill(f)}${esAdmin && f.alumno_id ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 0;"><button class="${btnMini}" onclick="abrirFichaAlumno('${f.alumno_id}')">📋 Ver ficha</button><button class="${btnMini}" onclick="abrirFichaAlumno('${f.alumno_id}', 'dat')">🔁 Cambiar plan</button></div>` : ''}`;   // (v320) acceso rápido a la ficha desde Recepción
+    <div class="rc-who"><div class="rc-av">${escaparHtml(ini)}</div><div><h3>${escaparHtml(f.nombre)}</h3><small>${f.dni ? 'DNI ' + escaparHtml(f.dni) : 'Sin DNI cargado'}${f.plan_nombre ? ' · ' + escaparHtml(f.plan_nombre) : ''}</small></div></div>${rcPill(f)}${esAdmin && f.alumno_id ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 0;"><button class="${btnMini}" onclick="abrirFichaAlumno('${f.alumno_id}')">📋 Ver ficha</button><button class="${btnMini}" onclick="abrirFichaAlumno('${f.alumno_id}', 'dat')">🔁 Cambiar plan</button></div>` : (frcPuede() && f.alumno_id ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 0;"><button class="${btnMini}" onclick="frcAbrir('${f.alumno_id}')">📋 Ver ficha</button><button class="${btnMini}" onclick="frcAbrir('${f.alumno_id}', 'plan')">🔁 Cambiar plan</button></div>` : '')}`;   // (v320) acceso rápido a la ficha desde Recepción · (v324) Recepción abre su ficha corta
   try{ h += compFaltaHtml(); }catch(e){}   // (v313) paciente sin activar / datos que faltan
   h += rcOrdenLinea(f);   // (v278) orden de obra social vigente, si tiene
   h += rcIngresoHtml();   // (v106) qué se marcó al ingresar el DNI
@@ -14684,6 +14690,107 @@ function altaCoincDebounce(ev){
 
 // (v313) Datos que faltan del paciente: cartel en Recepción + ventana para completarlos. Solo rellena lo vacío (nunca pisa un dato ya cargado).
 // SQL: v313-importados-y-datos-faltantes.sql (recepcion_alumno_datos y recepcion_alumno_completar). Sin ese SQL el cartel no aparece y no pasa nada más.
+// (v324) Ficha corta del paciente para Recepción: corregir datos de contacto y cambiar el plan, sin entrar al menú Alumnos (que sigue siendo del administrador).
+// SQL: v324-ficha-recepcion.sql (recepcion_alumno_ficha / recepcion_alumno_editar / recepcion_alumno_plan). Sin ese SQL avisa y no cambia nada.
+const FRC = { id: null, d: null, f: {}, plan: '', busy: false, err: '', dup: null, tab: 'dat', ok: '' };
+function frcPuede(){ return !!(PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'recepcion'); }
+async function frcAbrir(id, tab){
+  if (!id) return;
+  Object.assign(FRC, { id, d: null, f: {}, plan: '', busy: false, err: '', dup: null, tab: tab === 'plan' ? 'plan' : 'dat', ok: '' });
+  xAbrirModal('modalFichaRc'); frcPintar();
+  try{
+    const d = await sb('rpc/recepcion_alumno_ficha', { method: 'POST', body: JSON.stringify({ p_alumno_id: id }) });
+    if (FRC.id !== id) return;
+    FRC.d = d;
+    FRC.f = { nombre: d.nombre || '', dni: d.dni || '', telefono: d.telefono || '', email: d.email || '', direccion: d.direccion || '', nac: d.fecha_nacimiento || '', sexo: d.sexo || '', sede: d.sucursal_id || '' };
+    FRC.plan = d.plan_id || '';
+  }catch(e){ FRC.err = osSinSql(e) ? 'Falta instalar una actualización de la base (v324). Avisale al administrador.' : extraerMensajeError(e); }
+  frcPintar();
+}
+function frcCerrar(){ xCerrarModal('modalFichaRc'); FRC.id = null; }
+function frcTab(t){ FRC.tab = t; FRC.err = ''; FRC.dup = null; FRC.ok = ''; frcPintar(); }
+function frcPintar(){
+  const el = document.getElementById('frcBody'); if (!el) return;
+  const d = FRC.d, f = FRC.f;
+  if (!d){
+    el.innerHTML = `<h3 style="margin-top:0;">📋 Ficha del paciente</h3>${FRC.err ? `<div class="rpx-ban" style="margin-bottom:10px;">${xe(FRC.err)}</div><div class="x-btns"><button type="button" class="ghost" onclick="frcCerrar()">Cerrar</button></div>` : '<div class="muted">Cargando…</div>'}`;
+    return;
+  }
+  const inp = (k, tipo, extra) => `<input type="${tipo}" id="frc_${k}" value="${xe(f[k] || '')}" ${extra || ''} oninput="FRC.f.${k} = this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();frcGuardarDatos();}">`;
+  const fija = d.sede_fija, sinSede = !d.sucursal_id;
+  const sedeCtl = d.sucursal_id ? `<div style="padding:9px 0;font-weight:600;">📍 ${xe(sucNombre(d.sucursal_id))}</div>`
+    : (fija ? `<div style="padding:9px 0;font-weight:600;">📍 ${xe(sucNombre(fija))} (se asigna al guardar)</div>`
+      : `<select id="frc_sede" onchange="FRC.f.sede = this.value"><option value="">— elegir —</option>${sucActivas().map(s => `<option value="${s.id}" ${s.id === f.sede ? 'selected' : ''}>${xe(s.nombre)}</option>`).join('')}</select>`);
+  const dup = FRC.dup ? (FRC.dup.motivo === 'dni_repetido' && FRC.dup.alumno_id
+    ? `<div class="rpx-ban" style="margin-bottom:10px;">Ese DNI ya está cargado: <b>${xe(FRC.dup.nombre || '')}</b>. Si es la misma persona, no hace falta cargarla dos veces.<div class="x-btns"><button type="button" onclick="frcAbrirOtro('${FRC.dup.alumno_id}')">Abrir su ficha</button></div></div>`
+    : '<div class="rpx-ban" style="margin-bottom:10px;">Ese DNI ya está cargado a otro paciente. Pedile al administrador que lo revise.</div>') : '';
+  const tabBtn = (k, t) => `<button type="button" class="${FRC.tab === k ? '' : 'ghost'} rc-mini" onclick="frcTab('${k}')">${t}</button>`;
+  const planes = d.planes || [];
+  const cuerpo = FRC.tab === 'plan'
+    ? `<div class="card" style="margin:0 0 12px;"><div class="field"><label>Plan del paciente</label>
+        <select id="frc_plan" onchange="FRC.plan = this.value"><option value="">— Sin plan —</option>${planes.map(p => `<option value="${p.id}" ${p.id === FRC.plan ? 'selected' : ''}>${xe(p.nombre)}${p.obra_social ? ' (obra social)' : ''}</option>`).join('')}</select></div>
+        <div class="muted" style="font-size:12px;margin-top:6px;">Cambiar el plan no toca los pagos hechos ni los turnos ya reservados. Para cobrar la cuota nueva, usá Cobrar en esta pantalla de Recepción.</div>
+        <div class="x-btns" style="margin-top:10px;"><button type="button" onclick="frcGuardarPlan()" ${FRC.busy ? 'disabled' : ''}>${FRC.busy ? 'Guardando…' : 'Guardar plan'}</button><button type="button" class="ghost" onclick="frcCerrar()">Cerrar</button></div></div>`
+    : `<div class="card" style="margin:0 0 12px;"><div class="os-grid">
+        <div class="field"><label>Nombre y apellido</label>${inp('nombre', 'text', 'maxlength="120" autocomplete="off"')}</div>
+        <div class="field"><label>DNI</label>${inp('dni', 'text', 'maxlength="14" inputmode="numeric" autocomplete="off" placeholder="Solo números"')}</div>
+        <div class="field"><label>Teléfono (WhatsApp)</label>${inp('telefono', 'text', 'maxlength="30" inputmode="tel" autocomplete="off" placeholder="Ej: 341 555 1234"')}</div>
+        <div class="field"><label>Email</label>${inp('email', 'email', 'maxlength="120" autocomplete="off"')}</div>
+        <div class="field"><label>Dirección</label>${inp('direccion', 'text', 'maxlength="200" autocomplete="off"')}</div>
+        <div class="field"><label>Fecha de nacimiento</label>${inp('nac', 'date')}</div>
+        <div class="field"><label>Sexo</label><select id="frc_sexo" onchange="FRC.f.sexo = this.value"><option value="">— sin dato —</option><option value="H" ${f.sexo === 'H' ? 'selected' : ''}>Hombre</option><option value="M" ${f.sexo === 'M' ? 'selected' : ''}>Mujer</option><option value="Otro" ${f.sexo === 'Otro' ? 'selected' : ''}>Otro</option></select></div>
+        ${d.multi_sede || d.sucursal_id ? `<div class="field"><label>Sede</label>${sedeCtl}</div>` : ''}
+      </div>
+      ${d.sucursal_id && d.multi_sede ? '<div class="muted" style="font-size:12px;">Para pasar al paciente a otra sede, pedíselo al administrador.</div>' : ''}
+      <div class="x-btns" style="margin-top:10px;"><button type="button" onclick="frcGuardarDatos()" ${FRC.busy ? 'disabled' : ''}>${FRC.busy ? 'Guardando…' : 'Guardar datos'}</button><button type="button" class="ghost" onclick="frcCerrar()">Cerrar</button></div></div>`;
+  el.innerHTML = `<h3 style="margin-top:0;">📋 ${xe(d.nombre || 'Paciente')}</h3>
+    <div class="muted" style="font-size:13px;margin-bottom:8px;">${d.activo ? 'Paciente activo' : 'Paciente inactivo'}${d.dni ? ' · DNI ' + xe(d.dni) : ' · Sin DNI cargado'} · para dar de baja o reactivar, pedíselo al administrador.</div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;">${tabBtn('dat', '📝 Datos')}${tabBtn('plan', '🔁 Plan')}</div>
+    ${FRC.err ? `<div class="rpx-ban" style="margin-bottom:10px;">${xe(FRC.err)}</div>` : ''}${FRC.ok ? `<div class="rc-msg ok" style="margin-bottom:10px;">${xe(FRC.ok)}</div>` : ''}${dup}${cuerpo}`;
+}
+function frcAbrirOtro(id){ frcCerrar(); try{ rcAbrir(id); }catch(e){} }
+async function frcGuardarDatos(){
+  if (FRC.busy || !FRC.d) return;
+  const f = FRC.f, id = FRC.id;
+  const falla = (m, el) => { FRC.err = m; FRC.dup = null; FRC.ok = ''; frcPintar(); const e = document.getElementById(el); if (e) e.focus(); };
+  const nombre = String(f.nombre || '').replace(/\s+/g, ' ').trim(), dni = String(f.dni || '').replace(/\D/g, '');
+  if (nombre.length < 3) return falla('Cargá el nombre y apellido del paciente.', 'frc_nombre');
+  if (f.dni && (dni.length < 6 || dni.length > 12)) return falla('El DNI tiene que tener solo números, entre 6 y 12 dígitos.', 'frc_dni');
+  if (!dni && FRC.d.dni) return falla('El DNI no se puede dejar vacío: corregilo por el número correcto.', 'frc_dni');
+  if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(f.email).trim())) return falla('El email no parece válido.', 'frc_email');
+  if (f.nac && f.nac > fechaLocalISO()) return falla('La fecha de nacimiento no puede ser futura.', 'frc_nac');
+  const body = { p_alumno_id: id, p_nombre: nombre, p_dni: dni || null, p_telefono: String(f.telefono || '').trim() || null, p_email: String(f.email || '').trim() || null,
+    p_direccion: String(f.direccion || '').trim() || null, p_nacimiento: f.nac || null, p_sexo: f.sexo || null, p_sucursal_id: (!FRC.d.sucursal_id && !FRC.d.sede_fija && f.sede) || null };
+  FRC.busy = true; FRC.err = ''; FRC.dup = null; FRC.ok = ''; frcPintar();
+  try{
+    const r = await sb('rpc/recepcion_alumno_editar', { method: 'POST', body: JSON.stringify(body) });
+    FRC.busy = false;
+    if (r && r.ok){
+      const n = (r.cambios || []).length;
+      toast(n ? 'Datos guardados ✓' : 'No había nada para cambiar');
+      if (n){ frcCerrar(); await rcRefrescar('Datos guardados ✓', id); return; }
+      FRC.ok = 'No había nada para cambiar.'; frcPintar(); return;
+    }
+    FRC.dup = r && r.motivo ? r : { motivo: 'dni_repetido', nombre: '' }; frcPintar();
+  }catch(e){
+    FRC.busy = false; FRC.err = osSinSql(e) ? 'Falta instalar una actualización de la base (v324). Avisale al administrador.' : extraerMensajeError(e); frcPintar();
+  }
+}
+async function frcGuardarPlan(){
+  if (FRC.busy || !FRC.d) return;
+  const id = FRC.id;
+  FRC.busy = true; FRC.err = ''; FRC.ok = ''; frcPintar();
+  try{
+    const r = await sb('rpc/recepcion_alumno_plan', { method: 'POST', body: JSON.stringify({ p_alumno_id: id, p_plan_id: FRC.plan || null }) });
+    FRC.busy = false;
+    if (r && r.sin_cambios){ FRC.ok = 'El paciente ya tenía ese plan.'; frcPintar(); return; }
+    toast(r && r.plan_id ? 'Plan actualizado ✓' : 'Plan quitado ✓');
+    frcCerrar(); await rcRefrescar('Plan actualizado ✓', id);
+  }catch(e){
+    FRC.busy = false; FRC.err = osSinSql(e) ? 'Falta instalar una actualización de la base (v324). Avisale al administrador.' : extraerMensajeError(e); frcPintar();
+  }
+}
+
 const COMP = { busy: false, err: '', dup: null, f: {} };
 const COMP_ETQ = { dni: 'DNI', nacimiento: 'Fecha de nacimiento', sexo: 'Sexo', sede: 'Sede', telefono: 'Teléfono (WhatsApp)' };
 function compFaltaHtml(){
