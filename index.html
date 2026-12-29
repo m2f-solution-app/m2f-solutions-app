@@ -6470,7 +6470,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 319;
+const APP_VERSION = 320;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9418,7 +9418,7 @@ function rcRender(msg){
   const ini = (f.nombre || '?').split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
   const btnMini = 'secondary rc-mini';
   let h = `<button class="secondary rc-mini" style="margin-bottom:12px;" onclick="rcVolver()">← Volver a buscar</button>
-    <div class="rc-who"><div class="rc-av">${escaparHtml(ini)}</div><div><h3>${escaparHtml(f.nombre)}</h3><small>${f.dni ? 'DNI ' + escaparHtml(f.dni) : 'Sin DNI cargado'}${f.plan_nombre ? ' · ' + escaparHtml(f.plan_nombre) : ''}</small></div></div>${rcPill(f)}`;
+    <div class="rc-who"><div class="rc-av">${escaparHtml(ini)}</div><div><h3>${escaparHtml(f.nombre)}</h3><small>${f.dni ? 'DNI ' + escaparHtml(f.dni) : 'Sin DNI cargado'}${f.plan_nombre ? ' · ' + escaparHtml(f.plan_nombre) : ''}</small></div></div>${rcPill(f)}${esAdmin && f.alumno_id ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 0;"><button class="${btnMini}" onclick="abrirFichaAlumno('${f.alumno_id}')">📋 Ver ficha</button><button class="${btnMini}" onclick="abrirFichaAlumno('${f.alumno_id}', 'dat')">🔁 Cambiar plan</button></div>` : ''}`;   // (v320) acceso rápido a la ficha desde Recepción
   try{ h += compFaltaHtml(); }catch(e){}   // (v313) paciente sin activar / datos que faltan
   h += rcOrdenLinea(f);   // (v278) orden de obra social vigente, si tiene
   h += rcIngresoHtml();   // (v106) qué se marcó al ingresar el DNI
@@ -25733,7 +25733,8 @@ function xQuien(nombre, sub, big, foto){
 }
 function xAbrirModal(id){ document.getElementById(id).classList.add('show'); }
 function xCerrarModal(id){ document.getElementById(id).classList.remove('show'); }
-function cerrarFicha(){ xCerrarModal('modalFicha'); FICHA_ALU = null; FICHA_PROF = null; FICHA_TOK++; HOR_FICHA = false; try{ if (typeof CV !== 'undefined' && CV.listaSucia){ CV.listaSucia = false; setTimeout(() => { try{ cargarListaAlumnos(); }catch(e){} }, 60); } }catch(e){} }
+function cerrarFicha(){ xCerrarModal('modalFicha'); try{ const _fid = FICHA_ALU && FICHA_ALU.id; if (_fid && typeof RC !== 'undefined' && RC.ficha && RC.ficha.alumno_id === _fid) setTimeout(() => { try{ rcRefrescar(); }catch(e){} }, 0); }catch(e){}   // (v320) Recepción vuelve a leer al socio
+  FICHA_ALU = null; FICHA_PROF = null; FICHA_TOK++; HOR_FICHA = false; try{ if (typeof CV !== 'undefined' && CV.listaSucia){ CV.listaSucia = false; setTimeout(() => { try{ cargarListaAlumnos(); }catch(e){} }, 60); } }catch(e){} }
 document.addEventListener('keydown', e => { if (e.key === 'Escape'){ ['modalFicha', 'modalNuevoAlumno', 'modalNuevoProfesor', 'modalGuia', 'modalGuiaBienvenida'].forEach(id => { const m = document.getElementById(id); if (m && m.classList.contains('show')) m.classList.remove('show'); }); FICHA_ALU = null; FICHA_PROF = null; } });
 const XEXTRA_ALU = {}; // alumnos traídos solo para la ficha (p. ej. dados de baja desde Alertas)
 
@@ -26163,6 +26164,7 @@ async function cambiarPlanAlumno(alumnoId, planId){
     if (a) a.plan_id = planId || null;
     toast('Plan actualizado ✓');
     cargarListaAlumnos();
+    try{ if (RC && RC.ficha && RC.ficha.alumno_id === alumnoId) rcRefrescar(); }catch(e){}   // (v320) si está abierto en Recepción, se actualiza
   }catch(e){ toast('Error actualizando el plan: ' + e.message, true); }
 }
 
