@@ -4081,6 +4081,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
             <button class="ghost" onclick="cancelarEdicionPlan()" style="display:none;" id="btnCancelarEdicionPlan">Cancelar edición</button>
           </div>
           <div class="field" id="planTiposBox" style="display:none; margin-top:10px;"><label>Tipos de clase que incluye</label><input id="planTipos" maxlength="200" placeholder="Ej: Pilates, Funcional" autocomplete="off" oninput="tcPlanChips()"><div id="planTiposChips" class="x-sub" style="margin-top:6px;"></div><div class="muted" style="font-size:12px; margin-top:4px;">Define a qué clases puede ir el alumno al recuperar y en sus turnos fijos. Vacío = todas las clases.</div></div>
+          <div class="field" id="planOsBox" style="display:none; margin-top:10px;"><label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" id="planOsCheck" style="width:auto; margin:0;"> 🏥 Se factura a obra social</label><div class="muted" style="font-size:12px; margin-top:4px;">Para socios que pasan una orden: cada clase con presente cuenta como una sesión de la orden. El <b>precio de este plan es solo el extra mensual</b> (puede ser $0): va a caja y no se presenta a la obra social.</div></div>
         </div>
         <div class="card">
           <h2 style="margin-top:0">Planes del gimnasio</h2>
@@ -6470,7 +6471,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 320;
+const APP_VERSION = 321;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -12985,6 +12986,7 @@ async function osGuardar(){
     if (titHay() && rg && rg.id && (f.titular || '') !== (f.titular0 || '')){ try{ await sb('rpc/os_orden_titular', { method: 'POST', body: JSON.stringify({ p_orden: rg.id, p_titular: f.titular || null }) }); }catch(e2){ toast(extraerMensajeError(e2), true); } }   // (v266)
     let reg = 0;   // (v267) si el paciente ya vino antes de cargar la orden, esas sesiones quedan registradas para facturar
     if (!f.id && rg && rg.id){ try{ const rr = await sb('rpc/os_orden_regularizar', { method: 'POST', body: JSON.stringify({ p_orden: rg.id }) }); reg = (rr && Number(rr.creadas)) || 0; }catch(e3){} }
+    if (!f.id && rg && rg.id){ try{ const rc2 = await sb('rpc/os_orden_regularizar_clases', { method: 'POST', body: JSON.stringify({ p_orden: rg.id }) }); reg += (rc2 && Number(rc2.creadas)) || 0; }catch(e4){} }   // (v321) clases con presente de socios con plan por obra social
     OS.f = null; OS.ords = await sb('rpc/os_ordenes', { method: 'POST', body: JSON.stringify({ p_alumno: OS.aluId }) }) || [];
     await titOrdenesCargar(OS.aluId); toast('Orden guardada ✓' + (reg ? ` · se registró${reg === 1 ? '' : 'ron'} ${reg} sesión${reg === 1 ? '' : 'es'} ya atendida${reg === 1 ? '' : 's'}` : ''));
   }catch(e){ toast(extraerMensajeError(e), true); }
@@ -14105,7 +14107,7 @@ async function osArAplicar(){
 
 // ===== (v253) Obras sociales: cobro del coseguro y del estampillado =====
 // Se muestra en el popup de asistencia de la Agenda y en la ficha de Recepción, solo si el paciente tiene una orden vigente con sesiones.
-const OSC = { c: {}, f: {}, busy: false, anul: null, alu: {} };   // c[turno] = { info, asis, t, err } · f[turno] = { orden, cos, est, metodo }
+const OSC = { c: {}, f: {}, busy: false, anul: null, alu: {}, cl: {} };   // (v321) cl[id] = true cuando el id es la asistencia a una CLASE (no un turno)   // c[turno] = { info, asis, t, err } · f[turno] = { orden, cos, est, metodo }
 function osCobPuede(){ return osOn() && osRolOk(); }
 function osCobNum(n){ return String(Number(n) || 0).replace('.', ','); }
 const OSC_METODOS = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['mercado_pago', 'Mercado Pago'], ['tarjeta_debito', 'Tarjeta de débito'], ['tarjeta_credito', 'Tarjeta de crédito']];
@@ -14116,7 +14118,8 @@ async function osCobCargar(turnoId, asis){
   if (cur && cur.asis === asis && (cur.cargando || Date.now() - cur.t < 20000)) return;
   OSC.c[turnoId] = { info: cur ? cur.info : null, asis, t: Date.now(), cargando: true };
   try{
-    const info = await sb('rpc/os_cobro_info', { method: 'POST', body: JSON.stringify({ p_turno: turnoId }) });
+    const info = OSC.cl[turnoId] ? await sb('rpc/os_cobro_info_clase', { method: 'POST', body: JSON.stringify({ p_inscripcion: turnoId }) })   // (v321)
+                                 : await sb('rpc/os_cobro_info', { method: 'POST', body: JSON.stringify({ p_turno: turnoId }) });
     OSC.c[turnoId] = { info, asis, t: Date.now() };
     if (info && !info.hay_orden && info.motivo === 'sin_orden' && osqPuede() && OSC.alu[turnoId] && OSC.alu[turnoId].id){ const cb = await osCobLeer(OSC.alu[turnoId].id); if (OSC.c[turnoId]) OSC.c[turnoId].cob = cb; }   // (v267) ¿tiene obra social? para ofrecer cargar la orden
     const F = OSC.f[turnoId];
@@ -14216,6 +14219,12 @@ function osCobHtml(turnoId){
   const e = OSC.c[turnoId]; if (!e) return '';
   if (e.err) return e.err === 'sinsql' ? '' : `<div class="muted" style="font-size:12.5px;margin:8px 0;">🏥 No se pudo cargar el cobro de obra social: ${xe(e.err)}</div>`;
   const i = e.info; if (!i) return '';
+  if (OSC.cl[turnoId] && !i.hay_orden){   // (v321) asistencia a una clase con plan "por obra social"
+    if (i.motivo === 'no_aplica') return '';   // plan común: no hay nada que mostrar
+    const al = OSC.alu[turnoId], btn = (osqPuede() && al && al.id) ? `<div style="margin-top:8px;"><button type="button" class="secondary" style="flex:0 0 auto;padding:8px 16px;" onclick="osqAbrir('${al.id}', '${turnoId}')">🏥 Cargar orden</button></div>` : '';
+    if (i.motivo === 'agotada' && i.orden) return `<div class="rc-msg warn" style="margin:10px 0;">🏥 La orden de <b>${xe(i.orden.obra_social)}</b> ya usó sus ${i.orden.sesiones} sesiones: esta clase <b>no se factura</b> a la obra social. Pedile una <b>orden nueva</b> al socio.${btn}</div>`;
+    return `<div class="rc-msg warn" style="margin:10px 0;">🏥 Este socio tiene un plan <b>por obra social</b> pero <b>no hay una orden vigente</b>: la clase no se factura hasta que cargues la orden.${btn}</div>`;
+  }
   if (!i.hay_orden){
     return i.motivo === 'agotada' && i.orden ? `<div class="rc-msg warn" style="margin:10px 0;">🏥 La orden de <b>${xe(i.orden.obra_social)}</b> ya usó sus ${i.orden.sesiones} sesiones: esta sesión no se factura a la obra social.</div>` : osqBannerSinOrden(turnoId, e);
   }
@@ -14252,7 +14261,8 @@ async function osCobRegistrar(turnoId){
   if (cajaX === false) return;
   OSC.busy = true; osCobRepintar(turnoId);
   try{
-    const r = await sb('rpc/os_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_coseguro: cos, p_estampillado: est, p_metodo: F.metodo || 'efectivo' }) });
+    const r = OSC.cl[turnoId] ? await sb('rpc/os_cobro_registrar_clase', { method: 'POST', body: JSON.stringify({ p_inscripcion: turnoId, p_coseguro: cos, p_estampillado: est, p_metodo: F.metodo || 'efectivo' }) })   // (v321)
+                              : await sb('rpc/os_cobro_registrar', { method: 'POST', body: JSON.stringify({ p_turno: turnoId, p_coseguro: cos, p_estampillado: est, p_metodo: F.metodo || 'efectivo' }) });
     const avisoX = await cajxAsignar(r, (r && r.ids) || [], cajaX);
     toast('Cobro registrado ✓ ' + osArPeso(r && r.total) + avisoX, !!avisoX);
     const asis = e.asis; delete OSC.c[turnoId]; OSC.busy = false;
@@ -16626,7 +16636,15 @@ function rcClaseFila(c, bloqueado){
     else if (lleno) h += `<span class="muted">Completa</span>`;
     else if (!bloqueado) h += `<button class="${btnMini}" onclick="rcClaseAnotar('${c.clase_id}')">Anotar y dar presente</button>`;
   }
-  return h + `</span></div>`;
+  return h + `</span></div>` + rcClaseOsHost(c);
+}
+// (v321) Tarjeta de obra social debajo de la clase con presente (token, coseguro, estampillado). Solo aparece si el plan del socio es "por obra social".
+function rcClaseOsHost(c){
+  const ins = c && c.inscripcion_id; if (!ins || !osCobPuede() || !RC.ficha || !RC.ficha.plan_nombre) return '';
+  if (c.asistio !== true){ delete OSC.c[ins]; return ''; }
+  OSC.cl[ins] = true; OSC.alu[ins] = { id: RC.ficha.alumno_id, nombre: RC.ficha.nombre, serv: false }; CAJX.alu[ins] = RC.ficha.alumno_id;
+  setTimeout(() => osCobCargar(ins, 1), 30);
+  return `<div id="osCobHost_${ins}">${osCobHtml(ins)}</div>`;
 }
 // (v278) Clases de hoy, al final y plegadas: solo las que todavía no terminaron y en las que NO está anotado (para quien llega sin reservar)
 function rcClasesHtml(f, bloqueado){
@@ -20438,9 +20456,9 @@ async function rcCmCobroConfirmar(id){
   if (CM.busy) return;
   if (cmAdelantado(id)){ toast(cmMesNombre(cmMesIni(0)) + ' ya está cobrado. Para cobrar el mes que viene, elegilo en “Período a cobrar”.', true); return; }   // (v289)
   const wC = document.getElementById('cobrarCajaWrap' + id), sC = document.getElementById('cobrarCaja' + id);
-  const cajaElegida = (wC && wC.style.display !== 'none' && sC && sC.value) ? sC.value : null, cajaTxt = cajaElegida ? String(sC.options[sC.selectedIndex].text).replace(/ · sugerida$/, '').replace(/^\S+\s/, '') : '';
+  const cajaElegida = (wC && wC.style.display !== 'none' && sC && sC.value && Number(c.r.total) !== 0) ? sC.value : null, cajaTxt = cajaElegida ? String(sC.options[sC.selectedIndex].text).replace(/ · sugerida$/, '').replace(/^\S+\s/, '') : '';
   const metodo = m.value, ids = Array.from(promosSync(id, metodo).st.sel).filter(x => { const p = PROMOS_CACHE.find(q => q.id === x); return !p || (p.meses || 1) <= 1; });
-  if (!confirm(`¿Registrar el cobro de ${formatearMonto(Number(c.r.total) || 0)} (${String(m.options[m.selectedIndex].text).replace(/ \(.*$/, '')})${cajaTxt ? ' en ' + cajaTxt : ''}?`)) return;
+  if (!confirm(Number(c.r.total) === 0 ? '¿Renovar el mes sin cargo? Se reservan los turnos del mes que viene.' : `¿Registrar el cobro de ${formatearMonto(Number(c.r.total) || 0)} (${String(m.options[m.selectedIndex].text).replace(/ \(.*$/, '')})${cajaTxt ? ' en ' + cajaTxt : ''}?`)) return;
   CM.busy = true;
   try{
     const r = await sb('rpc/cm_cobrar', { method: 'POST', body: JSON.stringify({ p_alumno_id: id, p_periodo: c.per || null, p_metodo_pago: metodo, p_promos: ids, p_fecha_prueba: c.prueba || null }) });
@@ -22719,7 +22737,17 @@ async function tcCargar(forzar){
   }catch(e){ TC.ok = /42703|does not exist/i.test(String((e && e.message) || '')) ? false : null; TC.tipos = []; TC.map = {}; }
   TC.t = Date.now(); return TC.ok === true;
 }
-function tcPlanLinea(p){ const t = (p && p.tipos_clase) || []; return t.length ? `<div class="x-sub" style="margin-top:2px;">Incluye clases de: ${xe(t.join(', '))}</div>` : ''; }
+// ===== (v321) Planes "por obra social" =====
+// SQL: v321-planes-por-obra-social.sql. Sin ese SQL (PLOS.ok === false) no se muestra nada y todo sigue como antes.
+const PLOS = { ok: null };
+async function plosPintar(){
+  const box = document.getElementById('planOsBox'); if (!box) return;
+  if (!(MOD_MAP && MOD_MAP.obras_sociales === true) || !(PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'admin')){ box.style.display = 'none'; return; }
+  if (PLOS.ok === null){ try{ await sb('planes?select=obra_social&limit=1'); PLOS.ok = true; }catch(e){ PLOS.ok = /42703|does not exist|obra_social/i.test(String((e && e.message) || '')) ? false : null; } }
+  box.style.display = PLOS.ok === true ? '' : 'none';
+}
+function plosTag(p){ return p && p.obra_social ? '<div class="x-sub" style="margin-top:2px;">🏥 Por obra social: el precio es el extra mensual</div>' : ''; }
+function tcPlanLinea(p){ const t = (p && p.tipos_clase) || []; return plosTag(p) + (t.length ? `<div class="x-sub" style="margin-top:2px;">Incluye clases de: ${xe(t.join(', '))}</div>` : ''); }
 async function tcPlanPintar(){
   const box = document.getElementById('planTiposBox'); if (!box) return;
   const ok = await tcCargar(); box.style.display = ok ? '' : 'none'; if (ok) tcPlanChips();
@@ -22763,6 +22791,7 @@ function previewPrecioEfectivoPlan(){
 async function cargarPlanes(){
   try{ cvPlanesAvisoPintar(); }catch(e){}   // (v164)
   tcPlanPintar();   // (v264)
+  plosPintar();   // (v321)
   planEfectivoSync();   // (v303)
   const cont = document.getElementById('listaPlanes');
   cont.innerHTML = 'Cargando...';
@@ -22792,6 +22821,7 @@ function editarPlan(planId){
   document.getElementById('planPrecio').value = p.precio_transferencia;
   document.getElementById('planDuracionDias').value = p.duracion_dias;
   { const ti = document.getElementById('planTipos'); if (ti){ ti.value = (p.tipos_clase || []).join(', '); tcPlanChips(); } }   // (v264)
+  { const ob = document.getElementById('planOsCheck'); if (ob) ob.checked = !!p.obra_social; }   // (v321)
   previewPrecioEfectivoPlan();
   document.getElementById('tituloFormPlan').textContent = 'Editando: ' + p.nombre;
   document.getElementById('btnCancelarEdicionPlan').style.display = '';
@@ -22806,6 +22836,7 @@ function cancelarEdicionPlan(){
   document.getElementById('planPrecio').value = '';
   document.getElementById('planDuracionDias').value = 30;
   { const ti = document.getElementById('planTipos'); if (ti){ ti.value = ''; tcPlanChips(); } }   // (v264)
+  { const ob = document.getElementById('planOsCheck'); if (ob) ob.checked = false; }   // (v321)
   document.getElementById('planPrecioEfectivoPreview').value = '';
   document.getElementById('tituloFormPlan').textContent = 'Nuevo plan';
   document.getElementById('btnCancelarEdicionPlan').style.display = 'none';
@@ -22829,6 +22860,7 @@ async function guardarPlan(){
     duracion_dias: duracionDias,
   };
   { const ti = document.getElementById('planTipos'); if (ti && TC.ok === true && cmOn()){ const tp = tcParse(ti.value); body.tipos_clase = tp.length ? tp : null; } }   // (v264) vacío = todas las clases
+  { const ob = document.getElementById('planOsCheck'); if (ob && PLOS.ok === true) body.obra_social = !!ob.checked; }   // (v321)
   try{
     if (id){
       await sb(`planes?id=eq.${id}`, { method:'PATCH', headers:{Prefer:'return=minimal'}, body: JSON.stringify(body) });
@@ -24932,7 +24964,7 @@ async function confirmarCobro(alumnoId){
   const alumnoNombre = ALUMNOS_CACHE.find(a => a.id === alumnoId)?.nombre || 'Alumno';
   const planNombre = COBRANZAS_CACHE[alumnoId]?.plan_nombre || 'Plan';
   const wCaja = document.getElementById(`cobrarCajaWrap${alumnoId}`), sCaja = document.getElementById(`cobrarCaja${alumnoId}`);
-  const cajaElegida = (wCaja && wCaja.style.display !== 'none' && sCaja && sCaja.value) ? sCaja.value : null;   // (v185)
+  const cajaElegida = (wCaja && wCaja.style.display !== 'none' && sCaja && sCaja.value && !(usaCm && cmc && cmc.r && Number(cmc.r.total) === 0)) ? sCaja.value : null;   // (v185)(v321) una renovación sin cargo no va a ninguna caja
   try{
     const resp = await sb(usaCm ? 'rpc/cm_cobrar' : usaPromos ? 'rpc/registrar_pago_promos' : 'rpc/registrar_pago', {
       method: 'POST',
@@ -25040,7 +25072,7 @@ function cobComprobanteTel(alumnoId){
 }
 async function cobComprobanteTelBuscar(alumnoId){ try{ const r = await sb(`alumnos?select=telefono&id=eq.${alumnoId}`); return (r && r[0] && r[0].telefono) || null; }catch(e){ return null; } }
 async function cobComprobanteOfrecer(alumnoId, pago, alumnoNombre, planNombre){
-  const body = document.getElementById('cobCompBody'); if (!body || !pago) return;
+  const body = document.getElementById('cobCompBody'); if (!body || !pago || Number(pago.monto) === 0) return;   // (v321) renovación sin cargo: no hay comprobante
   COBCOMP = { alumnoId, pago, nombre: alumnoNombre, plan: planNombre };
   const tel = cobComprobanteTel(alumnoId) || await cobComprobanteTelBuscar(alumnoId), primero = String(alumnoNombre || '').trim().split(/\s+/)[0] || 'el alumno';
   body.innerHTML = `<h3 style="margin:0 0 4px;">✅ Pago registrado</h3>
