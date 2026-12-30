@@ -6477,7 +6477,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 325;
+const APP_VERSION = 326;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -13716,7 +13716,7 @@ function osFinProyeccionHtml(){
 
 // ----- (v252) Obras sociales · Aranceles: importe por obra social, datos de facturación e importador mensual -----
 // SQL: v252-os-aranceles.sql. Solo administrador general (son datos de finanzas). La "Unidad FKT" se reconoce por la DESCRIPCIÓN, no por el código.
-const OSAR = { est: '', cfg: null, ok: null, err: '', cargando: false, ed: null, imp: null, q: '', soloSin: false, ultimo: null, tok: 0 };
+const OSAR = { cc: false, ccOk: false, est: '', cfg: null, ok: null, err: '', cargando: false, ed: null, imp: null, q: '', soloSin: false, ultimo: null, tok: 0 };
 function osArNorm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ''); }
 function osArPeso(n){ return '$' + (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function osArNum(v){
@@ -13825,7 +13825,7 @@ function osArNuevas(tomadas){
 async function osArCargar(){
   if (!osGimVer() || OSAR.cargando) return;
   OSAR.cargando = true;
-  try{ OSAR.cfg = await sb('rpc/os_aranceles_config', { method: 'POST', body: '{}' }); OSAR.ok = true; OSAR.err = ''; OSAR.est = String(Number(OSAR.cfg.estampillado_monto) || 0); }
+  try{ OSAR.cfg = await sb('rpc/os_aranceles_config', { method: 'POST', body: '{}' }); OSAR.ok = true; OSAR.err = ''; OSAR.est = String(Number(OSAR.cfg.estampillado_monto) || 0); OSAR.ccOk = OSAR.cfg.cobrar_clases !== undefined; OSAR.cc = !!OSAR.cfg.cobrar_clases; }
   catch(e){ OSAR.cfg = null; OSAR.ok = osSinSql(e) ? false : null; OSAR.err = extraerMensajeError(e); }
   OSAR.cargando = false; osArPintar();
 }
@@ -13857,7 +13857,8 @@ function osArHtml(){
     <div class="os-ord" style="margin-bottom:12px;"><div class="os-h"><div><b>Estampillado</b> <span class="muted" style="font-size:12px;">· un solo monto para todas las obras sociales</span></div></div>
       <div class="muted" style="font-size:12.5px;margin-bottom:8px;">Al cobrar a un paciente con obra social aparece como renglón aparte y se suma al monto a cobrar. Se puede cambiar en el momento. El coseguro, en cambio, se carga en cada obra social.</div>
       <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;"><div class="field" style="margin:0;min-width:170px;"><label>Monto del estampillado ($)</label><input id="osArEst" inputmode="decimal" value="${xe(OSAR.est)}" oninput="OSAR.est=this.value"></div>
-      <button type="button" onclick="osArGuardarEst()">Guardar estampillado</button></div></div>
+      <button type="button" onclick="osArGuardarEst()">Guardar estampillado</button></div>
+      ${OSAR.ccOk ? `<label class="row" style="gap:8px;align-items:flex-start;margin-top:10px;cursor:pointer;"><input type="checkbox" style="margin-top:3px;" ${OSAR.cc ? 'checked' : ''} onchange="osArGuardarCC(this.checked)"><span><b>Cobrar coseguro y estampillado también en clases con plan por obra social</b><br><span class="muted" style="font-size:12px;">Apagado: en Funcional, Pilates y demás clases con orden solo se pide el token, porque el extra ya está en el plan. Kinesiología y servicios con obra social sin plan siguen cobrando coseguro y estampillado.</span></span></label>` : ''}</div>
     <div id="osArImp">${osArImpHtml()}</div>
     <div class="row" style="gap:8px;align-items:flex-end;margin:14px 0 6px;flex-wrap:wrap;">
       <div class="field" style="flex:1;min-width:170px;margin:0;"><label>Buscar obra social</label><input id="osArQ" value="${xe(OSAR.q)}" placeholder="Nombre o código" oninput="osArBuscar(this.value)"></div>
@@ -13912,6 +13913,12 @@ function osArEditar(id){
   OSAR.ed = { id, codigo: o.codigo_entidad || '', pres: o.presentacion || 'mensual', plazo: String(o.plazo_cobro_dias), coseguro: String(Number(o.coseguro_monto) || 0),
     nota: o.coseguro_nota || '', autModo: osModoDe(o), var: a ? a.variante : 'magneto', imp: '', desde: '' };
   osArListaPintar();
+}
+async function osArGuardarCC(v){   // (v326)
+  try{
+    await sb('rpc/os_cobrar_clases_guardar', { method: 'POST', body: JSON.stringify({ p_valor: !!v }) });
+    toast(v ? 'Se cobra coseguro y estampillado también en clases ✓' : 'En clases con obra social ya no se cobra coseguro ni estampillado ✓'); await osArCargar();
+  }catch(e){ toast(extraerMensajeError(e), true); await osArCargar(); }
 }
 async function osArGuardarEst(){
   const m = osArNum(OSAR.est || '0');
@@ -14265,12 +14272,15 @@ function osCobHtml(turnoId){
     return i.motivo === 'agotada' && i.orden ? `<div class="rc-msg warn" style="margin:10px 0;">🏥 La orden de <b>${xe(i.orden.obra_social)}</b> ya usó sus ${i.orden.sesiones} sesiones: esta sesión no se factura a la obra social.</div>` : osqBannerSinOrden(turnoId, e);
   }
   const o = i.orden, p = i.prestacion, F = OSC.f[turnoId] || { cos: '0', est: '0', metodo: 'efectivo' };
-  const cos = i.coseguro, est = i.estampillado, pend = !cos.cobrado || !est.cobrado;
+  const cos = i.coseguro, est = i.estampillado;
+  const sinCobro = !!OSC.cl[turnoId] && i.cobra_coseg_est === false;   // (v326) clases con plan por obra social: coseguro y estampillado incluidos en el plan
+  const pend = !sinCobro && (!cos.cobrado || !est.cobrado);
   const ses = o.sesiones ? `${o.usadas}/${o.sesiones}` : `${o.usadas}`;
   let h = `<div class="os-ord" style="margin:12px 0;"><div class="os-h"><div><b>🏥 ${xe(o.obra_social)}</b> <span class="muted" style="font-size:12.5px;">· orden ${ses} sesiones${o.hasta ? ' · vence ' + xe(osArFechaTxt(o.hasta)) : ''}</span></div></div>`;
   h += `<div class="os-l">${p ? (p.importe == null ? '<span style="color:var(--warn-text);">⚠ Sesión registrada, pero la obra social no tiene arancel cargado.</span>' : `Se factura a la obra social: <b>${osArPeso(p.importe)}</b> <span class="muted">(${xe(osArVarTxt(p.variante))})</span>`) : 'La sesión se registra para la obra social al marcar la llegada.'}</div>`;
   h += osCobAutHtml(turnoId, i, p, F);   // (v280)
   h += osCobFilaCobrado(turnoId, i, 'Coseguro', cos.cobrado) + osCobFilaCobrado(turnoId, i, 'Estampillado', est.cobrado);
+  if (sinCobro && !cos.cobrado && !est.cobrado) h += `<div class="muted" style="font-size:12.5px;margin-top:6px;">Coseguro y estampillado: <b>no se cobran</b> en clases con obra social (están incluidos en el plan).</div>`;   // (v326)
   if (pend){
     const pendTxt = [!cos.cobrado ? `coseguro ${osArPeso(cos.sugerido)}` : '', !est.cobrado ? `estampillado ${osArPeso(est.sugerido)}` : ''].filter(Boolean).join(' · ');
     if (!i.puede_cobrar){
