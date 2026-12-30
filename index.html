@@ -6477,7 +6477,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 326;
+const APP_VERSION = 327;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -30092,6 +30092,14 @@ function clListaPintar(){
   const fila = (r, i, espera) => `<div class="cl-li">${xAv(nom(r), r.alumnos && r.alumnos.foto_url)}<div class="mid ${rpxFilaClase(r)}"><b>${espera ? (i + 1) + '° · ' : ''}${ejEsc(nom(r))}</b>${rpxFilaTags(r)}</div>${espera ? '' :
     `<button type="button" class="cl-as ${r.asistio === true ? 'si' : ''}" title="Presente" aria-label="Presente" onclick="clAsistencia('${r.id}', ${r.asistio === true ? 'null' : 'true'})">✓</button><button type="button" class="cl-as ${r.asistio === false ? 'no' : ''}" title="Ausente" aria-label="Ausente" onclick="clAsistencia('${r.id}', ${r.asistio === false ? 'null' : 'false'})">✗</button>`}
     <button type="button" class="ghost cl-sm" onclick="clListaQuitar('${r.id}')">Quitar</button></div>`;
+  // (v327) Con el presente tildado en la lista de la clase aparece la misma tarjeta de obra social que en Recepción (token, fecha del token, orden). Si el plan no es "por obra social" no muestra nada.
+  const osClaseHost = r => {
+    if (!osCobPuede() || r.estado !== 'anotado') return '';
+    if (r.asistio !== true){ delete OSC.c[r.id]; return ''; }
+    OSC.cl[r.id] = true; OSC.alu[r.id] = { id: r.alumno_id, nombre: nom(r), serv: false }; CAJX.alu[r.id] = r.alumno_id;
+    setTimeout(() => osCobCargar(r.id, 1), 30);
+    return `<div id="osCobHost_${r.id}">${osCobHtml(r.id)}</div>`;
+  };
   const cupo = c.cupo || 0, pasada = L.iso < hoy;
   ov.querySelector('.modal-box').innerHTML = `
     <div class="row" style="justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:nowrap;"><div><h3 style="margin:0;">${ejEsc(c.nombre)}</h3><div class="muted" style="font-size:13px;">${c.ini} a ${c.fin}${c.prof ? ' · 👤 ' + ejEsc(c.prof) : ''}${clSedeTxt(c) ? ' · 📍 ' + ejEsc(clSedeTxt(c)) : ''}</div></div><button type="button" class="ghost cl-sm" onclick="cerrarOverlayGenerico('clListaOv')" aria-label="Cerrar">✕</button></div>
@@ -30101,7 +30109,7 @@ function clListaPintar(){
     ${cupo ? `<div class="cl-cupo"><div class="cl-bar"><i style="width:${Math.min(100, an.length / cupo * 100)}%"></i></div><div><b>${an.length}</b> de ${cupo} anotados${es.length ? ' · ' + es.length + ' en espera' : ''}${pres || aus ? ' · ✓ ' + pres + ' presentes · ✗ ' + aus + ' ausentes' : ''}</div></div>` : '<div class="cl-est">Esta clase no tiene cupo cargado: no admite reservas.</div>'}
     ${cupo && !pasada && !rpxSusp(c.id, L.iso) ? `<div class="field" style="margin-bottom:6px;"><label>Anotar a un alumno</label><input id="clListaQ" placeholder="Buscar por nombre…" autocomplete="off" oninput="clListaBuscar(this.value)"></div><div id="clListaRes" class="cl-res"></div>` : ''}
     <div class="cl-sec">Anotados · ${an.length}</div>
-    ${an.length ? an.map((r, i) => fila(r, i, false)).join('') : '<div class="muted" style="font-size:13.5px; padding:6px 0;">Todavía no se anotó nadie.</div>'}
+    ${an.length ? an.map((r, i) => fila(r, i, false) + osClaseHost(r)).join('') : '<div class="muted" style="font-size:13.5px; padding:6px 0;">Todavía no se anotó nadie.</div>'}
     ${es.length ? `<div class="cl-sec">Lista de espera · ${es.length}</div>${es.map((r, i) => fila(r, i, true)).join('')}` : ''}`}
     <div class="row" style="gap:8px; margin-top:16px;">${rpxSuspBtn(c, L.iso)}${admin ? `<button type="button" class="secondary" onclick="cerrarOverlayGenerico('clListaOv');clEditar('${c.id}')">✏️ Editar clase</button>` : ''}<button type="button" class="ghost" style="margin-left:auto;" onclick="cerrarOverlayGenerico('clListaOv')">Cerrar</button></div>`;
 }
