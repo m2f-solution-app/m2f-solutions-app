@@ -6477,7 +6477,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 324;
+const APP_VERSION = 325;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19968,21 +19968,28 @@ async function cmLibDiaLeer(){   // día de liberación configurado (0 = apagado
 }
 
 // ----- Ficha del alumno → Turnos fijos -----
+// (v325) Los bloques de turnos fijos (cmTurnosBox / cmMesBox / cmSaldoBox) existen tanto en la ficha del alumno como en Recepción. Si se abre la ficha de un paciente y después se lo busca en Recepción (o al revés),
+// quedaba una copia vieja con el mismo id y la carga escribía en la copia oculta: la pantalla se quedaba en "Cargando…". Antes de cargar, se quitan las copias que no están en la pantalla actual.
+function cmBoxDedup(id, raiz){
+  if (!raiz) return;
+  ['cmTurnosBox', 'cmMesBox', 'cmSaldoBox'].forEach(p => document.querySelectorAll('[id="' + p + id + '"]').forEach(el => { if (!raiz.contains(el)) el.remove(); }));
+}
 function cmTurnosBloque(a){
   if (!cmOn()) return '';
-  setTimeout(() => { try{ cmTurnosCargar(a.id, a.plan_id); cmSaldoCargar(a.id); }catch(e){} }, 30);
+  setTimeout(() => { try{ cmBoxDedup(a.id, document.getElementById('fichaBox')); cmTurnosCargar(a.id, a.plan_id); cmSaldoCargar(a.id); }catch(e){} }, 30);
   return `<div class="x-sec">📌 Turnos fijos</div><div id="cmTurnosBox${a.id}" class="muted">Cargando…</div><div id="cmSaldoBox${a.id}"></div>`;
 }
 // (v247) Pestaña propia "📌 Turnos fijos" en la ficha del alumno (antes iba dentro de Datos)
 function cmTurnosTab(a){
   if (!cmOn()) return '<div class="muted">Esta función no está activa en tu gimnasio.</div>';
-  setTimeout(() => { try{ cmTurnosCargar(a.id, a.plan_id); cmMesCargar(a.id); cmSaldoCargar(a.id); }catch(e){} }, 30);
+  setTimeout(() => { try{ cmBoxDedup(a.id, document.getElementById('fichaBox')); cmTurnosCargar(a.id, a.plan_id); cmMesCargar(a.id); cmSaldoCargar(a.id); }catch(e){} }, 30);
   return `<div id="cmTurnosBox${a.id}" class="muted">Cargando…</div><div id="cmMesBox${a.id}"></div><div id="cmSaldoBox${a.id}"></div>`;   // (v248) calendario del mes
 }
 async function cmTurnosCargar(id, planId){
-  const box = document.getElementById('cmTurnosBox' + id); if (!box) return;
+  let box = document.getElementById('cmTurnosBox' + id); if (!box) return;
   try{
     const L = await cmTurnosLeer(id, planId), pl = L.pl; planId = L.planId || planId;
+    box = document.getElementById('cmTurnosBox' + id); if (!box) return;   // (v325) si la pantalla se volvió a dibujar mientras cargaba, se usa el bloque actual
     const t = (L.t || []).slice().sort((p, q) => p.dia - q.dia || cmHora(p.clases && p.clases.hora_inicio).localeCompare(cmHora(q.clases && q.clases.hora_inicio)));
     const cnt = L.cnt || {};
     box.className = '';
@@ -20557,7 +20564,7 @@ async function cmRepDatos(alumnoId, desde, hasta){
 function rcCmBloque(f, sinTitulo){
   if (!cmOn() || !cmPuedeOperar() || !f || !f.alumno_id) return '';
   const id = f.alumno_id;
-  setTimeout(() => { try{ cmTurnosCargar(id, null); cmMesCargar(id); cmSaldoCargar(id); }catch(e){} }, 30);
+  setTimeout(() => { try{ cmBoxDedup(id, document.getElementById('rcRes')); cmTurnosCargar(id, null); cmMesCargar(id); cmSaldoCargar(id); }catch(e){} }, 30);
   return `${sinTitulo ? '' : '<h2 style="margin:18px 0 4px;">📌 Cuota mensual</h2>'}<div id="cmTurnosBox${id}" class="muted">Cargando…</div><div id="cmMesBox${id}"></div><div id="cmSaldoBox${id}"></div>
     ${cmPuedeCobrar() ? `<button class="secondary rc-wide" style="margin-top:10px;" onclick="rcCmCobroAbrir('${id}')">💰 Cobrar cuota</button><div id="rcCmCobro${id}"></div>` : ''}`;
 }
