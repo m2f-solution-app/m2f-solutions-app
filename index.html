@@ -6477,11 +6477,11 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 327;
+const APP_VERSION = 328;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
-const APP_FECHA = '2026-12-29';
+const APP_FECHA = '2026-12-30';
 function appVersionTxt(){ const [y, m, d] = APP_FECHA.split('-'); return `v${APP_VERSION} · actualizada el ${+d}/${+m}/${y}`; }
 (function(){ const el = document.getElementById('lcVersion'); if (el) el.textContent = 'M2F Solutions · ' + appVersionTxt(); })();
 
@@ -9367,15 +9367,15 @@ async function rcBuscar(texto, ingreso, soloLista){
   const mio = ++RC.busq;
   rcEl('rcRes').innerHTML = '<div class="rc-vacio">Buscando…</div>';
   try{
-    const rows = await rcBuscarRpc(texto);   // (v279)
+    const [rows, otras] = await Promise.all([rcBuscarRpc(texto), rcOtrasSedes(texto)]);   // (v279) · (v328) también busca en las otras sedes
     // (v106) solo con el DNI completo y exacto se toma la asistencia; por nombre o con el DNI a medias se abre la ficha y nada más
     const exacto = !!ingreso && rows.length === 1 && String(rows[0].dni || '') === String(texto).trim();
     // si mientras tanto entró otro DNI, la asistencia de este se toma igual (queda a la vista la ficha del último)
     if (mio !== RC.busq){ if (exacto) rcIngreso(rows[0].alumno_id).then(() => rcCargarLlegadas()); return; }
-    if (!rows.length){ RC.ficha = null; rcEl('rcRes').innerHTML = '<div class="rc-vacio"><div class="big">❓</div><p>No encontramos ' + (/^\d+$/.test(String(texto).trim()) ? 'el DNI <b>' + escaparHtml(String(texto).trim()) + '</b>' : 'ese socio') + '. Revisá el DNI o probá por nombre.</p></div>'; return; }
+    if (!rows.length){ RC.ficha = null; rcEl('rcRes').innerHTML = '<div class="rc-vacio"><div class="big">❓</div><p>No encontramos ' + (/^\d+$/.test(String(texto).trim()) ? 'el DNI <b>' + escaparHtml(String(texto).trim()) + '</b>' : 'ese socio') + '. Revisá el DNI o probá por nombre.</p></div>' + rcOtrasHtml(otras); return; }
     if (rows.length === 1 && !soloLista) return rcAbrir(rows[0].alumno_id, ingreso ? exacto : undefined);
     RC.ficha = null;
-    rcEl('rcRes').innerHTML = rcCoincidenciasHtml(rows);   // (v279)
+    rcEl('rcRes').innerHTML = rcCoincidenciasHtml(rows) + rcOtrasHtml(otras);   // (v279) · (v328)
   }catch(e){ rcEl('rcRes').innerHTML = `<div class="rc-vacio">Error: ${escaparHtml(extraerMensajeError(e))}</div>`; }
 }
 async function rcAbrir(alumnoId, ingreso){
@@ -16636,7 +16636,7 @@ try{ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener(
 
 // ---------- (v106) RECEPCIÓN: DNI + Enter toma la asistencia (turno y clase de ese momento) ----------
 // RCX.ok: null = todavía no se sabe si está el SQL (recepcion-asistencia.sql) · false = no está: Recepción queda como en v105.
-const RCX = { ok: null, v2: null };
+const RCX = { ok: null, v2: null, os: null, otras: {} };   // (v328) os: ¿están las funciones de otras sedes?
 function rcFaltaSql(e){ return /PGRST202|Could not find the function|42883/.test(String((e && e.message) || e)); }
 // (v279) Búsqueda de socios: usa la función nueva (sin tildes, palabras en cualquier orden, turno de hoy y última visita). Si todavía no está instalada, la de antes.
 async function rcBuscarRpc(texto){
@@ -16665,6 +16665,30 @@ function rcCoincidenciasHtml(rows){
   }).join('');
   if (rows.length >= 15) h += `<div class="rc-hint">Se muestran los primeros 15. Seguí escribiendo (nombre y apellido) para afinar.</div>`;
   return h;
+}
+// (v328) Pacientes que figuran en otra sede: se ven aparte y un botón los pasa a la sede de quien atiende (queda registrado)
+async function rcOtrasSedes(texto){
+  if (RCX.os === false || !sucAdminSede()) return [];   // quien ve todas las sedes no lo necesita
+  try{
+    const r = await sb('rpc/recepcion_buscar_otras_sedes', { method:'POST', body: JSON.stringify({ p_texto: texto }) });
+    RCX.os = true; return Array.isArray(r) ? r : [];
+  }catch(e){ if (rcFaltaSql(e)) RCX.os = false; return []; }
+}
+function rcOtrasHtml(o){
+  if (!o || !o.length) return '';
+  RCX.otras = {}; o.forEach(r => { RCX.otras[r.alumno_id] = r; });
+  return `<h2 style="margin-top:18px;">En otra sede</h2><div class="rc-hint" style="margin:0 0 8px;">Estos pacientes figuran en otra sede. Si vinieron a la tuya, traelos con un toque.</div>` + o.map(r =>
+    `<div class="rc-row rc-res"><span><b>${escaparHtml(r.nombre)}</b> <span class="muted">· ${r.dni ? 'DNI ' + escaparHtml(r.dni) : 'sin DNI'}</span> <span class="rc-pill rc-p-n">📍 ${escaparHtml(r.sede_nombre || '')}</span></span>
+      <button class="secondary rc-mini" onclick="rcTraerSede('${r.alumno_id}')">Traer a mi sede</button></div>`).join('');
+}
+async function rcTraerSede(id){
+  const r = (RCX.otras || {})[id] || {};
+  if (!confirm('¿Pasar a ' + (r.nombre || 'este paciente') + ' de ' + (r.sede_nombre || 'la otra sede') + ' a tu sede? Queda registrado quién lo hizo.')) return;
+  try{
+    const x = await sb('rpc/recepcion_traer_a_mi_sede', { method:'POST', body: JSON.stringify({ p_alumno_id: id }) });
+    toast((x && x.nombre ? x.nombre : 'El paciente') + ' ahora está en tu sede' + (x && x.sede ? ' (' + x.sede + ')' : '') + '.');
+    rcAbrir(id);
+  }catch(e){ toast(extraerMensajeError(e), true); }
 }
 function rcTurnoNombre(){ return (typeof salaHorario === 'function' && salaHorario() && SALA.nombre) ? SALA.nombre : 'Turno'; }
 function rcItemTxt(x){ return (x.tipo === 'turno' ? rcTurnoNombre() : (x.nombre || 'Clase')) + ' ' + x.hora; }
