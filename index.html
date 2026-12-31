@@ -6478,7 +6478,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 330;
+const APP_VERSION = 331;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -19700,6 +19700,22 @@ async function promoGuardar(){
 }
 
 // ----- Cobro: selector de promociones (se arma igual que el cálculo del servidor) -----
+// (v331) Desplegables tipo lista (hoy: Promociones del cobro): se cierran al tocar afuera, al abrir otro o con Escape. Para que otro desplegable se porte igual, alcanza con ponerle la clase promo-dd
+(function(){
+  const SEL = 'details.promo-dd';
+  document.addEventListener('click', ev => {
+    const ruta = ev.composedPath ? ev.composedPath() : [];
+    document.querySelectorAll(SEL + '[open]').forEach(d => { if (!ruta.includes(d)) d.removeAttribute('open'); });
+  });
+  document.addEventListener('toggle', ev => {
+    const d = ev.target;
+    if (!d || !d.matches || !d.matches(SEL) || !d.open) return;
+    document.querySelectorAll(SEL + '[open]').forEach(o => { if (o !== d) o.removeAttribute('open'); });
+  }, true);
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') document.querySelectorAll(SEL + '[open]').forEach(d => d.removeAttribute('open'));
+  });
+})();
 function promosEst(id){ return PROMO_SEL[id] || (PROMO_SEL[id] = { sel: new Set(), auto: new Set(), off: new Set(), metodo: null }); }
 function promosAplicables(id, metodo){
   const hoy = fechaLocalISO(new Date()), plan = (COBRANZAS_CACHE[id] || {}).plan_id;
