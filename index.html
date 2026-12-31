@@ -3238,6 +3238,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function(){ tr
       <div id="subvistaRecepcion" style="display:none;">
         <div class="vista-eyebrow">Check-in</div>
         <div class="vista-titulo rc-tit"><span>Recepción <span class="pill suc" id="rcSede" style="display:none;"></span></span><button type="button" class="secondary" id="rcAltaBtn" style="display:none;" onclick="altaAbrir()">➕ Nuevo paciente</button><button type="button" class="secondary" id="rcOrdenBtn" style="display:none;" onclick="osqAbrir()">🏥 Cargar orden</button><button type="button" class="secondary" id="rcQrBtn" style="display:none;" onclick="qrAbrir()">🔳 QR de asistencia</button><button type="button" class="secondary" id="rcIngBtn" style="display:none;" onclick="ingAbrir()">💵 Nuevo ingreso</button><button type="button" class="secondary" id="rcCierreBtn" style="display:none;" onclick="cjAbrir()">🧾 Cierre de caja</button><button type="button" class="secondary" id="rcServBtn" style="display:none;" onclick="cambiarSubvista('servicios')">🩺 Servicios y horarios</button></div>
+        <div id="rcSedeHoy" style="display:none; margin:0 0 12px;"></div>
         <div class="rc-grid">
           <div class="card">
             <h2 style="margin-top:0">Buscar socio</h2>
@@ -6477,7 +6478,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 328;
+const APP_VERSION = 329;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -9429,6 +9430,7 @@ function rcRender(msg){
   try{ h += compFaltaHtml(); }catch(e){}   // (v313) paciente sin activar / datos que faltan
   h += rcOrdenLinea(f);   // (v278) orden de obra social vigente, si tiene
   h += rcIngresoHtml();   // (v106) qué se marcó al ingresar el DNI
+  h += rcSedeAvisoHtml();   // (v329) paciente de otra sede
 
   // (v278) Hoy: el turno y/o la clase de hoy. Los próximos turnos van plegados más abajo.
   h += rcHoyHtml(f, bloqueado);
@@ -12071,6 +12073,7 @@ function sucAplicar(){
 }
 // ----- (v146) Recepción por sede: etiqueta en la pantalla + sede al crear la cuenta -----
 function sucRecepcionPintar(){
+  try{ rcSedeHoyPintar(); }catch(e){}   // (v329)
   const e = document.getElementById('rcSede');
   if (e){ const f = sucAdminSede(), ver = !!(f && sucMulti()); e.style.display = ver ? '' : 'none'; if (ver) e.textContent = '📍 ' + sucNombre(f); }
   const w = document.getElementById('nuevoRecepcionSedeWrap');
@@ -14388,7 +14391,7 @@ function cajxOpciones(turnoId, metodo){
   const tipo = cobrarCajaTipo(metodo || 'efectivo');
   const aid = CAJX.alu[turnoId] || ((OSC.alu[turnoId] || {}).id);
   const al = aid ? (ALUMNOS_CACHE.find(a => a.id === aid) || (typeof ALUMNOS_LISTA_CACHE !== 'undefined' && ALUMNOS_LISTA_CACHE.find(a => a.id === aid)) || {}) : {};
-  let sede = al.sucursal_id;
+  let sede = rcSedeCaja(al.sucursal_id, aid);   // (v329)
   if (!sede || !act.some(c => c.sucursal_id === sede)) sede = (sucPrincipal() && act.some(c => c.sucursal_id === sucPrincipal().id)) ? sucPrincipal().id : act[0].sucursal_id;
   const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
   return op.length >= 2 ? { op, tipo } : null;
@@ -16689,6 +16692,52 @@ async function rcTraerSede(id){
     toast((x && x.nombre ? x.nombre : 'El paciente') + ' ahora está en tu sede' + (x && x.sede ? ' (' + x.sede + ')' : '') + '.');
     rcAbrir(id);
   }catch(e){ toast(extraerMensajeError(e), true); }
+}
+// ----- (v329) Recepción sin sede fija: elige en qué sede trabaja hoy; si cobra a un paciente de la otra, la app avisa y deja pasarlo -----
+// SQL: v329-pasar-a-sede.sql (sobre la v328). La elección queda guardada en este navegador.
+function rcSedeClave(){ return 'm2f_rcsede_' + ((PERFIL_ACTUAL && PERFIL_ACTUAL.gimnasio_id) || '') + '_' + ((PERFIL_ACTUAL && PERFIL_ACTUAL.id) || ''); }
+function rcSedeHoy(){
+  if (!PERFIL_ACTUAL || PERFIL_ACTUAL.rol !== 'recepcion' || sucAdminSede() || !sucMulti()) return null;
+  try{ const v = localStorage.getItem(rcSedeClave()); if (v && sucActivas().some(s => s.id === v)) return v; }catch(e){}
+  return null;
+}
+// la sede de las cajas que se ofrecen al cobrar: la de hoy (si Recepción la eligió); si no, la del paciente
+function rcSedeCaja(sedePac, alumnoId){
+  if (!PERFIL_ACTUAL || PERFIL_ACTUAL.rol !== 'recepcion') return sedePac;
+  const w = rcSedeHoy(); if (w) return w;
+  if (sedePac) return sedePac;
+  return (RC.ficha && RC.ficha.alumno_id === alumnoId && RC.datos && RC.datos.sucursal_id) || sedePac;
+}
+function rcSedeHoyPintar(){
+  const e = document.getElementById('rcSedeHoy'); if (!e) return;
+  const ver = !!(PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'recepcion' && !sucAdminSede() && sucMulti());
+  e.style.display = ver ? '' : 'none'; if (!ver) return;
+  const s = rcSedeHoy();
+  e.innerHTML = `<span class="muted" style="font-size:13px;margin-right:6px;">${s ? '📍 Hoy trabajás en:' : '📍 <b>¿En qué sede estás trabajando hoy?</b>'}</span><span class="suc-chips" style="display:inline-flex;gap:6px;flex-wrap:wrap;">` +
+    sucActivas().map(x => `<button type="button" class="suc-chip ${s === x.id ? 'on' : ''}" onclick="rcSedeHoyElegir('${x.id}')">${xe(x.nombre)}</button>`).join('') + `</span>`;
+}
+function rcSedeHoyElegir(id){
+  try{ localStorage.setItem(rcSedeClave(), id); }catch(e){}
+  rcSedeHoyPintar();
+  if (RC.ficha){ rcRender(RC.msg); try{ cobrarCajaPintar(RC.ficha.alumno_id); }catch(e){} }
+}
+function rcSedeAvisoHtml(){
+  const hoy = rcSedeHoy(), f = RC.ficha;
+  if (!hoy || !f || !RC.datos) return '';
+  const ps = RC.datos.sucursal_id;
+  if (!ps || ps === hoy) return '';
+  return `<div class="rc-hint" style="background:#fff4e5;border:1px solid #f0b35c;border-radius:10px;padding:10px 12px;margin:10px 0;color:#7a4a00;font-size:13.5px;">⚠️ <b>${escaparHtml(f.nombre)}</b> figura en <b>${escaparHtml(sucNombre(ps))}</b> y hoy trabajás en <b>${escaparHtml(sucNombre(hoy))}</b>. Si es de tu sede, pasalo para que las cajas y los informes queden bien.
+    <div style="margin-top:8px;"><button type="button" class="secondary rc-mini" onclick="rcPasarSede('${f.alumno_id}')">Pasar a ${escaparHtml(sucNombre(hoy))}</button></div></div>`;
+}
+async function rcPasarSede(id){
+  const hoy = rcSedeHoy(); if (!hoy) return;
+  const nom = (RC.ficha && RC.ficha.nombre) || 'este paciente';
+  if (!confirm('¿Pasar a ' + nom + ' a ' + sucNombre(hoy) + '? Queda registrado quién lo hizo.')) return;
+  try{
+    const x = await sb('rpc/recepcion_pasar_a_sede', { method:'POST', body: JSON.stringify({ p_alumno_id: id, p_sede: hoy }) });
+    toast((x && x.nombre ? x.nombre : 'El paciente') + ' ahora está en ' + sucNombre(hoy) + '.');
+    await rcRefrescar(undefined, id);
+  }catch(e){ toast(rcFaltaSql(e) ? 'Falta correr el SQL v329 en la base.' : extraerMensajeError(e), true); }
 }
 function rcTurnoNombre(){ return (typeof salaHorario === 'function' && salaHorario() && SALA.nombre) ? SALA.nombre : 'Turno'; }
 function rcItemTxt(x){ return (x.tipo === 'turno' ? rcTurnoNombre() : (x.nombre || 'Clase')) + ' ' + x.hora; }
@@ -25133,13 +25182,13 @@ function cobrarCajaPintar(id){
   if (!act || !act.length){ w.style.display = 'none'; return; }
   const tipo = cobrarCajaTipo(m.value);
   const al = ALUMNOS_CACHE.find(a => a.id === id) || (typeof ALUMNOS_LISTA_CACHE !== 'undefined' && ALUMNOS_LISTA_CACHE.find(a => a.id === id)) || {};
-  let sede = al.sucursal_id;
+  let sede = rcSedeCaja(al.sucursal_id, id);   // (v329)
   if (!sede || !act.some(c => c.sucursal_id === sede)) sede = (sucPrincipal() && act.some(c => c.sucursal_id === sucPrincipal().id)) ? sucPrincipal().id : act[0].sucursal_id;
   // (v285) se puede elegir CUALQUIER caja activa de la sede; la sugerida (la del tipo del método, base primero) va arriba y viene marcada
   const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
   if (op.length < 2){ w.style.display = 'none'; s.innerHTML = ''; return; }   // una sola caja: el cobro va solo a esa
   const prev = s.value, mismoMetodo = s.dataset.tipo === tipo;   // si cambió el método de pago, vuelve a la sugerida
-  document.getElementById('cobrarCajaLbl' + id).textContent = '¿A qué caja entra la plata?';
+  document.getElementById('cobrarCajaLbl' + id).textContent = '¿A qué caja entra la plata?' + (sucMulti() && sede ? ' (' + sucNombre(sede) + ')' : '');   // (v329) con qué sede
   s.innerHTML = op.map((c, i) => `<option value="${c.id}">${caj2Ico(c.tipo)} ${xe(c.nombre)}${(i === 0 && c.tipo === tipo) ? ' · sugerida' : ''}</option>`).join('');
   if (mismoMetodo && prev && op.some(c => c.id === prev)) s.value = prev;
   s.dataset.tipo = tipo;
