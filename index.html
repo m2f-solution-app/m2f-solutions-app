@@ -6478,7 +6478,7 @@ function atlIniciarAlu(){
   atlCargarVista('aluAtletismoContenido', id || '');
 }
 
-const APP_VERSION = 329;
+const APP_VERSION = 330;
 let ES_PERSONAL = false;   // (v132) cuenta personal (gimnasios.tipo = 'personal'); se calcula en perAplicar()
 // (v96) Fecha de la última actualización: se cambia junto con APP_VERSION en cada entrega. Se muestra en la
 // pantalla de inicio y en el menú de cuenta ("v94 · actualizada el 5/10/2026").
@@ -14391,7 +14391,7 @@ function cajxOpciones(turnoId, metodo){
   const tipo = cobrarCajaTipo(metodo || 'efectivo');
   const aid = CAJX.alu[turnoId] || ((OSC.alu[turnoId] || {}).id);
   const al = aid ? (ALUMNOS_CACHE.find(a => a.id === aid) || (typeof ALUMNOS_LISTA_CACHE !== 'undefined' && ALUMNOS_LISTA_CACHE.find(a => a.id === aid)) || {}) : {};
-  let sede = rcSedeCaja(al.sucursal_id, aid);   // (v329)
+  let sede = rcSedeCaja(al.sucursal_id, aid, cajxRepintar);   // (v329)(v330)
   if (!sede || !act.some(c => c.sucursal_id === sede)) sede = (sucPrincipal() && act.some(c => c.sucursal_id === sucPrincipal().id)) ? sucPrincipal().id : act[0].sucursal_id;
   const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
   return op.length >= 2 ? { op, tipo } : null;
@@ -16702,11 +16702,21 @@ function rcSedeHoy(){
   return null;
 }
 // la sede de las cajas que se ofrecen al cobrar: la de hoy (si Recepción la eligió); si no, la del paciente
-function rcSedeCaja(sedePac, alumnoId){
-  if (!PERFIL_ACTUAL || PERFIL_ACTUAL.rol !== 'recepcion') return sedePac;
-  const w = rcSedeHoy(); if (w) return w;
-  if (sedePac) return sedePac;
-  return (RC.ficha && RC.ficha.alumno_id === alumnoId && RC.datos && RC.datos.sucursal_id) || sedePac;
+const SEDE_ALU = {};   // (v330) sede de pacientes que no estaban en la lista cargada (null = sin sede)
+function rcSedeCaja(sedePac, alumnoId, repintar){
+  if (PERFIL_ACTUAL && PERFIL_ACTUAL.rol === 'recepcion'){ const w = rcSedeHoy(); if (w) return w; }
+  return sedePac || sedeAlumnoBuscar(alumnoId, repintar);
+}
+// (v330) La lista de alumnos de la pantalla puede no traer al paciente (Recepción no la carga; con más de 1.000 pacientes se corta): se busca la sede por otro lado
+function sedeAlumnoBuscar(id, repintar){
+  if (!id) return null;
+  if (RC && RC.datos && RC.datos.alumno_id === id && RC.datos.sucursal_id) return RC.datos.sucursal_id;
+  if (Object.prototype.hasOwnProperty.call(SEDE_ALU, id)) return SEDE_ALU[id];
+  if (!SEDE_ALU['_busca_' + id]){
+    SEDE_ALU['_busca_' + id] = 1;
+    sb(`alumnos?select=sucursal_id&id=eq.${id}`).then(r => { SEDE_ALU[id] = (r && r[0] && r[0].sucursal_id) || null; if (repintar) try{ repintar(); }catch(e){} }).catch(() => {});
+  }
+  return null;
 }
 function rcSedeHoyPintar(){
   const e = document.getElementById('rcSedeHoy'); if (!e) return;
@@ -25182,7 +25192,7 @@ function cobrarCajaPintar(id){
   if (!act || !act.length){ w.style.display = 'none'; return; }
   const tipo = cobrarCajaTipo(m.value);
   const al = ALUMNOS_CACHE.find(a => a.id === id) || (typeof ALUMNOS_LISTA_CACHE !== 'undefined' && ALUMNOS_LISTA_CACHE.find(a => a.id === id)) || {};
-  let sede = rcSedeCaja(al.sucursal_id, id);   // (v329)
+  let sede = rcSedeCaja(al.sucursal_id, id, () => cobrarCajaPintar(id));   // (v329)(v330)
   if (!sede || !act.some(c => c.sucursal_id === sede)) sede = (sucPrincipal() && act.some(c => c.sucursal_id === sucPrincipal().id)) ? sucPrincipal().id : act[0].sucursal_id;
   // (v285) se puede elegir CUALQUIER caja activa de la sede; la sugerida (la del tipo del método, base primero) va arriba y viene marcada
   const op = act.filter(c => c.sucursal_id === sede).sort((a, b) => ((b.tipo === tipo ? 1 : 0) - (a.tipo === tipo ? 1 : 0)) || ((b.es_base ? 1 : 0) - (a.es_base ? 1 : 0)) || (a.orden - b.orden));
